@@ -25,7 +25,7 @@ import { CAPABILITY_BOOT_NOTICE, NETWORK_HALT_LABEL, STALE_NOTICE, bootFailLabel
 import { installFileActions, installShareButton } from "./file-io";
 import { MATHLIB_GAPS, coverageHint } from "./mathlib-coverage";
 import { installSplitter } from "./splitter";
-import { createSearchHint } from "./search-hint";
+import { createSearchHint, feedSearchHint } from "./search-hint";
 import { installStackLimitNotes, stackLimitLabel } from "./stack-limit-notes";
 
 // The embedder-facing surface (docs/EMBEDDING.md §2), published synchronously
@@ -303,12 +303,17 @@ let everServed = false;
 
 // GAP 4: the first library search of each index family in a Lean session takes about a minute, and an edit inside the
 // proof meanwhile starts it over; past 3 s of elaborating the pill says both (frontend/src/search-hint.ts, HARDENING
-// #88).
+// #88). The hint learns each document version and Lean's progress on it from the relay (feedSearchHint, below), so a
+// search counts as run only once Lean has gone past it in a version that names it; it goes down once no cold search is
+// on screen.
 let docText: () => string = () => "";
 const searchHint = createSearchHint();
-function tickSearchHint(): void {
+/** Once a second: puts the hint up, or says it went down (the caller then re-renders the pill from the status). */
+function tickSearchHint(): boolean {
+  const was = searchHint.shown;
   const hint = searchHint.tick(docText());
   if (hint) ui.progress(hint);
+  return was !== null && searchHint.shown === null;
 }
 
 // HARDENING #92: Lean's errors in its latest publish that are the engine-stack guard's (the commands under them were not
@@ -333,7 +338,7 @@ function renderStatus(s: PageStatus) {
   // on every ready-phase status the relay forwards (several a second).
   if (s.phase === "ready" && !wasReady) sampleMemoryNow?.();
   wasReady = s.phase === "ready";
-  searchHint.status(s, docText());
+  searchHint.status(s);
   if (s.phase === "halted") {
     const d = s.lastDeath ?? null;
     // HARDENING #72: a stack pause is not a failed boot, even before the first
@@ -569,6 +574,7 @@ async function main() {
   // observer whatever the install order, and the test hatch adds its own interceptor per request, after this one.
   installStackLimitNotes(taps);
   installWidgetSourceCache(taps, () => relay.session.id);
+  feedSearchHint(taps, relay, searchHint);
   qed64Global.test = createTestHatch(relay, taps);
   pageApi.bind({
     relay,
@@ -591,7 +597,7 @@ async function main() {
   });
   // `request` is LeanSession-private; the meter is a trusted internal peer.
   startMemoryMeter(() => (relay.session as ResidentSession).lean as unknown as Tel);
-  window.setInterval(tickSearchHint, 1000);
+  window.setInterval(() => { if (tickSearchHint()) renderStatus(relay.status()); }, 1000);
 
   // The editor starts while the session boots; it reports nothing to the
   // pill or the card — both belong to the boot (downloads, environment

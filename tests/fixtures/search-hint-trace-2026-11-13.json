@@ -1,0 +1,479 @@
+{
+ "doc": "Recorded on the live site 2026-11-13 (main 6cbe20f, runtime wasm64-36d7f415, headless Chrome 151, a fresh Lean session each) by qed64/work/libsearch-ux-2026-11-13/probe3.mjs, which traced every page status (phase, the version the worker last received, session) and every editor edit (the model version, line 3's text) while a visitor TYPED `example (a b : ℕ) : a + b = b + a := by exact?` at 40 ms a key under `import Mathlib`, and then PASTED it into a new session. Times are ms from the trace's start. The document is `template` with line 3 replaced. Statuses are deduplicated on (phase, version, session, model version). One event is added, marked `added`.",
+ "template": "import Mathlib\n\n{line3}\n\n\n",
+ "searchVersion": {
+  "typed": 48,
+  "pasted": 50
+ },
+ "typed": [
+  {
+   "t": 82,
+   "ev": "status",
+   "phase": "ready",
+   "version": 2,
+   "session": "s1",
+   "line3": ""
+  },
+  {
+   "t": 162,
+   "ev": "edit",
+   "version": 3,
+   "line3": "e"
+  },
+  {
+   "t": 206,
+   "ev": "edit",
+   "version": 4,
+   "line3": "ex"
+  },
+  {
+   "t": 248,
+   "ev": "edit",
+   "version": 5,
+   "line3": "exa"
+  },
+  {
+   "t": 291,
+   "ev": "edit",
+   "version": 6,
+   "line3": "exam"
+  },
+  {
+   "t": 333,
+   "ev": "edit",
+   "version": 7,
+   "line3": "examp"
+  },
+  {
+   "t": 376,
+   "ev": "edit",
+   "version": 8,
+   "line3": "exampl"
+  },
+  {
+   "t": 421,
+   "ev": "edit",
+   "version": 9,
+   "line3": "example"
+  },
+  {
+   "t": 467,
+   "ev": "edit",
+   "version": 10,
+   "line3": "example "
+  },
+  {
+   "t": 515,
+   "ev": "edit",
+   "version": 11,
+   "line3": "example ()"
+  },
+  {
+   "t": 560,
+   "ev": "edit",
+   "version": 12,
+   "line3": "example (a)"
+  },
+  {
+   "t": 606,
+   "ev": "edit",
+   "version": 13,
+   "line3": "example (a )"
+  },
+  {
+   "t": 610,
+   "ev": "status",
+   "phase": "ready",
+   "version": 2,
+   "session": "s1",
+   "line3": "example (a )"
+  },
+  {
+   "t": 652,
+   "ev": "edit",
+   "version": 14,
+   "line3": "example (a b)"
+  },
+  {
+   "t": 697,
+   "ev": "edit",
+   "version": 15,
+   "line3": "example (a b )"
+  },
+  {
+   "t": 743,
+   "ev": "edit",
+   "version": 16,
+   "line3": "example (a b :)"
+  },
+  {
+   "t": 753,
+   "ev": "status",
+   "phase": "elaborating",
+   "version": 16,
+   "session": "s1",
+   "line3": "example (a b :)"
+  },
+  {
+   "t": 764,
+   "ev": "status",
+   "phase": "ready",
+   "version": 16,
+   "session": "s1",
+   "line3": "example (a b :)"
+  },
+  {
+   "t": 787,
+   "ev": "edit",
+   "version": 17,
+   "line3": "example (a b : )"
+  },
+  {
+   "t": 872,
+   "ev": "edit",
+   "version": 18,
+   "line3": "example (a b : ℕ)"
+  },
+  {
+   "t": 877,
+   "ev": "edit",
+   "version": 19,
+   "line3": "example (a b : ℕ)"
+  },
+  {
+   "t": 922,
+   "ev": "edit",
+   "version": 20,
+   "line3": "example (a b : ℕ) "
+  },
+  {
+   "t": 967,
+   "ev": "edit",
+   "version": 21,
+   "line3": "example (a b : ℕ) :"
+  },
+  {
+   "t": 1013,
+   "ev": "edit",
+   "version": 22,
+   "line3": "example (a b : ℕ) : "
+  },
+  {
+   "t": 1054,
+   "ev": "status",
+   "phase": "elaborating",
+   "version": 17,
+   "session": "s1",
+   "line3": "example (a b : ℕ) : "
+  },
+  {
+   "t": 1058,
+   "ev": "edit",
+   "version": 23,
+   "line3": "example (a b : ℕ) : a"
+  },
+  {
+   "t": 1061,
+   "ev": "status",
+   "phase": "elaborating",
+   "version": 17,
+   "session": "s1",
+   "line3": "example (a b : ℕ) : a"
+  },
+  {
+   "t": 1064,
+   "ev": "status",
+   "phase": "ready",
+   "version": 17,
+   "session": "s1",
+   "line3": "example (a b : ℕ) : a"
+  },
+  {
+   "t": 1104,
+   "ev": "edit",
+   "version": 24,
+   "line3": "example (a b : ℕ) : a "
+  },
+  {
+   "t": 1140,
+   "ev": "status",
+   "phase": "ready",
+   "version": 17,
+   "session": "s1",
+   "line3": "example (a b : ℕ) : a "
+  },
+  {
+   "t": 1147,
+   "ev": "edit",
+   "version": 25,
+   "line3": "example (a b : ℕ) : a +"
+  },
+  {
+   "t": 1192,
+   "ev": "edit",
+   "version": 26,
+   "line3": "example (a b : ℕ) : a + "
+  },
+  {
+   "t": 1238,
+   "ev": "edit",
+   "version": 27,
+   "line3": "example (a b : ℕ) : a + b"
+  },
+  {
+   "t": 1284,
+   "ev": "edit",
+   "version": 28,
+   "line3": "example (a b : ℕ) : a + b "
+  },
+  {
+   "t": 1329,
+   "ev": "edit",
+   "version": 29,
+   "line3": "example (a b : ℕ) : a + b ="
+  },
+  {
+   "t": 1355,
+   "ev": "status",
+   "phase": "elaborating",
+   "version": 26,
+   "session": "s1",
+   "line3": "example (a b : ℕ) : a + b ="
+  },
+  {
+   "t": 1373,
+   "ev": "edit",
+   "version": 30,
+   "line3": "example (a b : ℕ) : a + b = "
+  },
+  {
+   "t": 1383,
+   "ev": "status",
+   "phase": "elaborating",
+   "version": 26,
+   "session": "s1",
+   "line3": "example (a b : ℕ) : a + b = "
+  },
+  {
+   "t": 1385,
+   "ev": "status",
+   "phase": "ready",
+   "version": 26,
+   "session": "s1",
+   "line3": "example (a b : ℕ) : a + b = "
+  },
+  {
+   "t": 1416,
+   "ev": "edit",
+   "version": 31,
+   "line3": "example (a b : ℕ) : a + b = b"
+  },
+  {
+   "t": 1459,
+   "ev": "edit",
+   "version": 32,
+   "line3": "example (a b : ℕ) : a + b = b "
+  },
+  {
+   "t": 1502,
+   "ev": "edit",
+   "version": 33,
+   "line3": "example (a b : ℕ) : a + b = b +"
+  },
+  {
+   "t": 1546,
+   "ev": "edit",
+   "version": 34,
+   "line3": "example (a b : ℕ) : a + b = b + "
+  },
+  {
+   "t": 1585,
+   "ev": "status",
+   "phase": "ready",
+   "version": 26,
+   "session": "s1",
+   "line3": "example (a b : ℕ) : a + b = b + "
+  },
+  {
+   "t": 1590,
+   "ev": "edit",
+   "version": 35,
+   "line3": "example (a b : ℕ) : a + b = b + a"
+  },
+  {
+   "t": 1635,
+   "ev": "edit",
+   "version": 36,
+   "line3": "example (a b : ℕ) : a + b = b + a "
+  },
+  {
+   "t": 1645,
+   "ev": "status",
+   "phase": "ready",
+   "version": 26,
+   "session": "s1",
+   "line3": "example (a b : ℕ) : a + b = b + a "
+  },
+  {
+   "t": 1679,
+   "ev": "edit",
+   "version": 37,
+   "line3": "example (a b : ℕ) : a + b = b + a :"
+  },
+  {
+   "t": 1722,
+   "ev": "edit",
+   "version": 38,
+   "line3": "example (a b : ℕ) : a + b = b + a :="
+  },
+  {
+   "t": 1768,
+   "ev": "edit",
+   "version": 39,
+   "line3": "example (a b : ℕ) : a + b = b + a := "
+  },
+  {
+   "t": 1778,
+   "ev": "status",
+   "phase": "elaborating",
+   "version": 39,
+   "session": "s1",
+   "line3": "example (a b : ℕ) : a + b = b + a := "
+  },
+  {
+   "t": 1792,
+   "ev": "status",
+   "phase": "ready",
+   "version": 39,
+   "session": "s1",
+   "line3": "example (a b : ℕ) : a + b = b + a := "
+  },
+  {
+   "t": 1812,
+   "ev": "edit",
+   "version": 40,
+   "line3": "example (a b : ℕ) : a + b = b + a := b"
+  },
+  {
+   "t": 1856,
+   "ev": "edit",
+   "version": 41,
+   "line3": "example (a b : ℕ) : a + b = b + a := by"
+  },
+  {
+   "t": 1901,
+   "ev": "edit",
+   "version": 42,
+   "line3": "example (a b : ℕ) : a + b = b + a := by "
+  },
+  {
+   "t": 1947,
+   "ev": "edit",
+   "version": 43,
+   "line3": "example (a b : ℕ) : a + b = b + a := by e"
+  },
+  {
+   "t": 1992,
+   "ev": "edit",
+   "version": 44,
+   "line3": "example (a b : ℕ) : a + b = b + a := by ex"
+  },
+  {
+   "t": 2037,
+   "ev": "edit",
+   "version": 45,
+   "line3": "example (a b : ℕ) : a + b = b + a := by exa"
+  },
+  {
+   "t": 2079,
+   "ev": "status",
+   "phase": "elaborating",
+   "version": 44,
+   "session": "s1",
+   "line3": "example (a b : ℕ) : a + b = b + a := by exa"
+  },
+  {
+   "t": 2084,
+   "ev": "edit",
+   "version": 46,
+   "line3": "example (a b : ℕ) : a + b = b + a := by exac"
+  },
+  {
+   "t": 2088,
+   "ev": "status",
+   "phase": "elaborating",
+   "version": 44,
+   "session": "s1",
+   "line3": "example (a b : ℕ) : a + b = b + a := by exac"
+  },
+  {
+   "t": 2106,
+   "ev": "status",
+   "phase": "ready",
+   "version": 44,
+   "session": "s1",
+   "line3": "example (a b : ℕ) : a + b = b + a := by exac"
+  },
+  {
+   "t": 2130,
+   "ev": "edit",
+   "version": 47,
+   "line3": "example (a b : ℕ) : a + b = b + a := by exact"
+  },
+  {
+   "t": 2158,
+   "ev": "status",
+   "phase": "ready",
+   "version": 44,
+   "session": "s1",
+   "line3": "example (a b : ℕ) : a + b = b + a := by exact"
+  },
+  {
+   "t": 2173,
+   "ev": "edit",
+   "version": 48,
+   "line3": "example (a b : ℕ) : a + b = b + a := by exact?"
+  },
+  {
+   "t": 2380,
+   "ev": "status",
+   "phase": "elaborating",
+   "version": 48,
+   "session": "s1",
+   "line3": "example (a b : ℕ) : a + b = b + a := by exact?"
+  },
+  {
+   "t": 64857,
+   "ev": "status",
+   "phase": "ready",
+   "version": 48,
+   "session": "s1",
+   "line3": "example (a b : ℕ) : a + b = b + a := by exact?",
+   "added": "the probe stopped tracing at the suggestion (62.8 s after the last keystroke); Lean's ready for version 48 came with it"
+  }
+ ],
+ "pasted": [
+  {
+   "t": 1,
+   "ev": "edit",
+   "version": 50,
+   "line3": "example (a b : ℕ) : a + b = b + a := by exact?"
+  },
+  {
+   "t": 253,
+   "ev": "status",
+   "phase": "elaborating",
+   "version": 50,
+   "session": "s2",
+   "line3": "example (a b : ℕ) : a + b = b + a := by exact?"
+  },
+  {
+   "t": 62957,
+   "ev": "status",
+   "phase": "ready",
+   "version": 50,
+   "session": "s2",
+   "line3": "example (a b : ℕ) : a + b = b + a := by exact?"
+  }
+ ]
+}
