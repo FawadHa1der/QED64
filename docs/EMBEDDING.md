@@ -1613,9 +1613,9 @@ STACK_LIMIT_NOTE: string;
 
 - **`isStackLimitDiagnostic(d)`**: true for an error (`severity` 1, not
   `isSilent`) with an LSP `code` of `wasm.stackExhausted`, or whose message
-  holds either phrase. No runtime sets the code yet (it is planned for
-  v4.36); once one does, the code decides even if the words change, and
-  Monaco shows it in the hover and the F8 peek as
+  holds either phrase. Runtimes from lean-v4.35.0-0bf1fb2 (kernel patch
+  0044) set the code, earlier ones do not; where it is set it decides even
+  if the words change, and Monaco shows it in the hover and the F8 peek as
   `Lean 4(wasm.stackExhausted)`. The message is an LSP
   `Diagnostic`'s string, or the TaggedText (JSON) of an entry of a
   `Lean.Widget.getInteractiveDiagnostics` reply, where Lean puts the words
@@ -2156,9 +2156,9 @@ reads them there, because `docs/history/` is not in the package's `files`.
   work, so nothing changes on today's runtimes, none of which sets the code.
   - `API_REVISION` and the worker `REVISION` are unchanged.
   - `EMBED_API_REVISION` → `1.3.0`.
-- **The runtime links mimalloc (2026-11, with QED64's next runtime adoption;
-  HARDENING #93):** a runtime change a consumer meets at its re-pin, with no
-  API or worker-policy change.
+- **The runtime links mimalloc (2026-11-15, lean-v4.35.0-0bf1fb2, runtime
+  `wasm64-b1a92327853fa212`; HARDENING #93):** a runtime change a consumer
+  meets at its re-pin, with no API or worker-policy change.
   - A Lean session's first library search builds its index in seconds
     (2.4 s at 8 Lean workers on an Apple M4 Max) instead of about a
     minute, and more Lean workers make it faster instead of slower.
@@ -2171,5 +2171,9 @@ reads them there, because `docs/history/` is not in the package's `files`.
   - The stock page's first-search hint names no duration: "first library
     search in this Lean session — building its index; editing this proof
     restarts it".
+  - The same release's kernel 0044 gives both stack-guard errors the LSP
+    `code` `wasm.stackExhausted`, which the §7.10 helpers already read, and
+    `decide +kernel` reports the kernel guard's error without its "Tactic
+    `decide` failed" wrapper (the words inside are unchanged).
   - `API_REVISION`, `EMBED_API_REVISION` and the worker `REVISION` are
     unchanged.

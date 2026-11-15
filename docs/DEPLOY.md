@@ -240,7 +240,7 @@ in it has none: under `hardened` they answer 404 and the page finds no
 snapshot index, so rebuild it. Any other value exits 2 with the usage line before
 listening. The startup line names the mode and the release: `prod preview:
 http://localhost:5185 (<dist> + public artifacts) edge=hardened
-release=lean-v4.35.0-b081e7c`, plus ` releaseDir=<dir>` when set.
+release=lean-v4.35.0-0bf1fb2`, plus ` releaseDir=<dir>` when set.
 
 One route is local only and never in the Worker: `/embed-host.html` (the
 test embed host, `public/embed-host.html`) is answered by the Node layer

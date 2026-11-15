@@ -4,8 +4,8 @@
 // never "0/0 pass". Its verdicts are inline check maps in the lane; a run of its
 // scenarios against the build before each change is their negative control.
 import { describe, expect, test } from "vitest";
-import { NOTE_START, SCENARIOS, STACK_LABEL, exitCodeFor, selectScenarios } from "../adversarial/page-ux.mjs";
-import { STACK_LIMIT_NOTE } from "../../lib/stack-limit";
+import { GUARD_CODE, NOTE_START, SCENARIOS, STACK_LABEL, exitCodeFor, selectScenarios } from "../adversarial/page-ux.mjs";
+import { GUARD_CODE as LIB_GUARD_CODE, STACK_LIMIT_NOTE } from "../../lib/stack-limit";
 import { stackLimitLabel } from "../../frontend/src/stack-limit-notes";
 
 describe("page-ux scenario selection", () => {
@@ -27,5 +27,8 @@ describe("page-ux stack-limit's words", () => {
   test("are the page's: the pill's label and the note's first words, not copies that can drift", () => {
     expect(STACK_LABEL).toBe(stackLimitLabel(1));
     expect(STACK_LIMIT_NOTE.startsWith(NOTE_START)).toBe(true);
+  });
+  test("its code is the library's: the LSP code its (c) checks look for", () => {
+    expect(GUARD_CODE).toBe(LIB_GUARD_CODE);
   });
 });

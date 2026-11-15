@@ -1,7 +1,7 @@
 {
   "schema": "qed64.profile-index/v1",
   "runtime": {
-    "buildId": "wasm64-36d7f415704473d9",
+    "buildId": "wasm64-b1a92327853fa212",
     "leanVersion": "4.35.0"
   },
   "profiles": [

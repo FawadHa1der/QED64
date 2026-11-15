@@ -40,19 +40,21 @@ own bakes against that runtime. Four tracked files hold the whole identity:
   beside it, `embedding/umbrella/QED64/Essential.olean` (`a2d0b38a…`,
   403,224 B for this landing).
 
-| Served from this landing on (lean-v4.35.0-b081e7c, adopted 2026-10-23) | Identity | Source |
+| Served from this landing on (lean-v4.35.0-0bf1fb2, adopted 2026-11-15) | Identity | Source |
 |---|---|---|
-| **Release** | `lean-v4.35.0-b081e7c`, digest `sha256:5450ccc0…`, a full release (its own runtime, packs, native64 and lists) | GitHub release on FawadHa1der/lean4, mirrored in R2 at `lean4-wasm64/lean-v4.35.0-b081e7c/` (docs/DEPLOY.md "The toolchain release prefix") |
-| **Kernel** | `FawadHa1der/lean4@b081e7c041da4490f997ec18ccb9b9ea38f5f68f`, branch `qed64-wasm64`, patch level `0042` (a `module` file served from a shared environment sees every loaded module publicly, and imports run at the `.server` level, so imported docstrings load; on top of 0041, 0040's native Wasm exceptions, legacy encoding, and the series before) | upstream `v4.35.0` with the wasm64 series (the fork's `wasm64-build/PATCHES.md`); its release gate passed 61/61 checks on this commit |
-| **Runtime `wasm64-36d7f415704473d9`** | lean.js `8ab11236…` (120,123 B, 1 chunk), lean.wasm `36d7f415…` (106,157,611 B, 7 chunks) | the release's `runtime/`, byte-identical to the served chunks; the buildId is `wasm64-` + the first 16 hex of sha256(lean.wasm) |
-| `lean-core` (4.35.0) | pack release `lean-core-4.35.0-wasm64-36d7f415704473d9`, raw `8aca4fa4…` (385,478,334 B), 653 modules | the release's pack, cut from the v4.35.0 import's build |
+| **Release** | `lean-v4.35.0-0bf1fb2`, digest `sha256:9caf4898…`, a runtime release: its own runtime and `lean-lib`; `lean-core`, `mathlib-essential`, `mathlib-game-extra` and the lists are lean-v4.35.0-b081e7c's bytes | GitHub release on FawadHa1der/lean4, mirrored in R2 at `lean4-wasm64/lean-v4.35.0-0bf1fb2/` (docs/DEPLOY.md "The toolchain release prefix") |
+| **Kernel** | `FawadHa1der/lean4@0bf1fb2f790fb7b7e428836b7ddb51854a985b04`, branch `qed64-wasm64`, patch level `0044` (0043: the runtime allocates with Emscripten's mimalloc, HARDENING #93; 0044: both stack-guard errors carry the LSP code `wasm.stackExhausted`, HARDENING #92; on top of 0042's `module` fix and `.server`-level imports, 0041, 0040's native Wasm exceptions, legacy encoding, and the series before) | upstream `v4.35.0` with the wasm64 series (the fork's `wasm64-build/PATCHES.md`); its release gate passed 90/90 checks on this commit, and QED64's adoption gate 133/133, with the Mathlib-header, resident and covered cells (the last on these snapshots) |
+| **Runtime `wasm64-b1a92327853fa212`** | lean.js `43ef8f39…` (122,578 B, 1 chunk), lean.wasm `b1a92327…` (106,233,428 B, 7 chunks) | the release's `runtime/`, byte-identical to the served chunks; the buildId is `wasm64-` + the first 16 hex of sha256(lean.wasm) |
+| `lean-core` (4.35.0) | pack release `lean-core-4.35.0-wasm64-36d7f415704473d9`, raw `8aca4fa4…` (385,478,334 B), 653 modules | lean-v4.35.0-b081e7c's pack, cut from the v4.35.0 import's build (a pack keeps the name of the runtime it was cut with) |
 | `mathlib-essential` (4.35.0) | pack release `mathlib-essential-56a0058-wasm64-36d7f415704473d9`, raw `c064bea4…` (3,597,650,667 B), 4,438 modules | Mathlib `56a0058` (tag `v4.35.0`) and its Lake dependencies plus the kernel's `Lean`/`Std`, built natively by the import; the closure of its roots plus the 82 `deprecated_module` shims inside it |
-| Snapshots | init `81276a74…` (116,893,325 B raw, 31,719,003 B download), mathlib `79936198…` (1,114,335,677 B raw, 319,645,483 B download) | slim bakes (no `*.olean.private`) against `wasm64-36d7f415704473d9` by `pipeline/release/adopt-release.sh`: init from the release's `lean-lib` tree, mathlib (the `QED64.Essential` umbrella over all 4,438 essential modules, rebuilt for this release as one legacy `.olean`, HARDENING #79) from lean-core + mathlib-essential (`embedding/base-tree.json`); the slim audit is recorded in docs/SERVER-SLIM-REBAKE.md |
+| Snapshots | init `55954ef1…` (116,893,325 B raw, 31,716,673 B download), mathlib `20a3b0f9…` (1,114,335,677 B raw, 319,635,266 B download) | slim bakes (no `*.olean.private`) against `wasm64-b1a92327853fa212` by `pipeline/release/adopt-release.sh` in runtime-only mode: init from the release's `lean-lib` tree, mathlib from lean-core + mathlib-essential with the committed `QED64.Essential` umbrella (one legacy `.olean` over all 4,438 essential modules, HARDENING #79; `embedding/base-tree.json`); the Mathlib pin is unchanged, so the slim audit in docs/SERVER-SLIM-REBAKE.md stands |
 
 The release also carries `lean-lib` (the runtime's own `lib/lean`, 2,546
 modules, the tree the init snapshot is baked from) and `mathlib-game-extra`
 (lean4game's, not served here). Toolchain identity: Lean `4.35.0`, target
-`wasm64-unknown-emscripten`, `USE_GMP=OFF`, `USE_MIMALLOC=OFF`. Packs and
+`wasm64-unknown-emscripten`, `USE_GMP=OFF`, `USE_MIMALLOC=OFF` (Lean's own
+allocator; since kernel 0043 the C allocator is Emscripten's mimalloc,
+`-sMALLOC=mimalloc`, a link flag that leaves the oleans unchanged). Packs and
 snapshots are only compatible with this exact triple: native x86-64 oleans,
 or a rebuilt runtime with a different function table, must ship their own
 packs and snapshots.
@@ -92,7 +94,8 @@ same origin.
 
 | Runtime | Served | Kernel |
 |---|---|---|
-| `wasm64-5650321f3f58aeb0` | 2026-10-16 (QED64 d1646ae, adopted 2026-10-15) until this landing; release `lean-v4.34.0-53cb11e` (gate 56/56), a runtime release by reference of `lean-v4.34.0-e1a79c1`, snapshots init `ecf69553…`, mathlib `b1ffb871…` | `53cb11e6d6`, patch 0041 |
+| `wasm64-36d7f415704473d9` | 2026-10-23 (QED64 add01f8) until this landing; release `lean-v4.35.0-b081e7c` (gate 61/61), a full release (Lean 4.35.0, Mathlib v4.35.0), allocator dlmalloc, snapshots init `81276a74…`, mathlib `79936198…` | `b081e7c041`, patch 0042 |
+| `wasm64-5650321f3f58aeb0` | 2026-10-16 (QED64 d1646ae, adopted 2026-10-15) until 2026-10-23 (the lean-v4.35.0-b081e7c landing); release `lean-v4.34.0-53cb11e` (gate 56/56), a runtime release by reference of `lean-v4.34.0-e1a79c1`, snapshots init `ecf69553…`, mathlib `b1ffb871…` | `53cb11e6d6`, patch 0041 |
 | `wasm64-086ef19b1135d43b` | the lean-v4.34.0-64d6ebb landing (feature/adopt-64d6ebb 2708239, 2026-10-13), withdrawn before deploy: since kernel 0039 Binaryen had folded `lean_apply_16` and `lean_apply_m` into `lean_apply_n` and the proof sheets' bake died of it (HARDENING #71; fixed by 0041, the lean-v4.34.0-53cb11e landing); snapshots init `ecf69553…`, mathlib `b1ffb871…` | `64d6ebb7b4`, patch 0040 |
 | `wasm64-f69cca24d0878a58` | 2026-10-08 (QED64 fc945e4, adopted 2026-10-07; live with the 8c461a8 push) until 2026-10-16 (the 53cb11e landing); release `lean-v4.34.0-e1a79c1` (gate 33/33), snapshots init `fcbe485f…`, mathlib `6ca0fa64…` | `e1a79c1ce9`, patch 0037 |
 | `wasm64-57ae00dc5f6ce958` | the lean-v4.34.0-41ec565 landing (feature/land-41ec565), superseded by e1a79c1's; snapshots init `c185aafb…`, mathlib `bfda2b55…` | `41ec56530d`, patch 0036 |
@@ -107,6 +110,22 @@ Before 2026-09-03, the runtimes were QED64's clean-room builds of
 `cauli/lean4@5732b84` plus the 10- to 31-patch series, with the core and
 Mathlib `de3a9cf` packs of that time. This file's git history before 2026-10
 lists them with their digests.
+
+## What the mimalloc runtime changed for users (2026-11-15)
+
+The landing of lean-v4.35.0-0bf1fb2 serves the same Lean, Mathlib and
+modules on a new runtime:
+
+- **The first library search of a Lean session takes seconds**, not about
+  a minute (`exact?` in 2.4 s with the default 8 Lean workers on an Apple M4
+  Max), and more Lean workers make such work faster instead of slower; the
+  answers are the same (HARDENING #93). The search hint names no duration.
+- **Memory**: committed wasm memory is 0.14-0.32 GiB higher after work;
+  physical RAM is about the same or lower.
+- **The stack-limit errors carry an LSP code**, `wasm.stackExhausted`: the
+  editor's hover shows `Lean 4(wasm.stackExhausted)` after the words, which
+  are unchanged. `decide +kernel` reports the kernel guard's error without
+  its "Tactic `decide` failed" wrapper (HARDENING #92).
 
 ## What Lean 4.35.0 changed for users (2026-10-23)
 

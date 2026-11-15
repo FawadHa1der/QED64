@@ -1,8 +1,8 @@
 {
   "schema": "qed64.base-tree/v1",
-  "releaseId": "lean-v4.35.0-b081e7c",
-  "releaseDigest": "sha256:5450ccc080ec02cb659a11ef750d4771c155c4d21b62b831df766c1a953c69c7",
-  "runtime": "wasm64-36d7f415704473d9",
+  "releaseId": "lean-v4.35.0-0bf1fb2",
+  "releaseDigest": "sha256:9caf48981dc2a0dda019cc20fd67f253964e81445007d5f8eef955fe7beeb261",
+  "runtime": "wasm64-b1a92327853fa212",
   "packs": [
     {
       "id": "lean-core",
@@ -23,7 +23,7 @@
       "bytes": 403224
     }
   ],
-  "umbrellaSource": "rebuilt with wasm64-36d7f415704473d9",
+  "umbrellaSource": "reused from embedding/umbrella",
   "initLib": "lean-lib",
   "digestRule": "sha256 over the lines \"<relpath>\\0<sha256 hex>\\n\" of every file, relpath /-separated, sorted by byte order",
   "trees": {
@@ -32,14 +32,14 @@
       "packs": [
         {
           "id": "lean-lib",
-          "release": "lean-lib-4.35.0-wasm64-36d7f415704473d9",
-          "rawSha256": "sha256:d6876e9a40e13983672bc7b93eccd481e11856c17cf3102881093473358844b5"
+          "release": "lean-lib-4.35.0-wasm64-b1a92327853fa212",
+          "rawSha256": "sha256:9d2bba1d5607e582875f124060913e57cb8a45222be3e9886c3d12b38166d9aa"
         }
       ],
       "umbrella": [],
       "files": 10175,
-      "bytes": 762917744,
-      "digest": "sha256:d42722f8d3e1ff542fa55033c51f0918ba52dd7a4c51e6b77dede5fd91a0ce03"
+      "bytes": 762927360,
+      "digest": "sha256:35c1b0784befc570eba3fde0ee0bed1a0c5b3f12cb1d44cd63be9718a29f9f58"
     },
     "lib-tree-slim": {
       "slim": true,

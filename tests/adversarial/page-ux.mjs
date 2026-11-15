@@ -111,7 +111,11 @@
 //                 place not checked (browser stack limit)" with the note in its
 //                 tooltip, and #pstatus announces that once, with no plain
 //                 "ready" before it. A native maxRecDepth error in the same
-//                 file stays exactly Lean's, with no note. An edit that makes
+//                 file stays exactly Lean's, with no note. "(c)": Lean gives
+//                 the guard error the LSP code `wasm.stackExhausted` in its
+//                 publish and in that reply, and the native error never gets
+//                 it (kernel 0044, lean-v4.35.0-0bf1fb2 on: a runtime before
+//                 it fails the two "(c)" code checks). An edit that makes
 //                 the proof shallow brings plain "ready" back. The same
 //                 document under ?embed=1 (top level, through setDocument):
 //                 the note on its diagnostics event, the pill counts it too
@@ -124,8 +128,8 @@
 // 3 infrastructure refusal (an --only that selects no scenario included).
 // Embed-mode checks live in page-api.mjs embed-code, which already frames the
 // page; stack-limit's short ?embed=1 pass is the exception. Verdicts are
-// inline check maps; only the selection and stack-limit's two words are
-// exported, for tests/unit/page-ux.test.ts.
+// inline check maps; only the selection and stack-limit's two words and code
+// are exported, for tests/unit/page-ux.test.ts.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -183,6 +187,8 @@ const STACK_NATIVE = "maximum recursion depth has been reached\nuse `set_option 
 // lane holds no second copy of the note; tests/unit/page-ux.test.ts pins both to the page's constants).
 export const STACK_LABEL = "ready — 1 place not checked (browser stack limit)";
 export const NOTE_START = "QED64: this was not checked.";
+// lib/stack-limit.ts GUARD_CODE, the LSP code kernel 0044 gives both guard errors (tests/unit/page-ux.test.ts pins the two).
+export const GUARD_CODE = "wasm.stackExhausted";
 
 // ---------- helpers, copied from infoview-actions.mjs (lanes do not import each other's internals; `text` and
 // `cursorAt` are for the scenarios that follow) ----------
@@ -967,6 +973,9 @@ async function main() {
         "(a) it stays an error, Lean's words first": g?.severity === 1 && g.message.startsWith(STACK_GUARD),
         "(a) the native maxRecDepth error is exactly Lean's": native.length === 1 && native[0].message === STACK_NATIVE && native[0].range.start.line === 1,
         "(a) two errors in all, none on the plain theorem": errs.length === 2 && !ds.some((d) => d.range.start.line === 5),
+        "(c) Lean's publish gives the guard error its LSP code": g?.code === GUARD_CODE,
+        "(c) so does the InfoView's reply": rpcGuard?.code === GUARD_CODE,
+        "(c) the native maxRecDepth error does not get it": native.length === 1 && native[0].code !== GUARD_CODE,
         "(b) the diagnostics event carries the note once, after Lean's words": count(g?.message ?? "", `\n\n${NOTE_START}`) === 1 && g.message.indexOf(`\n\n${NOTE_START}`) >= STACK_GUARD.length,
         "(b) the event's note is the tooltip's": !!note && !!g?.message.endsWith(`\n\n${note}`),
         "(a) the hover shows Lean's error": hover.includes(STACK_GUARD),

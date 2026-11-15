@@ -21,7 +21,7 @@ each serves, where its bytes are and which runtime baked it.
   release.
 
 QED64's served index (`public/snapshots/index.json`, runtime
-`wasm64-36d7f415704473d9`, Lean 4.35):
+`wasm64-b1a92327853fa212`, Lean 4.35):
 
 ```json
 {
@@ -29,23 +29,35 @@ QED64's served index (`public/snapshots/index.json`, runtime
   "snapshots": [
     {
       "name": "init",
-      "url": "/snapshots/init.81276a747b990f32.snapz",
-      "digest": "sha256:81276a747b990f320b76afa182192d188aeb0cec6b50b63d19bbda812e9168ba",
+      "url": "/snapshots/init.55954ef154b7957f.snapz",
+      "digest": "sha256:55954ef154b7957f4eab36339288376c0866fd258c572893c888d4bfe36432fd",
       "bytes": 116893325,
-      "transfer": 31719003,
+      "transfer": 31716673,
       "imports": [],
-      "runtime": "wasm64-36d7f415704473d9"
+      "runtime": "wasm64-b1a92327853fa212"
     },
     {
       "name": "mathlib",
-      "url": "/snapshots/mathlib.79936198cd60caf2.snapz",
-      "digest": "sha256:79936198cd60caf2d5ab88ad15772a1412edd1bf03aec9b96109dfb540456d26",
+      "url": "/snapshots/mathlib.20a3b0f9c2c70b3e.snapz",
+      "digest": "sha256:20a3b0f9c2c70b3ed8076d27e61d4fd6ac38c646127537a16a3575884b56e642",
       "bytes": 1114335677,
-      "transfer": 319645483,
+      "transfer": 319635266,
       "imports": [
         "QED64.Essential"
       ],
-      "runtime": "wasm64-36d7f415704473d9"
+      "runtime": "wasm64-b1a92327853fa212",
+      "roots": [
+        "Mathlib",
+        "Batteries",
+        "MIL",
+        "QED64",
+        "Lean",
+        "Std",
+        "Aesop",
+        "Qq",
+        "Plausible",
+        "LeanSearchClient"
+      ]
     }
   ]
 }

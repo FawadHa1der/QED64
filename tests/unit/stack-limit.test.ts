@@ -14,6 +14,7 @@ type Fixture = {
   published: { id: string; guard: boolean; text: string; source: string }[];
   wire: { name: string; guard: boolean; rpc: unknown; pub: string }[];
   captured: { source: string; publish: StackLimitDiagnostic[]; rpcReply: StackLimitDiagnostic[] };
+  wire0044: { name: string; guard: boolean; code: string | null; pub: string; rpc: unknown }[];
 };
 const fx = JSON.parse(fs.readFileSync(path.join(root, "tests/fixtures/stack-limit-messages.json"), "utf8")) as Fixture;
 const text = (id: string) => fx.published.find((p) => p.id === id)!.text;
@@ -100,8 +101,8 @@ describe("isStackLimitDiagnostic", () => {
   });
 });
 
-// No runtime carries the code yet (kernel K8 row 14), so these diagnostics are built here. `REWORDED` is what the code
-// is for: English no phrase matches.
+// Built here: `REWORDED` is what the code is for, English no phrase matches, which no runtime prints. The code as the
+// kernel-0044 runtime sends it is the next block's (`wire0044`).
 describe("the guard's LSP code", () => {
   const REWORDED = "the browser's stack ran out";
   const coded = (message: unknown, extra: Partial<StackLimitDiagnostic> = {}) => err(message, { code: GUARD_CODE, ...extra });
@@ -155,6 +156,42 @@ describe("the guard's LSP code", () => {
     const once = annotateStackLimit([coded(tag)]);
     expect(once).toEqual([coded({ append: [tag, { text: SUFFIX }] })]);
     expect(annotateStackLimit(once)).toBe(once);
+  });
+});
+
+// The release gate's three cases as the runtime with kernel patch 0044 (lean-v4.35.0-0bf1fb2) elaborates and encodes
+// them at a browser Worker's stack (tests/fixtures/stack-limit-wire-0044.lean).
+describe("the kernel-0044 runtime's own diagnostics", () => {
+  const w = (name: string) => fx.wire0044.find((e) => e.name === name)!;
+
+  it("give both guard errors the code, Lean's words unchanged, and an ordinary error none", () => {
+    expect(fx.wire0044.map((e) => [e.name, e.guard, e.code])).toEqual([["meta", true, GUARD_CODE], ["kernel", true, GUARD_CODE], ["plain", false, null]]);
+    expect(w("meta").pub).toBe(P1);
+    // `decide +kernel` since 0044: the kernel guard's own error, without decide's wrapper (`decide-kernel` above is
+    // what the runtimes before 0044 print).
+    expect(w("kernel").pub).toBe(text("P2"));
+    for (const e of fx.wire0044) expect((e.rpc as { code?: unknown }).code ?? null, e.name).toBe(e.code);
+  });
+
+  it("classify by the code, and by the words alone as on a runtime before 0044", () => {
+    for (const e of fx.wire0044) {
+      const reply = e.rpc as StackLimitDiagnostic;
+      expect(isStackLimitDiagnostic(reply), e.name).toBe(e.guard);
+      expect(isStackLimitDiagnostic(err(e.pub, e.code === null ? {} : { code: e.code })), e.name).toBe(e.guard);
+      expect(isStackLimitDiagnostic({ ...reply, message: { text: "the browser's stack ran out" } }), e.name).toBe(e.guard);
+      expect(isStackLimitDiagnostic(err(e.pub)), e.name).toBe(e.guard);
+    }
+  });
+
+  it("get the note once on the reply's guard entry, the code kept; the ordinary error is untouched", () => {
+    const reply = [w("meta").rpc, w("kernel").rpc, w("plain").rpc] as StackLimitDiagnostic[];
+    const out = annotateStackLimit(reply);
+    for (const i of [0, 1]) {
+      expect(JSON.stringify(out[i]!.message).split(STACK_LIMIT_NOTE).length - 1).toBe(1);
+      expect(out[i]!.code).toBe(GUARD_CODE);
+    }
+    expect(out[2]).toBe(reply[2]);
+    expect(annotateStackLimit(out)).toBe(out);
   });
 });
 

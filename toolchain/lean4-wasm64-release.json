@@ -1,6 +1,6 @@
 {
   "schema": "lean4-wasm64.release/v1",
-  "id": "lean-v4.35.0-b081e7c",
+  "id": "lean-v4.35.0-0bf1fb2",
   "lean": {
     "version": "4.35.0",
     "upstreamTag": "v4.35.0"
@@ -8,29 +8,29 @@
   "kernel": {
     "repo": "https://github.com/FawadHa1der/lean4",
     "branch": "qed64-wasm64",
-    "commit": "b081e7c041da4490f997ec18ccb9b9ea38f5f68f",
-    "patch": "0042"
+    "commit": "0bf1fb2f790fb7b7e428836b7ddb51854a985b04",
+    "patch": "0044"
   },
   "gate": {
     "passed": true,
-    "commit": "b081e7c041da4490f997ec18ccb9b9ea38f5f68f",
-    "wasmSha256": "36d7f415704473d97c48d30415dca281a2cc0c63525bdf78295dd120d346b2bf",
-    "checks": 61
+    "commit": "0bf1fb2f790fb7b7e428836b7ddb51854a985b04",
+    "wasmSha256": "b1a92327853fa2127af26bc2ac59a291ce7c6b1d05bd83821a058a4fbfef6297",
+    "checks": 90
   },
   "runtime": {
-    "buildId": "wasm64-36d7f415704473d9",
+    "buildId": "wasm64-b1a92327853fa212",
     "manifest": "runtime/runtime-manifest.json",
     "target": "wasm64-unknown-emscripten",
-    "sourceRevision": "qed64-wasm64@b081e7c041 (upstream v4.35.0)",
+    "sourceRevision": "qed64-wasm64@0bf1fb2f79 (upstream v4.35.0)",
     "files": {
       "lean.js": {
-        "bytes": 120123,
-        "sha256": "8ab1123642a7d68c8d330166638778f34e5e611067aa1e857491676bf4b6fb74",
+        "bytes": 122578,
+        "sha256": "43ef8f39fd95de5e5862d4cd2482c0b75cc4855d35d213d80f2a9b1ef0dc9403",
         "chunks": 1
       },
       "lean.wasm": {
-        "bytes": 106157611,
-        "sha256": "36d7f415704473d97c48d30415dca281a2cc0c63525bdf78295dd120d346b2bf",
+        "bytes": 106233428,
+        "sha256": "b1a92327853fa2127af26bc2ac59a291ce7c6b1d05bd83821a058a4fbfef6297",
         "chunks": 7
       }
     },
@@ -58,7 +58,8 @@
         "version": "4.35.0",
         "compiler": "b081e7c041da4490f997ec18ccb9b9ea38f5f68f",
         "gitRevision": "b081e7c041da"
-      }
+      },
+      "note": "transport copied from served bytes, not re-packed"
     },
     {
       "id": "mathlib-essential",
@@ -80,7 +81,8 @@
       "mathlib": {
         "commit": "56a005855ea17e0b0958f73ec801ae140b0a1679",
         "tag": "v4.35.0"
-      }
+      },
+      "note": "transport copied from served bytes, not re-packed"
     },
     {
       "id": "mathlib-game-extra",
@@ -98,15 +100,16 @@
       "mathlib": {
         "commit": "56a005855ea17e0b0958f73ec801ae140b0a1679",
         "tag": "v4.35.0"
-      }
+      },
+      "note": "transport copied from served bytes, not re-packed"
     },
     {
       "id": "lean-lib",
       "manifest": "profiles/lean-lib.manifest.json",
-      "release": "lean-lib-4.35.0-wasm64-36d7f415704473d9",
+      "release": "lean-lib-4.35.0-wasm64-b1a92327853fa212",
       "modules": 2546,
-      "rawBytes": 2133297387,
-      "rawSha256": "d6876e9a40e13983672bc7b93eccd481e11856c17cf3102881093473358844b5",
+      "rawBytes": 2133338595,
+      "rawSha256": "9d2bba1d5607e582875f124060913e57cb8a45222be3e9886c3d12b38166d9aa",
       "roots": [
         "Init",
         "Std",
@@ -119,8 +122,8 @@
       ],
       "lean": {
         "version": "4.35.0",
-        "compiler": "b081e7c041da4490f997ec18ccb9b9ea38f5f68f",
-        "gitRevision": "b081e7c041da"
+        "compiler": "0bf1fb2f790fb7b7e428836b7ddb51854a985b04",
+        "gitRevision": "0bf1fb2f790f"
       }
     }
   ],
@@ -133,7 +136,7 @@
   "docker": {
     "tag": "qed64-toolchain:emsdk-6.0.5",
     "recipeCommit": "974ee228b0c368f1d74f55ed4794ef60c15de4c2",
-    "imageId": "sha256:9563286ca9223530515c8ac1ffd444921e439ee3a903df2cc6db2734d1f064f1",
+    "imageId": "sha256:4e15bdaae8c685516dfa5018ac7c4f053263b295aae7d4360e8cfdf5abd7903a",
     "base": "emscripten/emsdk:6.0.5@sha256:76a44fff907397784decc435115d07fcb9587a4f1504977f39f3745e538e3a1e"
   },
   "mathlib": {
@@ -164,14 +167,17 @@
   },
   "tools": {
     "package": "lean4-wasm64",
-    "version": "4.35.0-b081e7c",
-    "tgz": "tools/lean4-wasm64-4.35.0-b081e7c.tgz",
-    "commit": "5e591998c8a7d3e5c5b4762cd1ad8e47d3d909b4"
+    "version": "4.35.0-0bf1fb2",
+    "tgz": "tools/lean4-wasm64-4.35.0-0bf1fb2.tgz",
+    "commit": "629f741d27e102e42d43b3d7376b11c8864cfb9c"
   },
   "notes": [
-    "Upstream Lean v4.35.0 (merge 3c0f24c445; Mathlib v4.35.0 = 56a005855e: essential 4,438 modules, game-extra 721).",
-    "0042: a module file served a shared environment (snapshot, registry, wasmCompile cache) sees every loaded module publicly in both phases (was: an empty public scope, 'Unknown identifier Nat'); imports at the .server level load imported docstrings and declaration ranges (snapshots grow accordingly).",
-    "lean -c works again on wasm (lean_uv_os_getpid returns libc getpid; v4.35 #14811)."
+    "Runtime: the gated 0bf1fb2f79 build on upstream Lean v4.35.0 (patches 0043 and 0044; everything else as lean-v4.35.0-b081e7c). 0043: the runtime allocates with Emscripten's mimalloc (-sMALLOC=mimalloc) instead of dlmalloc, whose single global lock made Lean's worker threads queue on every allocation. QED64's first exact? (the library-search index build) took 56.6 s with its 8 Lean workers and now takes 2.4 s (1 worker: 5.9 s -> 5.0 s), with the same answers (QED64's A/B, 2026-11-14). Committed wasm memory is 0.14-0.32 GiB higher after such work (mimalloc grows in 128 MiB arena steps at these sizes, coarser in longer sessions); renderer memory is about the same. The module gains 3 imports and 20 malloc-family exports (PATCHES.md 0043).",
+    "0043's known limits on emsdk 6.0.5 (emscripten#28028, fixed in emsdk 7.0.0): emmalloc, under mimalloc, handles sizes of 4 GiB and more wrongly. (1) A single allocation of about 4 GiB or more returns NULL, so a snapshot bake on this runtime whose compactor reserve is 4 GiB or more fails ('failed to reserve the initial region buffer'): keep reserves below 4 GiB. Without a reserve the compactor's buffer stops at 2 GiB (realloc no longer grows it in place). (2) Once the wasm heap has grown past 4 GiB, a free region of 4 GiB or more corrupts the heap silently (read in source, not reproduced; no run passed 3.29 GiB). Heaps past 4 GiB are untested on this runtime, and its maximum is 16 GiB. Also new: a failed C++ allocation aborts the runtime ('Aborted()') instead of throwing std::bad_alloc, so the shell's 'out of memory' exit and the save boundary's IO error give way to an abort; a failed Lean-object allocation still panics with 'out of memory'.",
+    "0044: both stack-guard errors (0036) carry the LSP diagnostic code 'wasm.stackExhausted' (publishDiagnostics and the interactive-diagnostics RPC), so clients can match a key instead of the English, which is unchanged. decide +kernel reports the kernel guard's error without its 'Tactic decide failed' wrapper.",
+    "Runtime-only release: lean-core, mathlib-essential and mathlib-game-extra are byte-identical to lean-v4.35.0-b081e7c's (transport copied, not re-packed), and so are the lists. native64 is the same compiler (commit b081e7c041), re-tarred from the v4.35.0 import build's native tree as rebuilt on 2026-10-25: only bin/cadical differs (its built-in build date), so native64.tar.gz's sha256 differs from b081e7c's, and trees stamped with it (lean4game) are rebuilt once. Apps re-pair (rebake snapshots) against this runtime's build id.",
+    "0044 changed four stdlib modules (Lean.CoreM, Lean.Message, Lean.Elab.Tactic.Decide, Lean.Widget.InteractiveDiagnostic) in private bodies only: their .olean files are byte-identical to the import build's, while the browser packs' .olean.private, .olean.server (declaration ranges after the edits shift by up to 4 lines) and .ir of those modules predate it until the next import. Harmless: the runtime runs its own compiled code for them. Against the import build, only those modules' generated C differs (and the native-symbol table), with names added and none removed. lean-lib is the 0bf1fb2f79 build's own lib/lean, the tree the release gate passed on.",
+    "Tools 4.35.0-0bf1fb2: the gate gains block 7 (stock-parity facts in the exact, snapshot, Mathlib-header, resident and covered cells; inputs --mathlib-lib, --resident-probe, --resident-snap-dir), checks 0036's two messages in full and 0044's code. The snapshot bake, index and probe (bake-snapshot, snapshot-index, snapshot-probe and their CLI subcommands) are no longer in the package: QED64 owns them (pipeline/snapshot/, docs/SNAPSHOT-INDEX.md)."
   ],
   "files": [
     {
@@ -196,8 +202,8 @@
     },
     {
       "path": "native64/native64.tar.gz",
-      "bytes": 824990508,
-      "sha256": "6fc98e40bb0c5c6f954553f79e8e8c5bdcd0c2a68cd0e94a7092174b3793ef0b"
+      "bytes": 824990725,
+      "sha256": "928a220c3dcb1817c37e78c77bf99614942d6145369029eb86722ae71bb9d455"
     },
     {
       "path": "profiles/lean-core.manifest.json",
@@ -247,22 +253,12 @@
     {
       "path": "profiles/lean-lib.manifest.json",
       "bytes": 5982119,
-      "sha256": "ad547c4f733550e58f104cfe2ba4017fb56f2b06aa01c8a27cfdd20de3933076"
+      "sha256": "9d97900b3091b1d2b0f2d6499d40ea2ab6d3524891195a075527aeccaca0d8f9"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.01101337ba4f0ffb1fdd.part-029",
+      "path": "profiles/lean-lib.pack.gzip.08adca7916f4395c361a.part-025",
       "bytes": 16777216,
-      "sha256": "01101337ba4f0ffb1fdd27624e90a09c1f4f299a0f420ea7bc232437d3ee50df"
-    },
-    {
-      "path": "profiles/lean-lib.pack.gzip.011a014559a4fad2fe9c.part-034",
-      "bytes": 11801812,
-      "sha256": "011a014559a4fad2fe9ccb41bdcd6c15e289fde64275248c8f8b7b8b26d4ed9c"
-    },
-    {
-      "path": "profiles/lean-lib.pack.gzip.04a4d88eaf43064514cf.part-030",
-      "bytes": 16777216,
-      "sha256": "04a4d88eaf43064514cfa7b30588e0728a02f4760203c8dfd7ad0541b5d8194f"
+      "sha256": "08adca7916f4395c361ab11d684aba957353ba2f4370ea5910e139e51d14a9a4"
     },
     {
       "path": "profiles/lean-lib.pack.gzip.09744e39e012e2ff49e3.part-004",
@@ -270,14 +266,19 @@
       "sha256": "09744e39e012e2ff49e34bf388dc212ba6799c207b8a06a54348ec101a4c47f6"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.0c1c74288a525d70cb15.part-026",
-      "bytes": 16777216,
-      "sha256": "0c1c74288a525d70cb15baab5dccc78a1ec9c989de65e0d91f35453c31f49fe3"
-    },
-    {
       "path": "profiles/lean-lib.pack.gzip.10a5c4a8bd3fd41da624.part-008",
       "bytes": 16777216,
       "sha256": "10a5c4a8bd3fd41da62474044ec99f1be583bcc679296caa4e343d0decc711c6"
+    },
+    {
+      "path": "profiles/lean-lib.pack.gzip.13b1a895ea0a4484fca4.part-034",
+      "bytes": 11805849,
+      "sha256": "13b1a895ea0a4484fca44dbb14183a6bcb7e71c22c8a5b9a1bc1379e8f92ee55"
+    },
+    {
+      "path": "profiles/lean-lib.pack.gzip.1a9e46b077cb31c7f048.part-015",
+      "bytes": 16777216,
+      "sha256": "1a9e46b077cb31c7f048e045d5e96f53dd34a36adde4f96983d3961a1fb4cf0d"
     },
     {
       "path": "profiles/lean-lib.pack.gzip.314b26786023baf1d609.part-000",
@@ -285,14 +286,14 @@
       "sha256": "314b26786023baf1d609267c6e302c68ad3ed09dee49f840458153d2a9217781"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.390324cca60d4b388fe7.part-014",
+      "path": "profiles/lean-lib.pack.gzip.377a63efefb9cada4be5.part-017",
       "bytes": 16777216,
-      "sha256": "390324cca60d4b388fe7dd46d7c6f6e422fa082137101f8662c5c5a2e36c4133"
+      "sha256": "377a63efefb9cada4be5218892592b85620c9ca5b4f342d138de1b0b834e8b34"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.3e2d8e57d4660dbe8b9f.part-024",
+      "path": "profiles/lean-lib.pack.gzip.37d1137675e4142db37d.part-011",
       "bytes": 16777216,
-      "sha256": "3e2d8e57d4660dbe8b9fc4d92c1c23030f127bc5b6e8bdddcba4a59967c2e861"
+      "sha256": "37d1137675e4142db37d9fac932a7fc740e805faaea66f60935b9f692c7fdb32"
     },
     {
       "path": "profiles/lean-lib.pack.gzip.3f96fba83dd975be8093.part-009",
@@ -300,19 +301,29 @@
       "sha256": "3f96fba83dd975be8093d75e4e321f549d9929e5ed834c598facd7e0ac218825"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.4384a10c2bd12c0e75cc.part-032",
+      "path": "profiles/lean-lib.pack.gzip.494e7b0d68459071d1ae.part-022",
       "bytes": 16777216,
-      "sha256": "4384a10c2bd12c0e75cccab0ee1ef26af4196094ca6bc90aa5906327088ca1cd"
+      "sha256": "494e7b0d68459071d1ae4442acf4f477d692cd30184c4c9643204e973bf7aaa4"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.44f6c64e7d36c0a3aceb.part-033",
+      "path": "profiles/lean-lib.pack.gzip.4ab44a554024fd9332f1.part-031",
       "bytes": 16777216,
-      "sha256": "44f6c64e7d36c0a3aceb5ac8d32a7914b13a5e9f9ea6cc045b0121d4930a9926"
+      "sha256": "4ab44a554024fd9332f1da2b91151e2d65e95164ba790ce1c84cec3fee024d2a"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.5ee5745c2b2c104aed30.part-017",
+      "path": "profiles/lean-lib.pack.gzip.54a7b2ea61f6107d3c4f.part-029",
       "bytes": 16777216,
-      "sha256": "5ee5745c2b2c104aed308e032f42aa289bd725be520ff5da5f749a1e10271854"
+      "sha256": "54a7b2ea61f6107d3c4fe0173214d09e54633abcfaaebc627e71f3bdb66bd7e5"
+    },
+    {
+      "path": "profiles/lean-lib.pack.gzip.6155a6a55093af1b3868.part-014",
+      "bytes": 16777216,
+      "sha256": "6155a6a55093af1b38685f7dde5030a074c55de9f1465543c88ea2e3b00fc1ea"
+    },
+    {
+      "path": "profiles/lean-lib.pack.gzip.62d6617b2d883f5ef830.part-021",
+      "bytes": 16777216,
+      "sha256": "62d6617b2d883f5ef83028e21c4a8fb8bf96114357fa2e5b002a7b52ac162d9d"
     },
     {
       "path": "profiles/lean-lib.pack.gzip.6690f289ba255d1550f0.part-002",
@@ -320,14 +331,9 @@
       "sha256": "6690f289ba255d1550f0211881da9668fbab80e0650f398bbb4bf6fa46124503"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.6f713e676fc75aea3707.part-031",
+      "path": "profiles/lean-lib.pack.gzip.7530afab9318d131f8ad.part-033",
       "bytes": 16777216,
-      "sha256": "6f713e676fc75aea3707dc6280040f1258ede7683339c4dfe84a773f518eea0e"
-    },
-    {
-      "path": "profiles/lean-lib.pack.gzip.74ad3108f47e78111960.part-027",
-      "bytes": 16777216,
-      "sha256": "74ad3108f47e78111960b596f5401bfc8ddb5440c8478accde3b76707cc9931e"
+      "sha256": "7530afab9318d131f8ad33e6e2a5dc2c274e8ce95ec94f7ea17c48be78eb7428"
     },
     {
       "path": "profiles/lean-lib.pack.gzip.7b2fbeadde9827be2ae9.part-003",
@@ -335,49 +341,49 @@
       "sha256": "7b2fbeadde9827be2ae9230d3d2a35bbf719ae105e0d302c8b902ec8d34d9c4e"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.8a0406ebb7dcddea9b05.part-013",
+      "path": "profiles/lean-lib.pack.gzip.7b973dd8a981eb6087d4.part-016",
       "bytes": 16777216,
-      "sha256": "8a0406ebb7dcddea9b052ff912dad18449feb0b876abb5f2be772725db692f94"
+      "sha256": "7b973dd8a981eb6087d4cd0b62bc196e95924d3f6d99a0f29fa59dcf92e26382"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.9037200b2da1dc440f52.part-025",
+      "path": "profiles/lean-lib.pack.gzip.7ec2c9d718464aaee56b.part-030",
       "bytes": 16777216,
-      "sha256": "9037200b2da1dc440f5215442b1abc57343a163728512f3533c13bd5259f10d3"
+      "sha256": "7ec2c9d718464aaee56b3a8fdec63cf052e188331f76d5e2e2375a2ae3c05572"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.936088cc1a1595b90967.part-015",
+      "path": "profiles/lean-lib.pack.gzip.86f743b15d2df7e7a5c0.part-032",
       "bytes": 16777216,
-      "sha256": "936088cc1a1595b90967c8ed091a91fcfa510c9d4b84efdbee87ff63b271ff56"
+      "sha256": "86f743b15d2df7e7a5c0717033e95da865499b105a9ccd742a02bd39ef60d8df"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.9574023ef5fb21652cf2.part-010",
+      "path": "profiles/lean-lib.pack.gzip.9adc50aed6a2f731e6f4.part-028",
       "bytes": 16777216,
-      "sha256": "9574023ef5fb21652cf20c36d5ed60a5150e64840edefa0f7dec81ebb00ffc06"
+      "sha256": "9adc50aed6a2f731e6f4a79642c63dbe2b9feefa61b2e99f806b9e0366eafd02"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.a760e669463c4605cfd5.part-016",
+      "path": "profiles/lean-lib.pack.gzip.a60a368a68fa9b656993.part-012",
       "bytes": 16777216,
-      "sha256": "a760e669463c4605cfd5d5d99277fe8dcdfb0f400e479d4034fee6e6b69a5ed6"
+      "sha256": "a60a368a68fa9b6569935c8aa0b3b0a6e9513a5f4576b8cdf175e53ca9b60dfd"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.aed22415c2bfae0f720d.part-022",
+      "path": "profiles/lean-lib.pack.gzip.a73b6f6704433992c127.part-023",
       "bytes": 16777216,
-      "sha256": "aed22415c2bfae0f720d7b43cb762972ee4ae11663972947b925005117040259"
+      "sha256": "a73b6f6704433992c1276e72fb9760a582f427983b6f63a9764c2995260c4a93"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.aed78eb4c000258eaac8.part-020",
+      "path": "profiles/lean-lib.pack.gzip.afaeabcf6b6788a7890d.part-020",
       "bytes": 16777216,
-      "sha256": "aed78eb4c000258eaac80ab878d730dfc0d1b29846a2a8cc9bcf68a151ff4f0b"
+      "sha256": "afaeabcf6b6788a7890da8aa48cb614be5bbe47cf37d1f9c25d80a4b4527afdd"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.b619898ead513f9f0c18.part-028",
+      "path": "profiles/lean-lib.pack.gzip.bb0a1a11291ec9f69bf6.part-019",
       "bytes": 16777216,
-      "sha256": "b619898ead513f9f0c18ea2a11fb541d1d4f6b596de729318fc82d9c94d03e9e"
+      "sha256": "bb0a1a11291ec9f69bf6632002f6a8b239450a5e1406ad823b0bf9f95226a509"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.c3dced71e622c72c3e18.part-021",
+      "path": "profiles/lean-lib.pack.gzip.c09ad5c9a5f7f553611d.part-024",
       "bytes": 16777216,
-      "sha256": "c3dced71e622c72c3e18498363c7880cf7d984867db82dfa18b1f00a05a3c6db"
+      "sha256": "c09ad5c9a5f7f553611d2a41c929bb12c65bc8b985c2561a01e0852af1075cb7"
     },
     {
       "path": "profiles/lean-lib.pack.gzip.c4ed140457523ee6cca8.part-005",
@@ -390,29 +396,24 @@
       "sha256": "c57f94782f9c9f237fab35d33779afb337bbb2c5319644b9531442d49a46c856"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.c8eeb8be428fb02f6843.part-019",
+      "path": "profiles/lean-lib.pack.gzip.dbc715c819c3b7b75b93.part-018",
       "bytes": 16777216,
-      "sha256": "c8eeb8be428fb02f6843c82ecf6f01cefd06295e1514ac53a24be94317d44bc2"
+      "sha256": "dbc715c819c3b7b75b9345924cc697d0e5b10c4ae1a7b2271ac439e4f4a5ef44"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.d4497701d42aaff5e161.part-023",
+      "path": "profiles/lean-lib.pack.gzip.df27ad154ebbee5a08a2.part-027",
       "bytes": 16777216,
-      "sha256": "d4497701d42aaff5e161113385059626cbdca3b865c0a66245a85459608aa730"
+      "sha256": "df27ad154ebbee5a08a2951642ddd0be7aaeb830128f6674019a2acdd8a64719"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.d6f42f6d89803e5257d8.part-018",
+      "path": "profiles/lean-lib.pack.gzip.e29d8b9dfb8f6216521e.part-013",
       "bytes": 16777216,
-      "sha256": "d6f42f6d89803e5257d885d19e31cada30294d2db2677b0f0e2413ff2009ef5e"
+      "sha256": "e29d8b9dfb8f6216521ee746ddd420d3492a5ce48c3c0903d5089e9f6169abff"
     },
     {
-      "path": "profiles/lean-lib.pack.gzip.dca62c1a409225004b87.part-012",
+      "path": "profiles/lean-lib.pack.gzip.e37353ad69100d5c4a7b.part-026",
       "bytes": 16777216,
-      "sha256": "dca62c1a409225004b8797cc8c1e3b49830411fd0394914fcbcb15024d96c8cd"
-    },
-    {
-      "path": "profiles/lean-lib.pack.gzip.de04ee0800feba31fdf1.part-011",
-      "bytes": 16777216,
-      "sha256": "de04ee0800feba31fdf1096b1c8ecc2c0d945844389882263887d9a785a8abfa"
+      "sha256": "e37353ad69100d5c4a7b4d28ef82baf5f3e6ee4c1a817f8810a5a68d59478cde"
     },
     {
       "path": "profiles/lean-lib.pack.gzip.f107010d0a7fc3170868.part-006",
@@ -423,6 +424,11 @@
       "path": "profiles/lean-lib.pack.gzip.f689a646761e7881bc7b.part-001",
       "bytes": 16777216,
       "sha256": "f689a646761e7881bc7bd535ba4f3dcfaf8c394c316ea5fdea10dd14c3d3a4f3"
+    },
+    {
+      "path": "profiles/lean-lib.pack.gzip.fd708e6a86b2e5e342b8.part-010",
+      "bytes": 16777216,
+      "sha256": "fd708e6a86b2e5e342b8a52b59784dc43b2c6e5e03742cedd11592cce01a92c4"
     },
     {
       "path": "profiles/mathlib-essential.manifest.json",
@@ -805,60 +811,60 @@
       "sha256": "07c96082b95fce057ed9656cc80da50477d596250973cfdd414f74e7631eb56d"
     },
     {
-      "path": "runtime/chunks/lean.js.8ab1123642a7d68c8d33.part-000",
-      "bytes": 120123,
-      "sha256": "8ab1123642a7d68c8d330166638778f34e5e611067aa1e857491676bf4b6fb74"
+      "path": "runtime/chunks/lean.js.43ef8f39fd95de5e5862.part-000",
+      "bytes": 122578,
+      "sha256": "43ef8f39fd95de5e5862d4cd2482c0b75cc4855d35d213d80f2a9b1ef0dc9403"
     },
     {
-      "path": "runtime/chunks/lean.wasm.5c841ecc222298aeedf7.part-005",
+      "path": "runtime/chunks/lean.wasm.4f5dde057939915360be.part-006",
+      "bytes": 5570132,
+      "sha256": "4f5dde057939915360be524b50e369cf5289ca0d245f808fffc5653a4e0d8475"
+    },
+    {
+      "path": "runtime/chunks/lean.wasm.724fd4cba47ccb3ee008.part-003",
       "bytes": 16777216,
-      "sha256": "5c841ecc222298aeedf7394c0a614352ed69d2c591138c1d29df351d6af7b937"
+      "sha256": "724fd4cba47ccb3ee0088c0b8ca9bec777df7e22b7f1906d79ba73a471bde2bf"
     },
     {
-      "path": "runtime/chunks/lean.wasm.5deb15eb1265f2382fe1.part-001",
+      "path": "runtime/chunks/lean.wasm.8e7b18471860080b6043.part-001",
       "bytes": 16777216,
-      "sha256": "5deb15eb1265f2382fe153de19752d0c023e7686079d23c664d4eeabab29c6c3"
+      "sha256": "8e7b18471860080b60436a2ae35dbc110fc9c2cfd556914a45da13c79586b4a2"
     },
     {
-      "path": "runtime/chunks/lean.wasm.668483d061c8457fb555.part-003",
+      "path": "runtime/chunks/lean.wasm.a892b2f5601e6861731a.part-004",
       "bytes": 16777216,
-      "sha256": "668483d061c8457fb555a17b46f680a1de61dd981eed087aa2d91f80ba47672c"
+      "sha256": "a892b2f5601e6861731ac270db74d0087aeb898f07b2428a1fe942b070cbc88a"
     },
     {
-      "path": "runtime/chunks/lean.wasm.a08eb400ce68b7356f0d.part-000",
+      "path": "runtime/chunks/lean.wasm.ad1e2b9a9d4154f59eef.part-002",
       "bytes": 16777216,
-      "sha256": "a08eb400ce68b7356f0ded55f8047c4c4d623d5a51d21e15dd23d4f29c3045f5"
+      "sha256": "ad1e2b9a9d4154f59eef52d6726a46ec1df65b046666d5954e1fba13e9b9d4b1"
     },
     {
-      "path": "runtime/chunks/lean.wasm.ac8dfe5a2fa35ad9cccd.part-004",
+      "path": "runtime/chunks/lean.wasm.b0df64fa58c4d66ea0dc.part-000",
       "bytes": 16777216,
-      "sha256": "ac8dfe5a2fa35ad9cccdef9bfc797effbbd8c370ef958d50b04ea2f455545a97"
+      "sha256": "b0df64fa58c4d66ea0dc0ff013464ec488d4c63ad950e8d50d9bf9d322d65126"
     },
     {
-      "path": "runtime/chunks/lean.wasm.f968bd11a44cd7654eb3.part-006",
-      "bytes": 5494315,
-      "sha256": "f968bd11a44cd7654eb3ef4385b48f67882a0d9a3b09f81f4686ed7a7a36c819"
-    },
-    {
-      "path": "runtime/chunks/lean.wasm.fb71e01ac008cd79671a.part-002",
+      "path": "runtime/chunks/lean.wasm.e15e0fbf6b593b55dae5.part-005",
       "bytes": 16777216,
-      "sha256": "fb71e01ac008cd79671a0d7918ade254919942a7d87b6271bd0b43f001886f38"
+      "sha256": "e15e0fbf6b593b55dae5dae3bf524e1a42522f427d6a13d8526c91d7d97abb81"
     },
     {
       "path": "runtime/runtime-manifest.json",
       "bytes": 2377,
-      "sha256": "db7cb64f0efc73d328b1cd34ca1beaa02768457647129e577172d8fd312c5cc2"
+      "sha256": "517b10f71ef339c8dc5e86dfc568a26d0b82569b975a5fb8ff6cb4e294adc72c"
     },
     {
-      "path": "runtime/runtime-manifest.wasm64-36d7f415704473d9.json",
+      "path": "runtime/runtime-manifest.wasm64-b1a92327853fa212.json",
       "bytes": 2377,
-      "sha256": "db7cb64f0efc73d328b1cd34ca1beaa02768457647129e577172d8fd312c5cc2"
+      "sha256": "517b10f71ef339c8dc5e86dfc568a26d0b82569b975a5fb8ff6cb4e294adc72c"
     },
     {
-      "path": "tools/lean4-wasm64-4.35.0-b081e7c.tgz",
-      "bytes": 164881,
-      "sha256": "68264ce8482e8f730a5400768f8e44895adaa27c46b8e79e3f4f49460e3196b2"
+      "path": "tools/lean4-wasm64-4.35.0-0bf1fb2.tgz",
+      "bytes": 141384,
+      "sha256": "258b3afbf951925df8dd30a57681dd4dd101f3b7b6f152b1b758091d9686aab0"
     }
   ],
-  "digest": "sha256:5450ccc080ec02cb659a11ef750d4771c155c4d21b62b831df766c1a953c69c7"
+  "digest": "sha256:9caf48981dc2a0dda019cc20fd67f253964e81445007d5f8eef955fe7beeb261"
 }
