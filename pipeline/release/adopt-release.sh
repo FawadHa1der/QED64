@@ -27,6 +27,10 @@
 # umbrella, by sha256 and size; review R6a), checked before anything is fetched: a stale copy is refused.
 # --fat-tree also writes $W/lib-tree (no --slim). --dry-run validates and prints the plan, fetching
 # and writing nothing. --keep keeps $W/release's chunks and pack parts after a successful run.
+# --gate runs the package's gate on the new runtime BELOW the bakes, with QED64's slim lib tree, its
+# resident-probe and the raw snapshots just baked (the R10 cells: the Mathlib header, resident Init, and
+# the covered cell on these snapshots; architecture review R10, decided 2026-11-01). Tools that predate
+# those flags (lean4-wasm64 before 4.35.0-0bf1fb2) refuse them (exit 2): use the release's own tools.
 # Refusals: one stderr line `adopt-release: …`, exit 2. A failed step: ADOPT-FAIL <step>, exit 1.
 # Env: QED64_PUBLIC_DIR (the served tree a release is compared with, default public/; read only),
 # QED64_BASE_TREE (the served base tree a reused --umbrella must match, default embedding/base-tree.json;
@@ -146,9 +150,9 @@ plan for $ID: runtime $BID, Lean $LEANVER, kernel $KCOMMIT (patch $PATCH, floor 
                   node $T/cli.mjs unpack --slim --manifest $R/{lean-core,mathlib-essential}.manifest.json --out $W/lib-tree-slim$([ $FAT = 1 ] && printf '\n                  node %s unpack --manifest %s/{lean-core,mathlib-essential}.manifest.json --out %s/lib-tree' "$T/cli.mjs" "$R" "$W")
   umbrella        $([ $REBUILD = 1 ] && echo "node pipeline/artifacts/gen-umbrella.mjs --manifest $R/mathlib-essential.manifest.json --out $USRC/Essential.lean; node pipeline/snapshot/supervised-run.mjs --target $USRC/Essential.olean -- --artifact $W/artifact --work $USRC --lib $W/lib-tree -- -o /work/Essential.olean /work/Essential.lean; then " || echo "reuse ")cp $USRC/Essential.olean$(if [ $REBUILD = 1 ]; then echo " (+ .olean.server if the compile writes one)"; elif [ -f "$USRC/Essential.olean.server" ]; then echo "{,.server}"; fi) → $(for t in $TREES; do [ $t = core-lib-slim ] || printf '%s ' "$W/$t/QED64/"; done)$([ $FAT = 1 ] && echo " (+ Essential.olean.private into lib-tree: $([ $REBUILD = 1 ] && echo "if the compile writes one" || { [ -f "$USRC/Essential.olean.private" ] && echo present || echo "ABSENT in the source"; }))")$([ $REBUILD = 1 ] && echo "; node $T/cli.mjs olean-imports --audit $W/lib-tree")
   base-tree       node pipeline/release/adopt-helper.mjs base-tree → $W/base-tree.json (packs, umbrella sha256/bytes, tree digests of: $TREES)
-  gate            $([ $GATE = 1 ] && echo "node $T/cli.mjs gate --artifact $W/artifact > $W/logs/gate.log (' ok ' lines and GATE PASSED)" || echo "skipped (no --gate; recommended for an unpublished release)")
   bake-init       ${BAKE[*]} --name init --lib $W/core-lib-slim --reserve 1073741824
   bake-mathlib    ${BAKE[*]} --name mathlib --lib $W/lib-tree-slim --reserve 3221225472 --probe 'import QED64.Essential' --roots $UROOTS  (a 'bake-snapshot: verdict' line in either bake log fails the adoption: the D6 notice)
+  gate            $([ $GATE = 1 ] && echo "node $T/cli.mjs gate --artifact $W/artifact --mathlib-lib $W/lib-tree-slim --resident-probe $Q/pipeline/snapshot/resident-probe.mjs --resident-snap-dir $W/snapshot > $W/logs/gate.log (' ok ' lines and GATE PASSED; below the bakes: its covered cell runs on them)" || echo "skipped (no --gate; recommended for an unpublished release)")
   stage-runtime   cp $W/release/runtime/runtime-manifest.json + chunks/ → $STAGING/runtime/ (no chunker, no restamp)
   stage-profiles  $([ "$MODE" = packs-change ] && echo "node pipeline/release/stage-profiles.mjs --packs $R --build-id $BID --lean-version $LEANVER --expect-modules $W/release/lists/essential-modules.txt --out $STAGING/profiles" || echo "none: the served packs stay (a kernel-only promote re-points profiles/index.json)")
   pairing         the staged runtime manifest and both snapshot entries name $BID, Lean $LEANVER
@@ -198,13 +202,17 @@ fi
 copy_umbrella "$USRC" "$W" "$FAT" "$L/notes.log" || fail "umbrella copy"
 [ $REBUILD = 0 ] || { step audit pkg olean-imports --audit "$W/lib-tree"; grep -E '^import-all audit|outside Init' "$L/audit.log"; }
 say base-tree; step base-tree "${H[@]}" base-tree --work "$W" --release "$W/release/release.json" --init-lib "$INITLIB" --umbrella-source "$([ $REBUILD = 1 ] && echo "rebuilt with $BID" || echo "reused from ${UMBD#"$Q"/}")" $([ $FAT = 1 ] && echo --fat); cat "$L/base-tree.log"
-[ $GATE = 0 ] || { say gate; pkg gate --artifact "$W/artifact" > "$L/gate.log" 2>&1; grep -E '^(FAIL| ok )' "$L/gate.log"; grep -q '^ ok ' "$L/gate.log" && grep -q '^GATE PASSED' "$L/gate.log" || fail "gate ($L/gate.log)"; }
 rm -rf "$STAGING"; mkdir -p "$STAGING/runtime" || fail "cannot create $STAGING"
 say bake-init; step bake-init "${BAKE[@]}" --name init --lib "$W/core-lib-slim" --reserve 1073741824
 say bake-mathlib; step bake-mathlib "${BAKE[@]}" --name mathlib --lib "$W/lib-tree-slim" --reserve 3221225472 --probe 'import QED64.Essential' --roots "$UROOTS"
 grep -hE '^baked' "$L/bake-init.log" "$L/bake-mathlib.log" | cut -c1-200
 # D6 notice: a Lean failure line fails QED64's own adoption now (the bake itself exits 1 on one after one downstream re-pin)
 if grep -h '^bake-snapshot: verdict ' "$L/bake-init.log" "$L/bake-mathlib.log"; then fail "a bake printed a Lean failure line (docs/CLI-CONTRACT.md, bake-snapshot): $L/bake-init.log, $L/bake-mathlib.log"; fi
+# R10: one gate run below the bakes, so its covered cell runs on the raw snapshots just baked; a failure stops before staging the runtime
+[ $GATE = 0 ] || { say gate; pkg gate --artifact "$W/artifact" --mathlib-lib "$W/lib-tree-slim" --resident-probe "$Q/pipeline/snapshot/resident-probe.mjs" --resident-snap-dir "$W/snapshot" > "$L/gate.log" 2>&1; GRC=$?
+  grep -E '^(FAIL| ok )' "$L/gate.log"
+  [ $GRC != 2 ] || echo "note: the gate refused its arguments (exit 2): tools before lean4-wasm64 4.35.0-0bf1fb2 lack --mathlib-lib, --resident-probe and --resident-snap-dir; to run the release's own, $(own_tools "${RTV:-${ID#lean-v}}")"
+  grep -q '^ ok ' "$L/gate.log" && grep -q '^GATE PASSED' "$L/gate.log" || fail "gate ($L/gate.log)"; }
 say stage-runtime; cp "$W/release/runtime/runtime-manifest.json" "$STAGING/runtime/" && cp -R "$W/release/runtime/chunks" "$STAGING/runtime/" || fail "stage-runtime"
 [ "$MODE" = runtime-only ] || { say stage-profiles; step stage-profiles node pipeline/release/stage-profiles.mjs --packs "$R" --build-id "$BID" --lean-version "$LEANVER" --expect-modules "$W/release/lists/essential-modules.txt" --out "$STAGING/profiles"; tail -1 "$L/stage-profiles.log"; }
 say pairing

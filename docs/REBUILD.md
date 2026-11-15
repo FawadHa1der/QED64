@@ -230,9 +230,7 @@ fetching and writing nothing):
    slim tree's: `Essential.olean`, and `.olean.server` for a split umbrella),
    and a tree digest (sha256 over the sorted `"<relpath>\0<sha256>\n"`
    lines of every file) a downstream checks byte identity by.
-7. **gate** (`--gate`, recommended for an unpublished release): the
-   package's gate on `$W/artifact`, ` ok ` lines and `GATE PASSED`.
-8. **bake-init / bake-mathlib** (QED64's runner):
+7. **bake-init / bake-mathlib** (QED64's runner):
 
    ```sh
    node --stack-size=8192 pipeline/snapshot/bake-snapshot.mjs --artifact $W/artifact --work $W/snapshot \
@@ -262,6 +260,15 @@ fetching and writing nothing):
    set paired to the served runtime). The raw sizes in the served
    `public/snapshots/index.json` (`bytes`) are the check: for an unchanged
    library a bake within a few percent of them is the right bake; a full-tree bake is 2.5x larger (HARDENING #48).
+8. **gate** (`--gate`, recommended for an unpublished release): the
+   package's gate on `$W/artifact`, BELOW the bakes and with QED64's inputs
+   for its R10 cells (architecture review R10, decided 2026-11-01):
+   `--mathlib-lib $W/lib-tree-slim` (the Mathlib header cell),
+   `--resident-probe pipeline/snapshot/resident-probe.mjs` (resident Init)
+   and `--resident-snap-dir $W/snapshot` (the covered cell, on the raw
+   snapshots just baked); ` ok ` lines and `GATE PASSED`. A failure stops
+   before the runtime is staged. Tools before lean4-wasm64 4.35.0-0bf1fb2
+   lack these flags and refuse them (exit 2): run the release's own (above).
 9. **stage-runtime**: the release's `runtime-manifest.json` and `chunks/`
    copied to `work/staging/$BID/runtime` (no chunker, no restamp).
 10. **pairing**: the staged runtime manifest and both snapshot entries name

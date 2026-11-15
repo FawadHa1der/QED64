@@ -135,7 +135,8 @@ function refused(r: ReturnType<typeof adopt>, re: RegExp) {
   expect(r.stdout).toBe("");
   expect(r.calls.filter((c) => c[0] !== "--version")).toEqual([]);
 }
-const STEPS = ["fetch", "verify", "checks", "artifact-lib", "base-trees", "umbrella", "base-tree", "gate", "bake-init", "bake-mathlib",
+// R10: the gate runs below the bakes, so its covered cell runs on the raw snapshots just baked
+const STEPS = ["fetch", "verify", "checks", "artifact-lib", "base-trees", "umbrella", "base-tree", "bake-init", "bake-mathlib", "gate",
   "stage-runtime", "stage-profiles", "pairing", "promote", "next"];
 const stepNames = (stdout: string) => stdout.split("\n").map((l) => /^ {2}([a-z][a-z-]+) {2,}/.exec(l)?.[1]).filter((s): s is string => !!s && !["work", "staging", "public", "disk"].includes(s));
 
@@ -160,7 +161,7 @@ describe("adopt-release.sh --dry-run", () => {
     expect(plan).toContain(`node ${tools}/cli.mjs unpack --slim --manifest ${W}/release/profiles/lean-lib.manifest.json --out ${W}/core-lib-slim`);
     expect(plan).toContain(`node ${tools}/cli.mjs unpack --manifest ${W}/release/profiles/{lean-core,mathlib-essential}.manifest.json --out ${W}/lib-tree`);
     expect(plan).toContain(`reuse cp ${umbrella}/QED64/Essential.olean{,.server} → ${W}/lib-tree-slim/QED64/ ${W}/lib-tree/QED64/  (+ Essential.olean.private into lib-tree: ABSENT in the source)`);
-    expect(plan).toContain(`node ${tools}/cli.mjs gate --artifact ${W}/artifact > ${W}/logs/gate.log`);
+    expect(plan).toContain(`node ${tools}/cli.mjs gate --artifact ${W}/artifact --mathlib-lib ${W}/lib-tree-slim --resident-probe ${root}/pipeline/snapshot/resident-probe.mjs --resident-snap-dir ${W}/snapshot > ${W}/logs/gate.log`);
     const staging = path.join(root, "work/staging", NEW_ID);
     expect(plan).toContain(`node --stack-size=8192 pipeline/snapshot/bake-snapshot.mjs --artifact ${W}/artifact --work ${W}/snapshot --out ${staging}/snapshots --name init --lib ${W}/core-lib-slim --reserve 1073741824`);
     expect(plan).toContain(`--name mathlib --lib ${W}/lib-tree-slim --reserve 3221225472 --probe 'import QED64.Essential' --roots ${ROOTS}  (a 'bake-snapshot: verdict' line in either bake log fails the adoption: the D6 notice)\n`);
