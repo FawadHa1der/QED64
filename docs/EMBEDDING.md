@@ -2170,7 +2170,7 @@ reads them there, because `docs/history/` is not in the package's `files`.
     emscripten#28028): keep a bake's `--reserve` below 4 GiB. QED64 bakes
     with 1 GiB (init) and 3 GiB (Mathlib).
   - The stock page's first-search hint names no duration: "first library
-    search in this Lean session — building its index; editing this proof
+    search in this Lean session builds its index; editing this proof
     restarts it".
   - The same release's kernel 0044 gives both stack-guard errors the LSP
     `code` `wasm.stackExhausted`, which the §7.10 helpers already read, and

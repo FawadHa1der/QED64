@@ -14,7 +14,7 @@ import { tapRelay, type LspMessage } from "../../frontend/src/relay-taps";
 import type { JsonRpcMessage, WorkerStatus } from "../../lib/client";
 
 // One text for every family since the mimalloc runtime (HARDENING #93): no duration.
-const HINT = /^first library search in this Lean session — building its index; editing this proof restarts it$/;
+const HINT = /^first library search in this Lean session builds its index; editing this proof restarts it$/;
 const SEARCH = "example (a b : ℕ) : a + b = b + a := by exact?";
 
 describe("searchFamilies", () => {

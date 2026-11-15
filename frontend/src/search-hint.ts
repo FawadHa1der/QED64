@@ -2,7 +2,9 @@
 // environment the first time it runs in a Lean session, and an edit inside the proof meanwhile drops the partial index
 // and starts over. Under Mathlib that took about a minute on the dlmalloc runtime; since the runtime links mimalloc
 // (HARDENING #93) it takes seconds (the exact? index 2.4 s at 8 Lean workers on an M4 Max, 5.0 s on one; longer on a
-// slower machine), so the hint names no duration and shows only where a build outlasts SEARCH_HINT_AFTER_MS. There are
+// slower machine), so the hint names no duration, nor says a build is under way: it shows once a check with a search on
+// screen that has not run yet lasts SEARCH_HINT_AFTER_MS, and on a fast machine that check is often still above the
+// search, its build not begun (the timer does not ask where Lean's progress is; only warmth does, below). There are
 // three indexes, each built once per session (kernel wasm64-build/work/libsearch-bake-2026-11-06/ASSESSMENT.md §4):
 //   exact  exact?, apply?, exact?%, try? (core's try? runs exact?) and Mathlib's hint and observe: LibrarySearch.ext
 //   rw     rw?: core's Rewrites.ext (73-76 s on dlmalloc, the slowest)
@@ -33,7 +35,7 @@ const FAMILIES: readonly (readonly [SearchFamily, RegExp])[] = [
 ];
 
 export const SEARCH_HINT_AFTER_MS = 3000;
-const HINT = "first library search in this Lean session — building its index; editing this proof restarts it";
+const HINT = "first library search in this Lean session builds its index; editing this proof restarts it";
 
 /** `text` with Lean's comments, string literals, character literals and «…» names blanked (every character but a
  * newline turned into a space, so lines and columns stay), as Lean's scanner reads them (Lean/Parser/Basic.lean):

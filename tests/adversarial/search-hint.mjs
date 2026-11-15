@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The first library search's hint in a real browser (HARDENING #88). A Lean session builds exact?'s index once; past
-// 3 s of elaborating with that search on screen the pill says so ("first library search in this Lean session —
-// building its index; editing this proof restarts it"). On 2026-11-13 the live site showed it in one typed run and
+// 3 s of elaborating with that search on screen the pill says so ("first library search in this Lean session
+// builds its index; editing this proof restarts it"). On 2026-11-13 the live site showed it in one typed run and
 // never in the other. The build took about a minute on the dlmalloc runtime but takes seconds since the runtime links
 // mimalloc (HARDENING #93: 2.4 s at 8 Lean workers on an M4 Max), under the hint's 3 s, so the lane's search line
 // sleeps first (`by sleep 5000; exact?`): its check keeps a cold search on screen for over 3 s on any runtime and
@@ -16,7 +16,8 @@
 //          `import Mathlib`:
 //          the hint shows within --hint-ms of the last key (default 8 s: 3 s, the page's 1 s tick, the client's
 //          250 ms send delay and the worker's lag), stays until Lean's "Try this", then goes. Whether the 2026-11-13
-//          race happened in this run is recorded (a report, not a check: usually it does not).
+//          race happened is recorded, not checked: this case can no longer produce it, since the version before
+//          the "?" sleeps 5 s too (`race` forces it).
 //   race   the race, forced: the line is typed as `... by exact` (no search, no sleep) and checked; then a trailing
 //          newline starts a short check of a version without the search, and the page's own status listener turns
 //          that `exact` into `sleep 5000; exact?` the moment that check starts, so Lean's `ready` for the older version
@@ -56,7 +57,7 @@ const TAIL = "sleep 5000; exact?";
 const SEARCH = PRE + TAIL;
 const SECOND = "example (a b : ℕ) (h : a ≤ b) : a ≤ b + 1 := by exact?";
 const SLEEP = "#eval IO.sleep 7000";
-const HINT = /^first library search in this Lean session — building its index; editing this proof restarts it$/;
+const HINT = /^first library search in this Lean session builds its index; editing this proof restarts it$/;
 
 const out = { ok: true, why: [], browser: BROWSER, cases: {}, pageErrors: [], crashed: false };
 const fail = (why) => { out.ok = false; out.why.push(why); };
