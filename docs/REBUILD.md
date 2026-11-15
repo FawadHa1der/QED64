@@ -267,8 +267,10 @@ fetching and writing nothing):
    `--resident-probe pipeline/snapshot/resident-probe.mjs` (resident Init)
    and `--resident-snap-dir $W/snapshot` (the covered cell, on the raw
    snapshots just baked); ` ok ` lines and `GATE PASSED`. A failure stops
-   before the runtime is staged. Tools before lean4-wasm64 4.35.0-0bf1fb2
-   lack these flags and refuse them (exit 2): run the release's own (above).
+   before the runtime is staged. A gate before lean4-wasm64 4.35.0-0bf1fb2
+   ignores these flags and would pass without those cells, so `--gate` first
+   reads the gate's usage for them and refuses without: run the release's
+   own tools (above).
 9. **stage-runtime**: the release's `runtime-manifest.json` and `chunks/`
    copied to `work/staging/$BID/runtime` (no chunker, no restamp).
 10. **pairing**: the staged runtime manifest and both snapshot entries name

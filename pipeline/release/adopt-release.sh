@@ -29,8 +29,9 @@
 # and writing nothing. --keep keeps $W/release's chunks and pack parts after a successful run.
 # --gate runs the package's gate on the new runtime BELOW the bakes, with QED64's slim lib tree, its
 # resident-probe and the raw snapshots just baked (the R10 cells: the Mathlib header, resident Init, and
-# the covered cell on these snapshots; architecture review R10, decided 2026-11-01). Tools that predate
-# those flags (lean4-wasm64 before 4.35.0-0bf1fb2) refuse them (exit 2): use the release's own tools.
+# the covered cell on these snapshots; architecture review R10, decided 2026-11-01). A gate that predates
+# those flags (lean4-wasm64 before 4.35.0-0bf1fb2) ignores them and passes without those cells, so --gate
+# first reads the gate's usage for them and refuses without: use the release's own tools.
 # Refusals: one stderr line `adopt-release: …`, exit 2. A failed step: ADOPT-FAIL <step>, exit 1.
 # Env: QED64_PUBLIC_DIR (the served tree a release is compared with, default public/; read only),
 # QED64_BASE_TREE (the served base tree a reused --umbrella must match, default embedding/base-tree.json;
@@ -125,6 +126,11 @@ if [ $FROMDIR = 1 ]; then checkrecord "$SRC/release.json"; fi
 if [ -n "$UMBD" ]; then [ -s "$UMBD/QED64/Essential.olean" ] || refuse "$([ $UMB_DEFAULT = 1 ] && echo "$UMBD (the default --umbrella: the committed copy of the served umbrella) has no QED64/Essential.olean — restore it (git checkout -- embedding/umbrella) or pass --umbrella <dir>" || echo "--umbrella $UMBD has no QED64/Essential.olean")"; UMBD=$(cd "$UMBD" && pwd -P)
   case "$UMBD/" in "$Q/work/adopt/"*|"$Q/work/staging/"*) refuse "--umbrella $UMBD lies inside $Q/work/adopt or work/staging, which an adoption deletes and rewrites: copy the umbrella out first";; esac
   "${H[@]}" umbrella --umbrella "$UMBD" --base-tree "$BT" || exit 2; fi # R6a: the served umbrella's bytes, before hours of bakes
+# R10's flags need a gate that knows them: an older one looks its flags up and ignores the rest, so its GATE PASSED would
+# hold none of block 7's cells. Asked before anything is fetched, from the gate's own usage text.
+if [ $GATE = 1 ] && ! node "$T/cli.mjs" gate --help 2>&1 | grep -q -- '--resident-snap-dir'; then
+  refuse "--gate needs a gate that runs the R10 cells (--mathlib-lib, --resident-probe, --resident-snap-dir); lean4-wasm64 $TV's gate does not list them and would pass without them: $(own_tools "${RTV:-${ID#lean-v}}")"
+fi
 derive() { # what follows from the record: re-run once a URL release's record is fetched
   STAGING="$Q/work/staging/$BID"; NEED_GB=12; [ $FAT = 1 ] && NEED_GB=16
   SKIP=""; [ "$MODE" = runtime-only ] && SKIP=" --skip-packs"; TREES="core-lib-slim lib-tree-slim"; [ $FAT = 1 ] && TREES="$TREES lib-tree"
@@ -211,7 +217,7 @@ if grep -h '^bake-snapshot: verdict ' "$L/bake-init.log" "$L/bake-mathlib.log"; 
 # R10: one gate run below the bakes, so its covered cell runs on the raw snapshots just baked; a failure stops before staging the runtime
 [ $GATE = 0 ] || { say gate; pkg gate --artifact "$W/artifact" --mathlib-lib "$W/lib-tree-slim" --resident-probe "$Q/pipeline/snapshot/resident-probe.mjs" --resident-snap-dir "$W/snapshot" > "$L/gate.log" 2>&1; GRC=$?
   grep -E '^(FAIL| ok )' "$L/gate.log"
-  [ $GRC != 2 ] || echo "note: the gate refused its arguments (exit 2): tools before lean4-wasm64 4.35.0-0bf1fb2 lack --mathlib-lib, --resident-probe and --resident-snap-dir; to run the release's own, $(own_tools "${RTV:-${ID#lean-v}}")"
+  [ $GRC != 2 ] || { echo "note: the gate refused its inputs (exit 2):"; grep -m3 '^gate: ' "$L/gate.log"; }
   grep -q '^ ok ' "$L/gate.log" && grep -q '^GATE PASSED' "$L/gate.log" || fail "gate ($L/gate.log)"; }
 say stage-runtime; cp "$W/release/runtime/runtime-manifest.json" "$STAGING/runtime/" && cp -R "$W/release/runtime/chunks" "$STAGING/runtime/" || fail "stage-runtime"
 [ "$MODE" = runtime-only ] || { say stage-profiles; step stage-profiles node pipeline/release/stage-profiles.mjs --packs "$R" --build-id "$BID" --lean-version "$LEANVER" --expect-modules "$W/release/lists/essential-modules.txt" --out "$STAGING/profiles"; tail -1 "$L/stage-profiles.log"; }

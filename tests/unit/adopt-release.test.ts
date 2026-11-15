@@ -43,6 +43,8 @@ beforeAll(() => {
     'import fs from "node:fs";',
     `fs.appendFileSync(${JSON.stringify(path.join(tools, "argv.log"))}, JSON.stringify(process.argv.slice(2)) + "\\n");`,
     'if (process.argv[2] === "--version") console.log("0.0.0-fake");',
+    // the gate's usage text, which --gate reads for the R10 flags (FAKE_GATE_USAGE: an older gate's, without them)
+    'if (process.argv[2] === "gate" && process.argv[3] === "--help") console.log(process.env.FAKE_GATE_USAGE ?? "usage: gate.mjs --artifact <dir> [--mathlib-lib <olean tree>] [--resident-probe <resident-probe.mjs> [--resident-snap-dir <dir>]]");',
     // FAKE_FETCH_FAIL: every fetch fails the way fetch-release.mjs does (one stderr line, exit 1), before writing
     'if (process.argv[2] === "fetch" && process.env.FAKE_FETCH_FAIL) { console.error(process.env.FAKE_FETCH_FAIL); process.exit(1); }',
     // FAKE_FETCH_RECORD: a fetch writes this record where the package would, under --out
@@ -141,7 +143,7 @@ const STEPS = ["fetch", "verify", "checks", "artifact-lib", "base-trees", "umbre
 const stepNames = (stdout: string) => stdout.split("\n").map((l) => /^ {2}([a-z][a-z-]+) {2,}/.exec(l)?.[1]).filter((s): s is string => !!s && !["work", "staging", "public", "disk"].includes(s));
 
 describe("adopt-release.sh --dry-run", () => {
-  test("a valid runtime-only release: the plan names exactly the steps, the package runs only for --version, nothing is written", () => {
+  test("a valid runtime-only release: the plan names exactly the steps, the package runs only for --version and the gate's usage, nothing is written", () => {
     const rel = fakeRelease("rel-ok");
     const before = state(tmp);
     const r = adopt(valid(rel, ["--fat-tree", "--gate"]));
@@ -149,7 +151,7 @@ describe("adopt-release.sh --dry-run", () => {
     expect(r.status).toBe(0);
     expect(r.stdout.trimEnd().split("\n").at(-1)).toBe("DRY RUN — inputs valid, nothing was fetched or written");
     expect(stepNames(r.stdout)).toEqual(STEPS);
-    expect(r.calls).toEqual([["--version"]]);
+    expect(r.calls).toEqual([["--version"], ["gate", "--help"]]);
     const plan = r.stdout;
     expect(plan).toMatch(new RegExp(`^plan for ${ID}: runtime ${NEW_ID}, Lean 9\\.9\\.9, kernel ${"ab".repeat(20)} \\(patch 0036, floor 0032\\), runtime-only; lean4-wasm64 0\\.0\\.0-fake at ${tools}$`, "m"));
     const W = path.join(root, "work/adopt", ID);
@@ -172,6 +174,18 @@ describe("adopt-release.sh --dry-run", () => {
     expect(state(tmp)).toEqual({ ...before, "tools/argv.log": expect.any(String) });
     expect(fs.existsSync(W)).toBe(false);
     expect(fs.existsSync(staging)).toBe(false);
+  });
+
+  test("--gate with a gate that does not list the R10 flags refuses before anything runs: an older one would ignore them and pass", () => {
+    const rel = fakeRelease("rel-old-gate");
+    const r = adopt(valid(rel, ["--gate"]), { FAKE_GATE_USAGE: "usage: gate.mjs --artifact <dir> [--baseline-exports <lean.wasm or name list>]" });
+    expect(r.status).toBe(2);
+    expect(r.stdout).toBe("");
+    expect(r.errLines, r.stderr).toHaveLength(1);
+    expect(r.errLines[0]).toMatch(/^adopt-release: --gate needs a gate that runs the R10 cells \(--mathlib-lib, --resident-probe, --resident-snap-dir\); lean4-wasm64 0\.0\.0-fake's gate does not list them and would pass without them: install the release's own tgz .*lean4-wasm64-9\.9\.9-abc1234\.tgz/);
+    expect(r.calls).toEqual([["--version"], ["gate", "--help"]]);
+    // without --gate the gate is not asked
+    expect(adopt(valid(rel), { FAKE_GATE_USAGE: "usage: gate.mjs --artifact <dir>" }).calls).toEqual([["--version"]]);
   });
 
   test("--init-lib lean-core bakes init from lean-core; no --gate says so; --keep and --allow-served change no step", () => {

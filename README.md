@@ -290,7 +290,7 @@ npm run bake:snapshot -- --name <name> --artifact <work>/artifact --lib <olean t
 For an extra environment, serve that set as an overlay, with no promote: the
 page boots the base `init` plus at most one other entry
 ([docs/EMBEDDING.md](docs/EMBEDDING.md) §8), so bake `init` into the same
-`--out` as well (REBUILD §3 step 8 has its command line), copy the directory
+`--out` as well (REBUILD §3 step 7 has its command line), copy the directory
 to `public/snapshots/<overlay>/` (bake-snapshot refuses an `--out` inside
 `public/`) and open `/?snapshots=snapshots/<overlay>`. To replace the served
 pair itself, use `adopt-release.sh` above: it stages the runtime and both
