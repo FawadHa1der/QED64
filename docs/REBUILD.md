@@ -253,6 +253,11 @@ fetching and writing nothing):
    the adoption (`ADOPT-FAIL`; docs/CLI-CONTRACT.md, bake-snapshot, "Lean
    failure lines").
 
+   The reserves stay below 4 GiB: on a runtime linked with mimalloc
+   (HARDENING #93), emsdk 6.0.5's emmalloc fails any single allocation of
+   about 4 GiB (emscripten#28028, fixed in emsdk 7.0.0), so a 4 GiB reserve
+   would end the bake at "failed to reserve the initial region buffer".
+
    The raw `.snap` files land in `$W/snapshot`, never `work/snapshot` (the
    set paired to the served runtime). The raw sizes in the served
    `public/snapshots/index.json` (`bytes`) are the check: for an unchanged

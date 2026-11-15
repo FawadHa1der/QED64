@@ -2156,3 +2156,20 @@ reads them there, because `docs/history/` is not in the package's `files`.
   work, so nothing changes on today's runtimes, none of which sets the code.
   - `API_REVISION` and the worker `REVISION` are unchanged.
   - `EMBED_API_REVISION` → `1.3.0`.
+- **The runtime links mimalloc (2026-11, with QED64's next runtime adoption;
+  HARDENING #93):** a runtime change a consumer meets at its re-pin, with no
+  API or worker-policy change.
+  - A Lean session's first library search builds its index in seconds
+    (2.4 s at 8 Lean workers on an Apple M4 Max) instead of about a
+    minute, and more Lean workers make it faster instead of slower.
+  - Committed wasm memory (`memory.currentBytes`, counted against the cap
+    and the 4 / 3 GiB levels) is 0.14-0.32 GiB higher after work; physical
+    RAM is the same or lower.
+  - On this runtime a single allocation of about 4 GiB fails (emsdk 6.0.5,
+    emscripten#28028): keep a bake's `--reserve` below 4 GiB. QED64 bakes
+    with 1 GiB (init) and 3 GiB (Mathlib).
+  - The stock page's first-search hint names no duration: "first library
+    search in this Lean session — building its index; editing this proof
+    restarts it".
+  - `API_REVISION`, `EMBED_API_REVISION` and the worker `REVISION` are
+    unchanged.

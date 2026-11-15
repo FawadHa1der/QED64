@@ -13,7 +13,8 @@ import { LspRelay, type RelaySession, type RestartOptions } from "../../lib/lsp-
 import { tapRelay, type LspMessage } from "../../frontend/src/relay-taps";
 import type { JsonRpcMessage, WorkerStatus } from "../../lib/client";
 
-const MINUTE = /about a minute; editing this proof restarts it$/;
+// One text for every family since the mimalloc runtime (HARDENING #93): no duration.
+const HINT = /^first library search in this Lean session — building its index; editing this proof restarts it$/;
 const SEARCH = "example (a b : ℕ) : a + b = b + a := by exact?";
 
 describe("searchFamilies", () => {
@@ -101,10 +102,11 @@ describe("codeOnly", () => {
 });
 
 describe("searchHintText", () => {
-  it("says about a minute unless only rw?? is cold", () => {
-    expect(searchHintText(["exact"])).toMatch(MINUTE);
-    expect(searchHintText(["rw", "rwq"])).toMatch(/about a minute/);
-    expect(searchHintText(["rwq"])).toMatch(/about half a minute; editing this proof restarts it$/);
+  it("says the same words, with no duration, for every cold family", () => {
+    expect(searchHintText(["exact"])).toMatch(HINT);
+    expect(searchHintText(["rw", "rwq"])).toBe(searchHintText(["exact"]));
+    expect(searchHintText(["rwq"])).toBe(searchHintText(["exact"]));
+    expect(searchHintText(["exact"])).not.toMatch(/minute|second/);
   });
 });
 
@@ -128,9 +130,9 @@ describe("createSearchHint", () => {
     at(SEARCH_HINT_AFTER_MS - 1);
     expect(h.tick(SEARCH)).toBeNull();
     at(SEARCH_HINT_AFTER_MS);
-    expect(h.tick(SEARCH)).toMatch(MINUTE);
+    expect(h.tick(SEARCH)).toMatch(HINT);
     expect(h.tick(SEARCH)).toBeNull(); // once per stretch
-    expect(h.shown).toMatch(MINUTE);
+    expect(h.shown).toMatch(HINT);
     st("ready", 1);
     expect(h.shown).toBeNull();
     const more = `${SEARCH}\nexample : 3 = 3 := by apply?`;
@@ -150,7 +152,7 @@ describe("createSearchHint", () => {
     st("ready", 7); // …and Lean then finishes the version before it
     st("elaborating", 8); // the search starts
     at(30 + SEARCH_HINT_AFTER_MS);
-    expect(h.tick(SEARCH)).toMatch(MINUTE);
+    expect(h.tick(SEARCH)).toMatch(HINT);
   });
 
   it("counts the search when Lean finishes its version even if the text changed first (an [apply] click)", () => {
@@ -179,7 +181,7 @@ describe("createSearchHint", () => {
     doc(3, SEARCH);
     st("elaborating", 3);
     at(1000 + SEARCH_HINT_AFTER_MS);
-    expect(h.tick(SEARCH)).toMatch(MINUTE);
+    expect(h.tick(SEARCH)).toMatch(HINT);
   });
 
   it("counts only `ready`: a refused header, a death or a reboot ends the stretch without a search", () => {
@@ -191,7 +193,7 @@ describe("createSearchHint", () => {
       at(1000);
       st("elaborating", 1);
       at(1000 + SEARCH_HINT_AFTER_MS);
-      expect(h.tick(SEARCH), phase).toMatch(MINUTE);
+      expect(h.tick(SEARCH), phase).toMatch(HINT);
     }
   });
 
@@ -205,7 +207,7 @@ describe("createSearchHint", () => {
     at(100);
     st("elaborating", 6);
     at(100 + SEARCH_HINT_AFTER_MS);
-    expect(h.tick(SEARCH)).toMatch(MINUTE);
+    expect(h.tick(SEARCH)).toMatch(HINT);
   });
 
   it("forgets the versions older than the worker's: versions only grow", () => {
@@ -218,7 +220,7 @@ describe("createSearchHint", () => {
     doc(3, SEARCH);
     st("elaborating", 3);
     at(100 + SEARCH_HINT_AFTER_MS);
-    expect(h.tick(SEARCH)).toMatch(MINUTE);
+    expect(h.tick(SEARCH)).toMatch(HINT);
   });
 
   it("counts a search once Lean's progress on its version is past its line, even when an [apply] follows at once", () => {
@@ -248,7 +250,7 @@ describe("createSearchHint", () => {
       st("elaborating", 1);
       h.progress(1, ranges);
       at(SEARCH_HINT_AFTER_MS);
-      expect(h.tick(text), JSON.stringify(ranges)).toMatch(MINUTE);
+      expect(h.tick(text), JSON.stringify(ranges)).toMatch(HINT);
     }
   });
 
@@ -259,7 +261,7 @@ describe("createSearchHint", () => {
     doc(5, text);
     st("elaborating", 5);
     at(SEARCH_HINT_AFTER_MS);
-    expect(h.tick(text)).toMatch(MINUTE);
+    expect(h.tick(text)).toMatch(HINT);
     h.progress(5, []); // done
     expect(h.tick(text)).toBeNull();
     expect(h.shown).toBeNull(); // and the hint is down
@@ -271,9 +273,9 @@ describe("createSearchHint", () => {
     doc(1, text);
     st("elaborating", 1);
     at(SEARCH_HINT_AFTER_MS);
-    expect(h.tick(text)).toMatch(MINUTE);
+    expect(h.tick(text)).toMatch(HINT);
     expect(h.tick(text)).toBeNull();
-    expect(h.shown).toMatch(MINUTE); // still up: the search is still on screen and cold
+    expect(h.shown).toMatch(HINT); // still up: the search is still on screen and cold
     const removed = text.replace("exact?", "simp");
     expect(h.tick(removed)).toBeNull();
     expect(h.shown).toBeNull(); // down while Lean still checks the rest
@@ -290,15 +292,15 @@ describe("createSearchHint", () => {
     doc(2, both);
     st("elaborating", 2);
     at(1000 + SEARCH_HINT_AFTER_MS);
-    expect(h.tick(both)).toMatch(/about a minute/);
+    expect(h.tick(both)).toMatch(HINT);
   });
 
-  it("gives rw?? alone the half-minute words", () => {
+  it("gives rw?? alone the same words", () => {
     const { h, at, doc, st } = setup();
     doc(1, "  rw??");
     st("elaborating", 1);
     at(SEARCH_HINT_AFTER_MS);
-    expect(h.tick("  rw??")).toMatch(/about half a minute/);
+    expect(h.tick("  rw??")).toMatch(HINT);
   });
 
   it("forgets warm indexes on a new session", () => {
@@ -308,7 +310,7 @@ describe("createSearchHint", () => {
     st("ready", 1);
     st("elaborating", 1, "s2");
     at(SEARCH_HINT_AFTER_MS);
-    expect(h.tick("by exact?")).toMatch(/about a minute/);
+    expect(h.tick("by exact?")).toMatch(HINT);
   });
 
   it("stays quiet without a search, and for a search only in a comment", () => {
@@ -323,7 +325,7 @@ describe("createSearchHint", () => {
     doc(2, SEARCH);
     st("elaborating", 2);
     at(20 * SEARCH_HINT_AFTER_MS);
-    expect(h.tick(SEARCH)).toMatch(MINUTE);
+    expect(h.tick(SEARCH)).toMatch(HINT);
   });
 });
 
@@ -503,7 +505,7 @@ describe("a lagging worker (seeded model)", () => {
   it("shows the hint 4 s into the cold search and never for the warm one, in every seed", () => {
     for (const seed of SEEDS) {
       const s = simulate(seed);
-      expect(s.shownAt4s, `seed ${seed}: the pill 4 s into the cold search`).toMatch(MINUTE);
+      expect(s.shownAt4s, `seed ${seed}: the pill 4 s into the cold search`).toMatch(HINT);
       expect(s.shownWarm, `seed ${seed}: the warm search`).toEqual([]);
     }
   });

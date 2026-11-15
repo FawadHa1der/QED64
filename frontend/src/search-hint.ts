@@ -1,10 +1,12 @@
 // The pill's "first library search" hint (UX FILL-A2, HARDENING #88). A library search builds an index of the
-// environment the first time it runs in a Lean session: about a minute under Mathlib, and an edit inside the proof
-// meanwhile drops the partial index and starts over. There are three indexes, each built once per session
-// (kernel wasm64-build/work/libsearch-bake-2026-11-06/ASSESSMENT.md §4):
+// environment the first time it runs in a Lean session, and an edit inside the proof meanwhile drops the partial index
+// and starts over. Under Mathlib that took about a minute on the dlmalloc runtime; since the runtime links mimalloc
+// (HARDENING #93) it takes seconds (the exact? index 2.4 s at 8 Lean workers on an M4 Max, 5.0 s on one; longer on a
+// slower machine), so the hint names no duration and shows only where a build outlasts SEARCH_HINT_AFTER_MS. There are
+// three indexes, each built once per session (kernel wasm64-build/work/libsearch-bake-2026-11-06/ASSESSMENT.md §4):
 //   exact  exact?, apply?, exact?%, try? (core's try? runs exact?) and Mathlib's hint and observe: LibrarySearch.ext
-//   rw     rw?: core's Rewrites.ext (73-76 s measured, the slowest)
-//   rwq    Mathlib's rw??: its RefinedDiscrTree (about 32 s)
+//   rw     rw?: core's Rewrites.ext (73-76 s on dlmalloc, the slowest)
+//   rwq    Mathlib's rw??: its RefinedDiscrTree (about 32 s on dlmalloc)
 // The page shows the hint while the document on screen names a search of a family not yet warm in this session and
 // has been elaborating for SEARCH_HINT_AFTER_MS, and takes it down once no cold search is on screen. UI-only: the
 // timer lives in the page, never in the relay.
@@ -31,8 +33,7 @@ const FAMILIES: readonly (readonly [SearchFamily, RegExp])[] = [
 ];
 
 export const SEARCH_HINT_AFTER_MS = 3000;
-const MINUTE = "first library search in this Lean session — about a minute; editing this proof restarts it";
-const HALF_MINUTE = "first library search in this Lean session — about half a minute; editing this proof restarts it";
+const HINT = "first library search in this Lean session — building its index; editing this proof restarts it";
 
 /** `text` with Lean's comments, string literals, character literals and «…» names blanked (every character but a
  * newline turned into a space, so lines and columns stay), as Lean's scanner reads them (Lean/Parser/Basic.lean):
@@ -123,9 +124,11 @@ export function searchFamilies(text: string): SearchFamily[] {
   return FAMILIES.map(([f]) => f).filter((f) => named.has(f));
 }
 
-/** The pill's words for searches whose index is not built yet: rw?? alone takes about half a minute. */
-export function searchHintText(cold: readonly SearchFamily[]): string {
-  return cold.some((f) => f !== "rwq") ? MINUTE : HALF_MINUTE;
+/** The pill's words for searches whose index is not built yet: one text for every family. Each build takes seconds
+ * since the mimalloc runtime (HARDENING #93), and how many depends on the machine, so the hint names no duration
+ * (it said "about a minute", or "about half a minute" for rw?? alone, on the dlmalloc runtime). */
+export function searchHintText(_cold: readonly SearchFamily[]): string {
+  return HINT;
 }
 
 /** The status fields the hint reads: the relay's session, its phase, and the last document version the worker

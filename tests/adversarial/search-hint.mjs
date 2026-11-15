@@ -1,31 +1,37 @@
 #!/usr/bin/env node
-// The first library search's hint in a real browser (HARDENING #88). A Lean session builds exact?'s index once, about a
-// minute under Mathlib; past 3 s of elaborating the pill says so ("first library search in this Lean session — about a
-// minute; editing this proof restarts it"). On 2026-11-13 the live site showed it in one typed run and never in the
-// other. The mechanism, inferred from a traced passing run and replayed in tests/unit/search-hint.test.ts: Lean
-// finished the version typed before the final "?" just after the "?" landed, and the page, reading "exact?" on screen,
-// counted the index as built before its search had begun. frontend/src/search-hint.ts now counts a search only once
-// Lean's progress on a version that names it has gone past it. This lane drives the real page; every case starts a
-// fresh Lean session (the index is per session) and reads the pill from a MutationObserver on #ptext, so no label
-// slips between polls:
+// The first library search's hint in a real browser (HARDENING #88). A Lean session builds exact?'s index once; past
+// 3 s of elaborating with that search on screen the pill says so ("first library search in this Lean session —
+// building its index; editing this proof restarts it"). On 2026-11-13 the live site showed it in one typed run and
+// never in the other. The build took about a minute on the dlmalloc runtime but takes seconds since the runtime links
+// mimalloc (HARDENING #93: 2.4 s at 8 Lean workers on an M4 Max), under the hint's 3 s, so the lane's search line
+// sleeps first (`by sleep 5000; exact?`): its check keeps a cold search on screen for over 3 s on any runtime and
+// machine, and the hint must still go once Lean is past the search. The mechanism of 2026-11-13, inferred from a
+// traced passing run and replayed in tests/unit/search-hint.test.ts: Lean finished the version typed before the final
+// "?" just after the "?" landed, and the page, reading "exact?" on screen, counted the index as built before its search
+// had begun. frontend/src/search-hint.ts now counts a search only once Lean's progress on a version that names it has
+// gone past it. This lane drives the real page; every case starts a fresh Lean session (the index is per session) and
+// reads the pill from a MutationObserver on #ptext, so no label slips between polls:
 //
-//   typed  the visitor types `example (a b : ℕ) : a + b = b + a := by exact?` at 40 ms a key under `import Mathlib`:
+//   typed  the visitor types `example (a b : ℕ) : a + b = b + a := by sleep 5000; exact?` at 40 ms a key under
+//          `import Mathlib`:
 //          the hint shows within --hint-ms of the last key (default 8 s: 3 s, the page's 1 s tick, the client's
 //          250 ms send delay and the worker's lag), stays until Lean's "Try this", then goes. Whether the 2026-11-13
 //          race happened in this run is recorded (a report, not a check: usually it does not).
-//   race   the race, forced: the line is typed without its "?" and checked; then a trailing newline starts a short
-//          check of a version without the search, and the page's own status listener inserts the "?" the moment that
-//          check starts, so Lean's `ready` for the older version arrives with the search on screen (the client sends
-//          the "?" 250 ms later). The case first checks that this race happened (otherwise the run is REFUSED, exit
-//          3: nothing was tested), then the same checks as `typed`. The page code before 2026-11-14 fails here.
+//   race   the race, forced: the line is typed as `... by exact` (no search, no sleep) and checked; then a trailing
+//          newline starts a short check of a version without the search, and the page's own status listener turns
+//          that `exact` into `sleep 5000; exact?` the moment that check starts, so Lean's `ready` for the older version
+//          arrives with the search on screen (the client sends the edit 250 ms later). The older check stays short
+//          because the sleep arrives with the search. The case first checks that this race happened (otherwise the
+//          run is REFUSED, exit 3: nothing was tested), then the same checks as `typed`. The page code before
+//          2026-11-14 fails here.
 //   warm   in `race`'s session, whose index is now built: a second search plus `#eval IO.sleep 7000`, a check of 7 s
 //          or more with a search on screen: the hint never shows (a wrongly cold family would show it for 3 s or
 //          more), and the check ends ready.
 //
 // Exit codes: 0 PASS; 1 FAIL (the product); 2 usage; 3 REFUSED (the harness: a bad --browser, no browser, the page not
 // cross-origin isolated, never ready, or `race` could not produce its race). Asserts also 0 worker deaths and no
-// renderer crash. About 3 minutes in Chromium on a local served build (two cold searches); a first exact? takes about
-// 80 s in Playwright's Firefox (2026-11-06), inside the default budget.
+// renderer crash. Two cold searches: about 3 minutes in Chromium on the dlmalloc runtime (a first exact? takes about
+// 80 s in Playwright's Firefox, 2026-11-06), well under a minute on the mimalloc one; inside the default budget.
 //
 // Usage: node tests/adversarial/search-hint.mjs --url <served url> [--browser chromium|firefox] [--only typed|race|warm]
 //        [--hint-ms 8000] [--search-ms 300000] [--headed]
@@ -43,10 +49,14 @@ const CASES = ["typed", "race", "warm"].filter((c) => !ONLY || c === ONLY || (ON
 if (CASES.length === 0) { console.log(`search-hint: REFUSED --only ${JSON.stringify(ONLY)} selects none of typed, race, warm`); process.exit(3); }
 
 const BASE = "import Mathlib\n\n\n\n\n\n";
-const SEARCH = "example (a b : ℕ) : a + b = b + a := by exact?";
+// The search sleeps 5 s first, so its check outlasts the hint's 3 s on any runtime (header). `race` types PRE + "exact"
+// and its listener replaces that "exact" with TAIL, giving SEARCH.
+const PRE = "example (a b : ℕ) : a + b = b + a := by ";
+const TAIL = "sleep 5000; exact?";
+const SEARCH = PRE + TAIL;
 const SECOND = "example (a b : ℕ) (h : a ≤ b) : a ≤ b + 1 := by exact?";
 const SLEEP = "#eval IO.sleep 7000";
-const HINT = /^first library search in this Lean session — about a minute; editing this proof restarts it$/;
+const HINT = /^first library search in this Lean session — building its index; editing this proof restarts it$/;
 
 const out = { ok: true, why: [], browser: BROWSER, cases: {}, pageErrors: [], crashed: false };
 const fail = (why) => { out.ok = false; out.why.push(why); };
@@ -63,7 +73,7 @@ try {
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   await context.addInitScript((t) => { try { localStorage.setItem("qed64.buffer", t); } catch {} }, BASE);
   // In the page: Lean's last diagnostics, every status (page clock), every pill label (MutationObserver), and the race
-  // trigger (insert "?" at the next `elaborating` status once armed).
+  // trigger (replace [col, endCol) on `line` with `text` at the next `elaborating` status once armed).
   await context.addInitScript(() => {
     const g = globalThis;
     g.__statuses = []; g.__pill = []; g.__race = null;
@@ -78,7 +88,7 @@ try {
         const r = g.__race;
         if (r && !r.done && s.phase === "elaborating") {
           r.done = true;
-          ed.executeEdits("search-hint-race", [{ range: { startLineNumber: r.line, startColumn: r.col, endLineNumber: r.line, endColumn: r.col }, text: "?" }]);
+          ed.executeEdits("search-hint-race", [{ range: { startLineNumber: r.line, startColumn: r.col, endLineNumber: r.line, endColumn: r.endCol }, text: r.text }]);
           r.at = performance.now();
           r.version = ed.getModel().getVersionId();
           r.olderVersion = s.version;
@@ -162,11 +172,12 @@ try {
     await setDoc(BASE);
     await freshSession();
     await page.evaluate(() => { globalThis.__d = null; });
-    await typeAt(3, SEARCH.slice(0, -1), 40); // "...by exact": no search yet
+    await typeAt(3, PRE + "exact", 40); // "...by exact": no search yet, and no sleep: its checks stay short
     if ((await settle(SEARCH_MS)) !== "ready") fail("race: the line without its \"?\" did not settle");
     const t0 = await now();
-    await page.evaluate((col) => { globalThis.__race = { line: 3, col, done: false }; }, SEARCH.length);
-    // a trailing newline: a short check of a version without the search; the listener adds the "?" as it starts
+    // columns are 1-based: "exact" spans [PRE.length + 1, PRE.length + 6)
+    await page.evaluate(([col, endCol, text]) => { globalThis.__race = { line: 3, col, endCol, text, done: false }; }, [PRE.length + 1, PRE.length + 1 + "exact".length, TAIL]);
+    // a trailing newline: a short check of a version without the search; the listener writes the search as it starts
     await page.evaluate(() => { const ed = globalThis.qed64.editor; const m = ed.getModel(); const n = m.getLineCount(); ed.executeEdits("search-hint-race", [{ range: { startLineNumber: n, startColumn: m.getLineMaxColumn(n), endLineNumber: n, endColumn: m.getLineMaxColumn(n) }, text: "\n" }]); });
     await page.waitForFunction(() => globalThis.__race?.done === true, null, { timeout: 60_000, polling: 50 }).catch(() => {});
     const r = await page.evaluate(() => globalThis.__race);

@@ -301,9 +301,9 @@ type PageStatus = RelayStatus; // lastDeath is on RelayStatus since the relay co
 // again, because the rule was "before the first ready").
 let everServed = false;
 
-// GAP 4: the first library search of each index family in a Lean session takes about a minute, and an edit inside the
-// proof meanwhile starts it over; past 3 s of elaborating the pill says both (frontend/src/search-hint.ts, HARDENING
-// #88). The hint learns each document version and Lean's progress on it from the relay (feedSearchHint, below), so a
+// GAP 4: the first library search of each index family in a Lean session builds an index (seconds on the mimalloc
+// runtime, HARDENING #93; about a minute before it), and an edit inside the proof meanwhile starts it over; past 3 s
+// of elaborating the pill says both (frontend/src/search-hint.ts, HARDENING #88). The hint learns each document version and Lean's progress on it from the relay (feedSearchHint, below), so a
 // search counts as run only once Lean has gone past it in a version that names it; it goes down once no cold search is
 // on screen.
 let docText: () => string = () => "";
