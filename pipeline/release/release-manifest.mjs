@@ -784,7 +784,11 @@ export function shellSection(distDir, { source, buildId, inputs = new Map(), lis
   if (bundleIds.size !== 1 || !bundleIds.has(buildId)) {
     refuse(`--dist: the main bundle pins runtime ${bundleIds.size ? [...bundleIds].sort().join(", ") : "(none)"}, expected exactly ${buildId} — the shell was built against another public/runtime/runtime-manifest.json`);
   }
+  // Not the deployed indexes: each is the tracked one byte for byte (above), which the record checks pair with the
+  // runtime, and a profile names its pack's release, which keeps the runtime the pack was cut with (a runtime-only
+  // release reuses its packs: lean-v4.35.0-0bf1fb2 serves b081e7c's, `…-wasm64-36d7f415704473d9`).
   for (const rel of rels) {
+    if (DEPLOYED_INDEXES.includes(rel)) continue;
     const stray = [...idsIn(rel)].find((id) => id !== buildId);
     if (stray) refuse(`--dist: ${rel} embeds runtime ${stray}, the release runtime is ${buildId}`);
   }

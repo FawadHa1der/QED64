@@ -184,7 +184,7 @@ checked here instead:
 | A pack's `content.lean.version` is not the runtime's Lean version | The runtime does not reject oleans from another Lean version; it misreads them (the githash gate is off) |
 | `public/runtime/runtime-manifest.<buildId>.json` is tracked (in `--commit` mode) or present (in `--worktree` mode) and is not byte-identical to the default manifest | The pinned shell would boot different chunk digests than the unpinned path |
 | With `--dist`: `dist/workers/*` is not exactly the source's `public/workers/*` (in `--commit` mode, `git show <commit>:public/workers/*`) | The shell was not built from this tree |
-| With `--dist`: the main bundle (the module script `index.html` loads) pins anything other than exactly `{buildId}`, or any other shell file embeds another `wasm64-<16 hex>` | The shell was built against a different `runtime-manifest.json` |
+| With `--dist`: the main bundle (the module script `index.html` loads) pins anything other than exactly `{buildId}`, or any other shell file but the two deployed indexes embeds another `wasm64-<16 hex>` (a profile names its pack's release, which keeps the runtime the pack was cut with: a runtime-only release reuses its packs) | The shell was built against a different `runtime-manifest.json` |
 | With `--dist`: `dist/` contains a file under `runtime/`, `profiles/` or `snapshots/` other than `profiles/index.json` and `snapshots/index.json`, or one of those two differs from the tracked index | The deploy serves those two from the shell; everything else is served from R2 and never bundled (deploy-app.sh prunes it) |
 
 The second group is structural. A manifest has to pass these before it can be

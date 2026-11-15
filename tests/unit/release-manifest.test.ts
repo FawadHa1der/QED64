@@ -23,6 +23,7 @@ import {
   manifestDigest,
   recordDigest,
   serializeManifest,
+  shellSection,
   treeSource,
   type ReleaseManifest,
   type ReleaseSource,
@@ -804,6 +805,21 @@ describe.skipIf(!hasGit)("--dist: the shell section", () => {
     const stray = makeDist(buildId);
     fs.writeFileSync(path.join(stray, "assets/lazy-chunk.js"), `export const old = "${OTHER_ID}";\n`);
     expect(refusal(withDist(stray))).toMatch(new RegExp(`assets/lazy-chunk\\.js embeds runtime ${OTHER_ID}`));
+  });
+
+  test("a deployed profile index may name a pack cut with another runtime (a runtime-only release reuses its packs)", () => {
+    const d = makeDist(buildId);
+    const index = json(atHead("public/profiles/index.json"));
+    index.profiles[0].release = `lean-core-4.35.0-${OTHER_ID}`;
+    const tracked = Buffer.from(`${JSON.stringify(index, null, 2)}\n`);
+    fs.mkdirSync(path.join(d, "profiles"), { recursive: true });
+    fs.writeFileSync(path.join(d, "profiles/index.json"), tracked);
+    const head = commitSource("HEAD");
+    const source = { ...head, read: (p: string) => (p === "public/profiles/index.json" ? tracked : head.read(p)) };
+    expect(shellSection(d, { source, buildId }).bundle.buildIds).toEqual([buildId]);
+    // the same id anywhere else in the shell is still a shell of another runtime
+    fs.writeFileSync(path.join(d, "assets/lazy-chunk.js"), `export const old = "${OTHER_ID}";\n`);
+    expect(() => shellSection(d, { source, buildId })).toThrow(new RegExp(`assets/lazy-chunk\\.js embeds runtime ${OTHER_ID}`));
   });
 
   test("an artifact directory in the shell, or no main bundle", () => {
