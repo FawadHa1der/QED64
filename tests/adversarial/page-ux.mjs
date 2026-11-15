@@ -113,9 +113,10 @@
 //                 "ready" before it. A native maxRecDepth error in the same
 //                 file stays exactly Lean's, with no note. "(c)": Lean gives
 //                 the guard error the LSP code `wasm.stackExhausted` in its
-//                 publish and in that reply, and the native error never gets
-//                 it (kernel 0044, lean-v4.35.0-0bf1fb2 on: a runtime before
-//                 it fails the two "(c)" code checks). An edit that makes
+//                 publish and in that reply, the editor's hover shows it after
+//                 the source (`Lean 4(wasm.stackExhausted)`), and the native
+//                 error never gets it (kernel 0044, lean-v4.35.0-0bf1fb2 on: a
+//                 runtime before it fails three "(c)" checks). An edit that makes
 //                 the proof shallow brings plain "ready" back. The same
 //                 document under ?embed=1 (top level, through setDocument):
 //                 the note on its diagnostics event, the pill counts it too
@@ -975,6 +976,7 @@ async function main() {
         "(a) two errors in all, none on the plain theorem": errs.length === 2 && !ds.some((d) => d.range.start.line === 5),
         "(c) Lean's publish gives the guard error its LSP code": g?.code === GUARD_CODE,
         "(c) so does the InfoView's reply": rpcGuard?.code === GUARD_CODE,
+        "(c) the hover shows it after Lean's source": hover.includes(`Lean 4(${GUARD_CODE})`),
         "(c) the native maxRecDepth error does not get it": native.length === 1 && native[0].code !== GUARD_CODE,
         "(b) the diagnostics event carries the note once, after Lean's words": count(g?.message ?? "", `\n\n${NOTE_START}`) === 1 && g.message.indexOf(`\n\n${NOTE_START}`) >= STACK_GUARD.length,
         "(b) the event's note is the tooltip's": !!note && !!g?.message.endsWith(`\n\n${note}`),

@@ -1623,8 +1623,9 @@ STACK_LIMIT_NOTE: string;
   does the same diagnostic's publish. A warning or info that quotes the
   words (an `#eval` printing them) is not one; an error that quotes a
   phrase (a string literal in a type mismatch, `#guard_msgs`' expected
-  text) is taken for one on a runtime without the code, since the words
-  alone cannot tell a quote from the guard. A count is
+  text) is taken for one on any runtime while the phrases stay: a quote
+  carries no code, and the words alone cannot tell a quote from the guard.
+  The code adds recognition when the words change. A count is
   `diagnostics.filter(isStackLimitDiagnostic).length`.
 - **`annotateStackLimit(diagnostics)`** appends `"\n\n" + STACK_LIMIT_NOTE`
   after Lean's words on each such error that does not carry it yet: a string

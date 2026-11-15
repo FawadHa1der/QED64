@@ -8,7 +8,8 @@
 // "(kernel) deep recursion detected") are other errors, and are left alone.
 
 /** Patch 0036's two phrases: Core.checkSystem (the fork's src/Lean/CoreM.lean:524-529) and the kernel's scope_rec_depth
- * (src/runtime/interrupt.cpp:97-101). Upstream Lean has neither. Lean's plain maxRecDepth error starts with the same six
+ * (src/runtime/interrupt.cpp:97-101; since kernel 0044 it throws the key `wasm.stackExhausted` and the words are
+ * Message.lean's rendering of it). Upstream Lean has neither. Lean's plain maxRecDepth error starts with the same six
  * words as the first, so no shorter rule will do. Exported for the tests, not through the barrel:
  * tests/integration/stack-guard-phrases.test.ts finds both in the runtime's lean.wasm, so a kernel release that rewords
  * them fails at its adoption, not silently in the browser. Remove them and that test only when every runtime a caller
@@ -16,8 +17,8 @@
  * `kernel.patch` tells which runtimes have it). */
 export const GUARD_PHRASES = ["the WebAssembly runtime's stack is exhausted", "the WebAssembly engine's stack is exhausted"] as const;
 
-/** The LSP `code` both guard errors carry on a runtime that has the kernel's stack-error code (planned for v4.36, K8 row
- * 14; no runtime has it yet), in a publish and in an RPC reply's entry alike. It says what the words only suggest, and
+/** The LSP `code` both guard errors carry on a runtime with kernel patch 0044 (K8 row 14; lean-v4.35.0-0bf1fb2 on), in a
+ * publish and in an RPC reply's entry alike. It says what the words only suggest, and
  * no quoted text can forge it. Monaco shows it after the source in the hover and the F8 peek: `Lean 4(wasm.stackExhausted)`. */
 export const GUARD_CODE = "wasm.stackExhausted";
 
@@ -41,7 +42,8 @@ function textOf(message: unknown): string {
 /** Is this an error (severity 1, not `isSilent`) that carries GUARD_CODE, or whose message, or a message nesting it, is
  * the guard's? Then the command it sits on was not checked. Warnings and infos that quote the words are not. An error
  * that merely quotes a phrase (a string literal in a type mismatch, `#guard_msgs`' expected text) is taken for the
- * guard's too on a runtime without the code: the words alone cannot tell a quote from the guard (HARDENING #92). A
+ * guard's too, on any runtime while the phrases stay: a quote carries no code, and the words alone cannot tell a quote
+ * from the guard (HARDENING #92). A
  * diagnostic with no message is not one, code or no code. */
 export function isStackLimitDiagnostic(d: StackLimitDiagnostic): boolean {
   if (d?.severity !== 1 || d.isSilent === true || d.message == null) return false;
