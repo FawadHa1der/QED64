@@ -847,11 +847,16 @@ function unboxScalar(v) {
   return (v & 1n) === 1n ? v >> 1n : null;
 }
 
-/** Build a Lean string object from a JS string; returns a BigInt pointer. */
-function mkLeanString(text) {
-  const cstr = M.stringToNewUTF8(text);
-  const obj = callP(M._lean_mk_string, cstr);
-  M._free(asPtr(cstr));
+/** Build a Lean string object from a JS string; returns a BigInt pointer.
+ * stringToNewUTF8 returns 0 when its malloc fails (near the heap's cap; emsdk
+ * 6.0.5 and 7.0.0 alike). That NULL must never reach lean_mk_string, so the
+ * request fails here: a compile then reports a recoverable COMPILE_CRASHED.
+ * `mod` is the live module; the unit test passes a fake. */
+function mkLeanString(text, mod = M) {
+  const cstr = mod.stringToNewUTF8(text);
+  if (asPtr(cstr) === 0n) throw new Error(`mkLeanString: could not copy a ${text.length}-character string into the wasm heap`);
+  const obj = callP(mod._lean_mk_string, cstr);
+  mod._free(asPtr(cstr));
   return asPtr(obj);
 }
 
@@ -2067,6 +2072,7 @@ self.__qed64TestExports = {
   unboxScalar,
   asPtr,
   asNum,
+  mkLeanString,
   capabilities,
   createSharedMemory64,
   // Runtime chunk fetch under test (tests/unit/runtime-chunk-progress.test.ts):
