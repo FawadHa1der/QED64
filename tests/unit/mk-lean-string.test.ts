@@ -10,6 +10,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { failureKindOf } from "../../lib/failure";
 
 type Ptr = number | bigint;
 interface FakeModule {
@@ -52,9 +53,16 @@ function fakeModule(copy: Ptr) {
 describe("mkLeanString: a failed copy never reaches lean_mk_string", () => {
   test.each([["Number 0", 0], ["BigInt 0n", 0n]] as const)("stringToNewUTF8 returning %s throws, and Lean sees nothing", (_label, zero) => {
     const { mod, calls } = fakeModule(zero);
-    expect(() => mkLeanString("#eval", mod)).toThrow(/could not copy a 5-character string into the wasm heap/);
+    expect(() => mkLeanString("#eval", mod)).toThrow(/could not allocate the copy of a 5-character string in the wasm heap/);
     expect(calls.mk).toEqual([]);
     expect(calls.free).toEqual([]);
+  });
+
+  test("the failure reads as out of memory to the page (lib/failure.ts)", () => {
+    const { mod } = fakeModule(0);
+    let message = "";
+    try { mkLeanString("#eval", mod); } catch (e) { message = (e as Error).message; }
+    expect(failureKindOf("COMPILE_CRASHED", message)).toBe("oom");
   });
 
   test("a copy that succeeds goes to lean_mk_string and is freed, as before", () => {

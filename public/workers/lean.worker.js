@@ -854,7 +854,8 @@ function unboxScalar(v) {
  * `mod` is the live module; the unit test passes a fake. */
 function mkLeanString(text, mod = M) {
   const cstr = mod.stringToNewUTF8(text);
-  if (asPtr(cstr) === 0n) throw new Error(`mkLeanString: could not copy a ${text.length}-character string into the wasm heap`);
+  // "could not allocate" is the page's out-of-memory wording (lib/failure.ts), as for the snapshot's _malloc.
+  if (asPtr(cstr) === 0n) throw new Error(`mkLeanString: could not allocate the copy of a ${text.length}-character string in the wasm heap`);
   const obj = callP(mod._lean_mk_string, cstr);
   mod._free(asPtr(cstr));
   return asPtr(obj);
@@ -1642,8 +1643,9 @@ function compile(msg) {
   let exitCode = 1;
   let runtimeError = null;
   try {
-    const codeObj = mkLeanString(String(msg.input.source || ""));
+    // The short file name first: if the source's copy then fails, only that small string is left unreleased.
     const nameObj = mkLeanString(fileName);
+    const codeObj = mkLeanString(String(msg.input.source || ""));
     const res = callP(M._lean_wasm_compile, codeObj, nameObj);
     const tag = ioResultTag(res);
     if (tag === 0) {
