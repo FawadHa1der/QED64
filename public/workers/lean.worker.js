@@ -1223,7 +1223,9 @@ function mountPacks(FS, packs, defaultMountPoint) {
   }
   for (const [mountPoint, packages] of grouped) {
     mkdirp(FS, mountPoint);
-    FS.mount(FS.filesystems.WORKERFS, { packages }, mountPoint);
+    // emsdk 6.0.13 removed FS.filesystems (emscripten#27940): a runtime built with it exports WORKERFS
+    // on Module (the kernel's EXPORTED_RUNTIME_METHODS); an older one has only FS.filesystems.
+    FS.mount(self.Module.WORKERFS ?? FS.filesystems.WORKERFS, { packages }, mountPoint);
   }
 }
 
@@ -2073,6 +2075,8 @@ self.__qed64TestExports = {
   asPtr,
   asNum,
   mkLeanString,
+  // The pack mount under test (tests/unit/mount-packs.test.ts): which WORKERFS a Blob pack mounts through.
+  mountPacks,
   capabilities,
   createSharedMemory64,
   // Runtime chunk fetch under test (tests/unit/runtime-chunk-progress.test.ts):

@@ -15,11 +15,18 @@ import path from "node:path";
 const root = path.resolve(__dirname, "../..");
 const probe = path.join(root, "pipeline/snapshot/snapshot-probe.mjs");
 
-const FAKE_GLUE = `// fake lean.js: the real glue's ENV handling, then a passing compile; no wasm
+// The two FS shapes: emsdk 6.0.5 reaches NODEFS through FS.filesystems; emsdk 6.0.13 removed it
+// (emscripten#27940), and a runtime linked with NODEFS in EXPORTED_RUNTIME_METHODS has Module.NODEFS.
+// mount() prints which one the probe passed.
+const MOUNT_LOG = `mount(fs) { process.stdout.write("MOUNT " + (fs && fs.via) + "\\n"); }`;
+const FS_6_0_5 = `M.FS = { filesystems: { NODEFS: { via: "FS.filesystems" } }, mkdir() {}, ${MOUNT_LOG}, chdir() {} };`;
+const FS_7 = `M.NODEFS = { via: "Module.NODEFS" }; M.FS = { mkdir() {}, ${MOUNT_LOG}, chdir() {} };`;
+
+const fakeGlue = (fsShape: string) => `// fake lean.js: the real glue's ENV handling, then a passing compile; no wasm
 const M = globalThis.Module;
 var ENV = {};
 M["ENV"] = ENV; // as the real glue: whatever ENV the literal carried is gone
-M.FS = { filesystems: { NODEFS: {} }, mkdir() {}, mount() {}, chdir() {} };
+${fsShape}
 for (const f of [].concat(M.preRun || [])) f();
 process.stdout.write("GETENV " + JSON.stringify(ENV) + "\\n");
 Object.assign(M, {
@@ -35,13 +42,17 @@ M.onRuntimeInitialized();
 
 let tmp: string;
 let art: string;
+let art7: string;
 let lib: string;
 let snap: string;
 beforeAll(() => {
   tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "qed64-probe-env-")));
   art = path.join(tmp, "artifact");
   fs.mkdirSync(path.join(art, "bin"), { recursive: true });
-  fs.writeFileSync(path.join(art, "bin/lean.js"), FAKE_GLUE);
+  fs.writeFileSync(path.join(art, "bin/lean.js"), fakeGlue(FS_6_0_5));
+  art7 = path.join(tmp, "artifact-7");
+  fs.mkdirSync(path.join(art7, "bin"), { recursive: true });
+  fs.writeFileSync(path.join(art7, "bin/lean.js"), fakeGlue(FS_7));
   lib = path.join(tmp, "lib");
   fs.mkdirSync(lib);
   snap = path.join(tmp, "probe-input.snap");
@@ -49,14 +60,15 @@ beforeAll(() => {
 });
 afterAll(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
 
-function probeEnv(extra: Record<string, string>) {
+function probeEnv(extra: Record<string, string>, artifact = art) {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !["QED64_LEAN_ARTIFACT", "QED64_LIB_TREE", "QED64_PROFILE_INIT", "NODE_OPTIONS"].includes(k)) env[k] = v;
-  const r = spawnSync(process.execPath, ["--stack-size=8192", probe, "--snap", snap, "--probe", "#check 1", "--artifact", art, "--lib", lib, "--watchdog-ms", "0"], {
+  const r = spawnSync(process.execPath, ["--stack-size=8192", probe, "--snap", snap, "--probe", "#check 1", "--artifact", artifact, "--lib", lib, "--watchdog-ms", "0"], {
     cwd: tmp, encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL", env: { ...env, TMPDIR: tmp, ...extra },
   });
   const line = (r.stdout ?? "").split("\n").find((l) => l.startsWith("GETENV "));
-  return { status: r.status, out: `${r.stdout}${r.stderr}`, env: line ? JSON.parse(line.slice("GETENV ".length)) : null };
+  const mounts = (r.stdout ?? "").split("\n").filter((l) => l.startsWith("MOUNT ")).map((l) => l.slice("MOUNT ".length));
+  return { status: r.status, out: `${r.stdout}${r.stderr}`, env: line ? JSON.parse(line.slice("GETENV ".length)) : null, mounts };
 }
 
 describe("snapshot-probe: the runtime environment is set at preRun, where getenv reads it", () => {
@@ -67,5 +79,19 @@ describe("snapshot-probe: the runtime environment is set at preRun, where getenv
     const profiled = probeEnv({ QED64_PROFILE_INIT: "1" });
     expect(profiled.env, profiled.out).toEqual({ LEAN_PATH: "/lib/lean", QED64_PROFILE_INIT: "1" });
     expect(profiled.status, profiled.out).toBe(0);
+  });
+});
+
+describe("snapshot-probe: NODEFS from either glue (emscripten#27940)", () => {
+  test("emsdk 6.0.5 mounts FS.filesystems.NODEFS; a glue without FS.filesystems mounts Module.NODEFS", () => {
+    const old = probeEnv({});
+    expect(old.status, old.out).toBe(0);
+    expect(old.mounts.length, old.out).toBeGreaterThan(0);
+    expect(new Set(old.mounts), old.out).toEqual(new Set(["FS.filesystems"]));
+    const next = probeEnv({}, art7);
+    expect(next.status, next.out).toBe(0);
+    expect(next.mounts.length, next.out).toBeGreaterThan(0);
+    expect(new Set(next.mounts), next.out).toEqual(new Set(["Module.NODEFS"]));
+    expect(next.env, next.out).toEqual({ LEAN_PATH: "/lib/lean" });
   });
 });

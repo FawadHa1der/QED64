@@ -387,8 +387,9 @@ globalThis.Module = {
     const FS = globalThis.Module.FS;
     const mk = (p) => { let c = ""; for (const part of p.split("/").filter(Boolean)) { c += `/${part}`; try { FS.mkdir(c); } catch { /* exists */ } } };
     for (const d of ["/lib/lean", "/workspace"]) mk(d);
-    FS.mount(FS.filesystems.NODEFS, { root: libLean }, "/lib/lean");
-    mk(artifactDir); FS.mount(FS.filesystems.NODEFS, { root: artifactDir }, artifactDir);
+    const NODEFS = globalThis.Module.NODEFS ?? FS.filesystems.NODEFS; // emscripten#27940: emsdk >= 6.0.13 has no FS.filesystems
+    FS.mount(NODEFS, { root: libLean }, "/lib/lean");
+    mk(artifactDir); FS.mount(NODEFS, { root: artifactDir }, artifactDir);
     FS.writeFile("/workspace/Probe.lean", BASE);
     globalThis.Module.ENV.LEAN_PATH = "/lib/lean";
     globalThis.Module.ENV.LEAN_SYSROOT = "/";

@@ -187,7 +187,7 @@ globalThis.Module = {
   preRun: [
     function mountHost() {
       const FS = globalThis.Module.FS;
-      const NODEFS = FS.filesystems.NODEFS;
+      const NODEFS = globalThis.Module.NODEFS ?? FS.filesystems.NODEFS; // emscripten#27940: emsdk >= 6.0.13 has no FS.filesystems
       const mkdirTree = (p) => {
         let cur = "";
         for (const part of p.split("/").filter(Boolean)) {

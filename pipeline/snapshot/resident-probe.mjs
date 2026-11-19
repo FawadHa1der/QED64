@@ -455,7 +455,7 @@ globalThis.Module = {
   printErr: (t) => { if (!/^\s*$/.test(t)) log(`stderr: ${String(t).slice(0, 140)}`); },
   preRun: [function mount() {
     const FS = globalThis.Module.FS;
-    const NODEFS = FS.filesystems.NODEFS;
+    const NODEFS = globalThis.Module.NODEFS ?? FS.filesystems.NODEFS; // emscripten#27940: emsdk >= 6.0.13 has no FS.filesystems
     const mkdirTree = (p) => { let c = ""; for (const part of p.split("/").filter(Boolean)) { c += `/${part}`; try { FS.mkdir(c); } catch { /* exists */ } } };
     for (const dir of ["/lib/lean", "/bin", "/workspace"]) mkdirTree(dir);
     FS.mount(NODEFS, { root: libLean }, "/lib/lean");

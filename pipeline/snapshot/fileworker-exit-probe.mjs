@@ -188,13 +188,14 @@ function prepareGlue() {
   M.onExit = (code) => { harness.onExitCalls.push({ t: Date.now(), code }); return workerOnExit(code); };
   M.preRun.push(function exitProbe() {
     const FS = globalThis.Module.FS;
-    FS.mount(FS.filesystems.NODEFS, { root: libLean }, "/lib/lean");
+    const NODEFS = globalThis.Module.NODEFS ?? FS.filesystems.NODEFS; // emscripten#27940: emsdk >= 6.0.13 has no FS.filesystems
+    FS.mount(NODEFS, { root: libLean }, "/lib/lean");
     // `lean --worker` stats its own executable's directory at startup (the
     // glue reports the stage1 path); without it main dies at once with
     // forceExit 1 — which the hook reports, but it is not the scenario.
     let dir = "";
     for (const part of artifactDir.split("/").filter(Boolean)) { dir += `/${part}`; try { FS.mkdir(dir); } catch { /* exists */ } }
-    FS.mount(FS.filesystems.NODEFS, { root: artifactDir }, artifactDir);
+    FS.mount(NODEFS, { root: artifactDir }, artifactDir);
     const T = globalThis.proxiedFunctionTable;
     // The worker's own record (K6: its exit entries, found by identity at any index), read in the shared global.
     const mailbox = globalThis.__qed64TestExports.liveness.runtimeMailbox;
