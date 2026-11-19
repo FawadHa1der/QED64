@@ -63,11 +63,36 @@ describe("the alive lock (the worker's half)", () => {
     const bare: string[] = [];
     vm.runInContext(L.pthreadPrelude("rt-2", "blob:http://x/glue"), vm.createContext({ navigator: {}, importScripts: (u: string) => bare.push(u) }));
     expect(bare).toEqual(["blob:http://x/glue"]);
-    // The real boot wires the prelude in, both halves: pthreadUrl holds the prelude, and the pool's Workers start from
-    // pthreadUrl. No lane reads `qed64-alive:` any more.
+    // The real boot wires the prelude in, both halves: pthreadUrl always holds the prelude (#94 needs it with or
+    // without an instance), and the pool's Workers start from pthreadUrl. No lane reads `qed64-alive:` any more.
     const src = readFileSync(path.join(workers, "lean.worker.js"), "utf8");
-    expect(src).toMatch(/const pthreadUrl = instanceId\s*\?\s*URL\.createObjectURL\(new Blob\(\[pthreadPrelude\(instanceId, scriptUrl\)\]/);
+    expect(src).toMatch(/const pthreadUrl = URL\.createObjectURL\(new Blob\(\[pthreadPrelude\(instanceId, scriptUrl\)\]/);
     expect(src).toContain("mainScriptUrlOrBlob: pthreadUrl");
+  });
+
+  // HARDENING #94: every pthread arms a native Atomics.waitAsync on its own block at start (the glue's CMD_RUN), and the
+  // glue's clean-up of that waiter (#27501) is gated on the runtime thread's flag, which #52 forces true. The prelude
+  // puts each thread in message mode right after the glue loads (its `var waitAsyncPolyfilled` is then a global of the
+  // realm), before any message, so no thread arms one.
+  it("the pthread prelude puts the thread's mailbox in message mode after the glue loads, with or without an instance", () => {
+    const L = loadWorker({}).lifetime;
+    for (const id of ["rt-3", null]) {
+      const calls: string[] = [];
+      const realm: Record<string, unknown> = {
+        navigator: { locks: { request: (name: string) => { calls.push(`lock ${name}`); return Promise.resolve(); } } },
+        // The glue's top-level `var waitAsyncPolyfilled` (`!Atomics.waitAsync`, plus a Chrome<91 UA clause on emsdk 6.0.5): false where waitAsync exists.
+        importScripts: (url: string) => { calls.push(`import ${url}`); realm.waitAsyncPolyfilled = false; },
+      };
+      vm.createContext(realm);
+      vm.runInContext(L.pthreadPrelude(id as string, "blob:http://x/glue"), realm);
+      expect(realm.waitAsyncPolyfilled, String(id)).toBe(true);
+      expect(calls, String(id)).toEqual(id ? ["lock qed64-alive:rt-3", "import blob:http://x/glue"] : ["import blob:http://x/glue"]);
+    }
+    // A glue without the flag is left as built: nothing thrown, nothing defined.
+    const plain: Record<string, unknown> = { navigator: {}, importScripts: () => {} };
+    vm.createContext(plain);
+    expect(() => vm.runInContext(L.pthreadPrelude("rt-4", "blob:http://x/glue"), plain)).not.toThrow();
+    expect("waitAsyncPolyfilled" in plain).toBe(false);
   });
 
   // boot() up to its chunk fetch, which fails here (RUNTIME_FETCH_FAILED, before the allocation).

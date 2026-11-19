@@ -9,7 +9,8 @@
 //
 //   mailbox-mode          the worker booted with message notifications: the
 //                         glue's waitAsync flag is off, the main pthread's
-//                         `waiting_async` word was never set, the exit hook is
+//                         `waiting_async` word was never set, nor any live
+//                         pthread's (HARDENING #94), the exit hook is
 //                         installed on both entries (`_proc_exit` and
 //                         `exitOnMainThread`, found by identity), and
 //                         `status().liveness` exists from loop open.
@@ -206,16 +207,23 @@ try {
         const mem = g.Module?.wasmMemory ?? g.wasmMemory;
         const H = mem ? new Int32Array(mem.buffer) : null;
         const t = g.__qed64TestExports.liveness;
+        // HARDENING #94: every live pthread's own waiting_async word, at the same offset in its block. A pthread whose
+        // realm armed a native Atomics.waitAsync at start reads 1; under the prelude's message mode, 0.
+        const P = g.PThread ?? g.Module?.PThread;
+        const pthreadWaitingAsync = P && H ? Object.keys(P.pthreads).map(Number).map((p) => H[(p + 204) / 4]) : null;
         return {
           polyfilled: g.waitAsyncPolyfilled,
           waitingAsync: H ? H[(ptr + 204) / 4] : null,
+          pthreadWaitingAsync,
           mailbox: { ...t.runtimeMailbox },
           livenessArmed: !!t.state(),
         };
       });
       const st = (await status())?.liveness ?? null;
       const bothExits = ["_proc_exit", "exitOnMainThread"].every((n) => m.mailbox.exitEntries?.some((e) => e.name === n));
-      const ok = m.polyfilled === true && m.waitingAsync === 0 && m.livenessArmed && m.mailbox.mode === "message" && m.mailbox.exitHooked && bothExits && st !== null;
+      // Once the loop is open the proxy-main thread is always live, so the list is never empty.
+      const pthreadsClear = Array.isArray(m.pthreadWaitingAsync) && m.pthreadWaitingAsync.length > 0 && m.pthreadWaitingAsync.every((w) => w === 0);
+      const ok = m.polyfilled === true && m.waitingAsync === 0 && pthreadsClear && m.livenessArmed && m.mailbox.mode === "message" && m.mailbox.exitHooked && bothExits && st !== null;
       record("mailbox-mode", ok, `${JSON.stringify(m)} status.liveness=${JSON.stringify(st)}`);
     }
 

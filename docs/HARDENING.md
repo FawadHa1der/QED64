@@ -1340,3 +1340,44 @@ What it does not cover:
 - **A failed C++ allocation aborts** (the kernel's review, PATCHES.md 0043): emsdk 6.0.5 builds mimalloc as C and the fork installs no new-handler, so a failed `new` ends the runtime with "Aborted()" instead of throwing `std::bad_alloc`; the shell's "out of memory" exit and the save boundary's IO error give way to that abort. A failed Lean-object allocation still panics with "out of memory", and on task threads a failed C++ allocation already ended in `std::terminate` (an abort). The page classifies such a death as the checker's own (`deathCause`: kind `other`, code `abort`, "no reason given"), not `oom`: the abort carries no words to classify by, and guessing from memory at the abort was left out (simpler; the restart is the same either way). Not reached in any run here.
 - **Edit back-pressure at 8 workers** (#59): in heavy sequences both runtimes held edits (dlmalloc 7-14 times a run, mimalloc 1-3), at 4 workers never, and edit-storm's `pageslow` held 5 times a run on both. 4 against 8 is not measured on the adopted runtime: the editing-latency lane runs the page's 8 workers and counts no holds, so it takes a 4-worker copy of the build (`LEAN_WORKERS_MAX` in `worker-constants.js`, as the A/B made one) through a sequence that counts holds (the A/B's probe, edit-storm's `pageslow` and `pagecadence`).
 - **Not measured:** release Firefox (Playwright's Firefox, a Nightly that runs wasm several times slower, passed page-ux 13/13 with `stack-limit` at K 44 and its four "(c)" checks, e2e 29/29, infoview-actions 7/7, the search hint and firefox-boot; its timings say nothing about release Firefox), machines with fewer cores, long sessions near the cap (the crash gauntlets check survival only: they read no memory and see a death only when the breaker trips), and the library consumers on the new runtime.
+
+### 94. Every Lean thread left a wake-up waiter behind when it ended (fixed: the threads' mailboxes use message mode too)
+
+Found on 2026-11-17 during the Emscripten 7 evaluation, by the kernel session's report critic. QED64 had first ruled it out. There is no field report, and no failure has been traced to it.
+- **What happens.** When a pthread Worker starts a thread, the glue's run handler calls `__emscripten_thread_init(…);PThread.threadInitTLS();__emscripten_thread_mailbox_await(pthread_ptr)`.
+  - In waitAsync mode that arms a native `Atomics.waitAsync` on the first word of the thread's own block (its self pointer) and sets the block's `waiting_async` word.
+  - In a pthread Worker's realm, `waitAsyncPolyfilled` is false wherever `Atomics.waitAsync` exists. It is computed as `!Atomics.waitAsync`, which emsdk 6.0.5 also forces true for Chrome below 91. #52 forced message mode only on the runtime thread.
+  - When the thread ends, its block is freed and the waiter stays armed.
+- **The risk.** A later wake with a count, such as `Atomics.notify(addr, 1)` from a mutex unlock, a condition-variable signal or a semaphore post on a lock word that lands at the same address, can wake the stale waiter instead of the thread really waiting there (emscripten#27492). Mailbox notifications wake every waiter (count -1), so they are not lost this way.
+- **Emscripten's clean-up never ran here.**
+  - From emsdk 6.0.7 on, the glue clears the waiter when the Worker returns to the pool (#27501, `clearMailboxAwait`), but only `if (!waitAsyncPolyfilled)` on the runtime thread, which #52 forces true.
+  - emsdk 6.0.5, today's runtime, has no pool-return clean-up at all. There, the flag's only other read is `PThread.terminateRuntime`, which notifies the runtime thread's own block when the runtime exits.
+- **It is not #52's freeze.** That wakeup sits on the runtime thread's static block, which is never freed.
+
+Fix:
+- `public/workers/lean.worker.js` `pthreadPrelude`: right after the glue loads, and before any message, it runs `if (typeof globalThis.waitAsyncPolyfilled === "boolean") globalThis.waitAsyncPolyfilled = true;`.
+  - No thread arms a native waiter. Its mailbox is notified by postMessage, as the runtime thread's is.
+  - Lean's runtime sends no work to its threads' mailboxes, so nothing else changes.
+  - A glue without the flag is left as built.
+- The prelude now always runs in a browser (`pthreadUrl`). It takes the #55 alive lock only when the boot named an instance.
+- **Browser only.** Under Node, `pipeline/snapshot/fileworker-exit-probe.mjs`, the one harness that runs the real worker's `boot()`, sets `Module.mainScriptUrlOrBlob` back to the glue file. Node's `worker_threads` takes only a file path and has no `importScripts`, so its pthreads start from the glue as before and keep Node's own mailbox mode.
+  - The first version of this fix missed that. A blob: `mainScriptUrlOrBlob` made the probe's boot fail with ERR_WORKER_PATH, and with it every case of `tests/integration/fileworker-exit.test.ts`. The landing review caught it before anything landed.
+- The prelude changes only the arming, and that read is the same in the `lean.js` of lean-v4.35.0-0bf1fb2 and of the emsdk 7.0.0 trial lean-v4.35.0-bd4560f.
+
+Measured on 2026-11-17 on the emsdk 7.0.0 trial runtime (the kernel's local, never-published lean-v4.35.0-bd4560f, runtime `wasm64-f18210c7805559f6`), in headless Chromium, on a served build of a trial-only branch with this fix:
+- `liveness-faults.mjs` 7/7 and `e2e.mjs` 29/29.
+- Without the fix, the same lanes on the same runtime also passed, 7/7 and 29/29. Neither lane could see the difference: `mailbox-mode` then read only the runtime thread's word.
+- Init-only committed memory at ready: 881 and 881 MB with the fix, 891 and 871 without. That is the same within 10 MB.
+
+Rules:
+- A notification-mode override must cover every realm that arms a waiter, not only the one where the symptom was seen.
+- A clean-up that the toolchain gates on the main thread's flag is skipped by a host that changes that flag.
+- A change to how the worker starts its pthreads must also run the Node harness that boots the real worker (`tests/integration/fileworker-exit.test.ts`), not only the browser lanes.
+
+Gates:
+- `tests/unit/runtime-locks.test.ts`: the prelude sets the flag after the glue loads, with and without an instance; it leaves a glue without the flag alone; `pthreadUrl` is always the prelude.
+- `tests/adversarial/liveness-faults.mjs` `mailbox-mode` reads the `waiting_async` word of every live pthread and requires all of them to be 0.
+- `tests/integration/fileworker-exit.test.ts`: the Node harness still boots the real worker and sees each kind of FileWorker exit.
+- `tests/adversarial/e2e.mjs` stays green as a regression check.
+
+Not done here: lean4game's copy of the worker, and the widgets showcase's vendored copy, get the fix at their next QED64 re-pin.

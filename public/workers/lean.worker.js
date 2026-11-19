@@ -1331,11 +1331,19 @@ function holdAliveLock(id) {
   }
 }
 
-/** The pthread Worker script: hold the runtime's alive lock, then run the
- * glue in the same global scope (so it still sees `name === "em-pthread"`). */
+/** The pthread Worker script: hold the runtime's alive lock when the boot
+ * named an instance (#55), run the glue in the same global scope (so it still
+ * sees `name === "em-pthread"`), then put the thread's mailbox in message mode
+ * (#94), as instrumentRuntimeMailbox does for the runtime thread (#52). Every
+ * pthread arms a native Atomics.waitAsync on its own block when it starts;
+ * the waiter outlives the thread on the freed block (emscripten#27492), and
+ * the glue's clean-up (#27501, emsdk 6.0.7+) is gated on the runtime thread's
+ * flag, which #52 forces true. A glue without the flag is left as built. */
 function pthreadPrelude(id, glueUrl) {
-  const lock = JSON.stringify(ALIVE_LOCK + id);
-  return `"use strict";try{navigator.locks.request(${lock},{mode:"shared"},()=>new Promise(()=>{})).catch(()=>{})}catch(e){}importScripts(${JSON.stringify(glueUrl)});\n`;
+  const lock = id
+    ? `try{navigator.locks.request(${JSON.stringify(ALIVE_LOCK + id)},{mode:"shared"},()=>new Promise(()=>{})).catch(()=>{})}catch(e){}`
+    : "";
+  return `"use strict";${lock}importScripts(${JSON.stringify(glueUrl)});if(typeof globalThis.waitAsyncPolyfilled==="boolean")globalThis.waitAsyncPolyfilled=true;\n`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1431,9 +1439,8 @@ async function boot(msg) {
     fail(requestId, error, "RUNTIME_FETCH_FAILED", false);
     return;
   }
-  const pthreadUrl = instanceId
-    ? URL.createObjectURL(new Blob([pthreadPrelude(instanceId, scriptUrl)], { type: "text/javascript" }))
-    : scriptUrl;
+  // Always the prelude: it holds the alive lock only with an instance, and puts every thread in message mode (#94).
+  const pthreadUrl = URL.createObjectURL(new Blob([pthreadPrelude(instanceId, scriptUrl)], { type: "text/javascript" }));
 
   let mem;
   try {

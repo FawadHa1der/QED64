@@ -184,6 +184,10 @@ function prepareGlue() {
   globalThis.__filename = "/bin/lean.js";
   globalThis.__dirname = "/bin";
   const M = globalThis.Module;
+  // The worker starts every pthread from its browser-only prelude (a blob: URL that calls importScripts and takes a
+  // Web Lock; HARDENING #94). Node's worker_threads takes only a file path and has no importScripts, so under Node
+  // the pthreads start from the glue file itself, as they did before #94, and keep Node's own mailbox mode.
+  M.mainScriptUrlOrBlob = leanJs;
   const workerOnExit = M.onExit;
   M.onExit = (code) => { harness.onExitCalls.push({ t: Date.now(), code }); return workerOnExit(code); };
   M.preRun.push(function exitProbe() {
