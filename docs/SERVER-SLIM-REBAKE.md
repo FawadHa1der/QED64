@@ -137,3 +137,28 @@ file lives in its `.olean.private`, which an import at `.server` does not
 read from either tree (stock Lean imports a legacy file at `.private`; the
 fork's wasm level is `.server` since kernel 0042, `.exported` before it). Repeat
 this audit at every Mathlib pin.
+
+## Audit at Mathlib `fc4f59e` (v4.36.0), 2026-11-20 — slim ships
+
+Runtime `wasm64-24f92aa50d027c97`: kernel patch 0048, Emscripten 7.0.0, imports still at the `.server` level as since 0042. The essential pack has 4,526 modules, 98 of them deprecated shims; the umbrella's closure is 5,195 modules, still one legacy `.olean`.
+
+Static half:
+- 310 `import all` edges in the tree, 16 outside Init/Std/Lean/Lake.
+- The one new module among those 16 is `Mathlib.Tactic.Cases → import all Lean.Elab.Tactic.Induction`. Tactic.Cases is a new essential root at this pin.
+- The rest are v4.35's, and all of them are library-internal:
+  - Batteries.Control.{AlternativeMonad,Lemmas}, Batteries.Tactic.Lint.Simp;
+  - ImportGraph.{Lean.Syntax, Shake.DeclNeeds, Shake.EnvExtension};
+  - Mathlib.{Data.Nat.Digits.Defs, Tactic.ClickSuggestions.Apply, Tactic.FieldSimp.Discharger, Tactic.ToDual, Tactic.WLOG}.
+- Each opens an Init or Lean module. The slim bake imported every umbrella module with zero errors.
+
+Differential half, on `work/slim-stress-436.lean`: the 4.35 file plus `cases'` and `induction'` proofs, which target the new edge. A copy is kept in the adoption's run directory.
+- Both runs used `--dump-messages`, so the comparison is of full message text, not the probe's 160-character echo.
+- The slim snapshot (`--via-mem`) and a fresh import of the fat tree print byte-identical messages, 5 each:
+  - the unused-variable linter on the `linarith` case;
+  - the `#check`;
+  - the two `#eval`s;
+  - `decide` stuck at `Nat.toDigits 10 123`. That one is the import level, not slim, as at v4.35.
+- v4.35's "unsolved goals ⊢ Nat.Prime 37" is gone on both sides, because `Mathlib.Tactic.NormNum.Prime` is now in the essential closure.
+- The `cases'` and `induction'` proofs elaborate without a message on both sides.
+
+Repeat this audit at every Mathlib pin.
