@@ -7,12 +7,12 @@
 // and to the README. Pure: unit-tested under node.
 
 /** Mathlib areas the umbrella has no module of. */
-export const MATHLIB_NONE = ["CategoryTheory", "Probability", "FieldTheory", "AlgebraicGeometry", "AlgebraicTopology", "ModelTheory", "RepresentationTheory"] as const;
+export const MATHLIB_NONE = ["CategoryTheory", "Probability", "FieldTheory", "AlgebraicGeometry", "AlgebraicTopology", "MeasureTheory", "ModelTheory", "RepresentationTheory"] as const;
 /** Mathlib areas the umbrella has almost nothing of (at most 10 modules each). */
-export const MATHLIB_FEW = ["MeasureTheory", "NumberTheory", "Combinatorics"] as const;
+export const MATHLIB_FEW = ["NumberTheory", "Combinatorics"] as const;
 
 const or = (xs: readonly string[]): string => `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`;
-/** The gaps as one clause: "no CategoryTheory, … or RepresentationTheory, and almost no MeasureTheory, … or Combinatorics". */
+/** The gaps as one clause: "no CategoryTheory, … or RepresentationTheory, and almost no NumberTheory or Combinatorics". */
 export const MATHLIB_GAPS = `no ${or(MATHLIB_NONE)}, and almost no ${or(MATHLIB_FEW)}`;
 
 /** A header line importing a Mathlib alias (UMBRELLA_ALIASES' Mathlib entries), with the modifiers the front door's

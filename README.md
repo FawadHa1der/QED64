@@ -44,8 +44,8 @@ Aesop and the other dependencies they make the 4,438 modules above).
 `import Mathlib` and `import Mathlib.Tactic` load exactly that part, so a
 name from an area it leaves out is "Unknown identifier" here although
 native Lean knows it. It has none of CategoryTheory, Probability,
-FieldTheory, AlgebraicGeometry, AlgebraicTopology, ModelTheory or
-RepresentationTheory, and almost none of MeasureTheory, NumberTheory or
+FieldTheory, AlgebraicGeometry, AlgebraicTopology, MeasureTheory,
+ModelTheory or RepresentationTheory, and almost none of NumberTheory or
 Combinatorics. A module outside the part, imported by name, is refused with
 a note on the import line. While such an error stands under
 `import Mathlib`, the page shows "not all of Mathlib is here" beside the

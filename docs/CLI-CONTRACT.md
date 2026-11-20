@@ -139,8 +139,9 @@ battery's FileWorker lane passes it.
   surface tier 1, above) only when QED64's `adopt-release.sh` passes it in
   (otherwise it notes "skipped").
 - QED64 owns `olean-imports` (tier 1; the showcase's G5 and `pack.mjs` run
-  it). The package drops its copy once `adopt-release.sh`'s
-  `--rebuild-umbrella` audit runs QED64's own script, at the next Lean import.
+  it). Since the v4.36 import, `adopt-release.sh`'s `--rebuild-umbrella` audit
+  runs QED64's own script (its output was byte-identical to the package's copy
+  on the v4.36.0 tree), so the package may drop its copy.
 - `node-runner` and `persistent-probe` stay one copy per repository, each
   owned by its repository. QED64's are the bake's runner (the proof sheets'
   bake fingerprint keys on its bytes) and the integration lane's
@@ -1332,7 +1333,7 @@ script by `tests/unit/cli-contract.test.ts`); each flag is in its SPEC.
 | the last line `supervised-run: <why> (<n> s)` (`^supervised-run: `) and exits 0 / 1 / 2 | supervised-run | `run-e2.sh` (`grep -E '^supervised-run: ' … \| tail -1`); `runtime-smoke.test.ts` |
 | `--url --no-boot --boot-budget-ms --run-dir` | preflight | the showcase's `scripts/preflight-overlays.sh` and `tests/experiments/x1-preflight.mjs`; `resident-gate.sh` |
 | `PREFLIGHT OK buildId=… mode=… snapshots=…` (exit 0), `PREFLIGHT REFUSED: …` (exit 3), the `ok`/`warn`/`FAIL` check lines | preflight | the same, and `run.mjs` through `runPreflight` |
-| `import-all audit of …` and `  outside Init/Std/Lean/Lake: N` | olean-imports `--audit` | the showcase's `scripts/stage-trees.mjs` G5; `adopt-release.sh --rebuild-umbrella` (the package's audit) |
+| `import-all audit of …` and `  outside Init/Std/Lean/Lake: N` | olean-imports `--audit` | the showcase's `scripts/stage-trees.mjs` G5; `adopt-release.sh --rebuild-umbrella` (QED64's own audit since the v4.36 import) |
 
 ### Toolchain lines consumers parse
 

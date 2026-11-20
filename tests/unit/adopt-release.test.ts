@@ -304,7 +304,7 @@ describe("adopt-release.sh --dry-run", () => {
     expect(r.stdout).toContain(`--name mathlib --lib ${W}/lib-tree-slim --reserve 3221225472 --probe 'import QED64.Essential' --roots ${ROOTS}  (a 'bake-snapshot: verdict' line in either bake log fails the adoption: the D6 notice)\n`);
     expect(r.stdout).toContain(`node ${tools}/cli.mjs verify --release ${changed.dir}\n`);
     expect(r.stdout).toContain(`node pipeline/snapshot/supervised-run.mjs --target ${W}/umbrella/Essential.olean -- --artifact ${W}/artifact --work ${W}/umbrella --lib ${W}/lib-tree -- -o /work/Essential.olean /work/Essential.lean`);
-    expect(r.stdout).toContain(`node ${tools}/cli.mjs olean-imports --audit ${W}/lib-tree`);
+    expect(r.stdout).toContain(`node pipeline/artifacts/olean-imports.mjs --audit ${W}/lib-tree`);
     expect(r.stdout).toContain(`then cp ${W}/umbrella/Essential.olean (+ .olean.server if the compile writes one) → ${W}/lib-tree-slim/QED64/ ${W}/lib-tree/QED64/  (+ Essential.olean.private into lib-tree: if the compile writes one)`);
     expect(r.stdout).toContain(`node pipeline/release/stage-profiles.mjs --packs ${W}/release/profiles --build-id ${NEW_ID} --lean-version 9.9.9 --expect-modules ${W}/release/lists/essential-modules.txt --out ${path.join(root, "work/staging", NEW_ID)}/profiles`);
     expect(r.stdout).toMatch(/disk {5}\d+ GB free under .*, floor 16 GB/); // the fat tree is implied
