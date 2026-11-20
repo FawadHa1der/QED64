@@ -13,7 +13,7 @@ for their module names. The Node bakes still read the packs, and
 `npm run verify:release` audits them:
 
 ```
-profile manifest      ──sha256──► gzip transport parts (8 + 61) ──gunzip──► raw pack
+profile manifest      ──sha256──► gzip transport parts (8 + 63) ──gunzip──► raw pack
                                     │                                         │
                                     └── byteLength + part digests             └── raw length + digest
                                         re-derived by verify-release              re-derived by verify-release
@@ -37,21 +37,21 @@ own bakes against that runtime. Four tracked files hold the whole identity:
 - `embedding/base-tree.json` (`qed64.base-tree/v1`): the olean trees the
   snapshots were baked from (per-tree pack ids, raw digests, the umbrella
   module's bytes and the tree digests); the umbrella's bytes are committed
-  beside it, `embedding/umbrella/QED64/Essential.olean` (`a2d0b38a…`,
-  403,224 B for this landing).
+  beside it, `embedding/umbrella/QED64/Essential.olean` (`a88d25c4…`,
+  410,432 B for this landing).
 
-| Served from this landing on (lean-v4.35.0-0bf1fb2, adopted 2026-11-15) | Identity | Source |
+| Served from this landing on (lean-v4.36.0-e4ef493, adopted 2026-11-20) | Identity | Source |
 |---|---|---|
-| **Release** | `lean-v4.35.0-0bf1fb2`, digest `sha256:9caf4898…`, a runtime release: its own runtime and `lean-lib`; `lean-core`, `mathlib-essential`, `mathlib-game-extra` and the lists are lean-v4.35.0-b081e7c's bytes | GitHub release on FawadHa1der/lean4, mirrored in R2 at `lean4-wasm64/lean-v4.35.0-0bf1fb2/` (docs/DEPLOY.md "The toolchain release prefix") |
-| **Kernel** | `FawadHa1der/lean4@0bf1fb2f790fb7b7e428836b7ddb51854a985b04`, branch `qed64-wasm64`, patch level `0044` (0043: the runtime allocates with Emscripten's mimalloc, HARDENING #93; 0044: both stack-guard errors carry the LSP code `wasm.stackExhausted`, HARDENING #92; on top of 0042's `module` fix and `.server`-level imports, 0041, 0040's native Wasm exceptions, legacy encoding, and the series before) | upstream `v4.35.0` with the wasm64 series (the fork's `wasm64-build/PATCHES.md`); its release gate passed 90/90 checks on this commit, and QED64's adoption gate 133/133, with the Mathlib-header, resident and covered cells (the last on these snapshots) |
-| **Runtime `wasm64-b1a92327853fa212`** | lean.js `43ef8f39…` (122,578 B, 1 chunk), lean.wasm `b1a92327…` (106,233,428 B, 7 chunks) | the release's `runtime/`, byte-identical to the served chunks; the buildId is `wasm64-` + the first 16 hex of sha256(lean.wasm) |
-| `lean-core` (4.35.0) | pack release `lean-core-4.35.0-wasm64-36d7f415704473d9`, raw `8aca4fa4…` (385,478,334 B), 653 modules | lean-v4.35.0-b081e7c's pack, cut from the v4.35.0 import's build (a pack keeps the name of the runtime it was cut with) |
-| `mathlib-essential` (4.35.0) | pack release `mathlib-essential-56a0058-wasm64-36d7f415704473d9`, raw `c064bea4…` (3,597,650,667 B), 4,438 modules | Mathlib `56a0058` (tag `v4.35.0`) and its Lake dependencies plus the kernel's `Lean`/`Std`, built natively by the import; the closure of its roots plus the 82 `deprecated_module` shims inside it |
-| Snapshots | init `55954ef1…` (116,893,325 B raw, 31,716,673 B download), mathlib `20a3b0f9…` (1,114,335,677 B raw, 319,635,266 B download) | slim bakes (no `*.olean.private`) against `wasm64-b1a92327853fa212` by `pipeline/release/adopt-release.sh` in runtime-only mode: init from the release's `lean-lib` tree, mathlib from lean-core + mathlib-essential with the committed `QED64.Essential` umbrella (one legacy `.olean` over all 4,438 essential modules, HARDENING #79; `embedding/base-tree.json`); the Mathlib pin is unchanged, so the slim audit in docs/SERVER-SLIM-REBAKE.md stands |
+| **Release** | `lean-v4.36.0-e4ef493`, digest `sha256:27dea82e…`, a full release (its own runtime, packs, native64 and lists) | GitHub release on FawadHa1der/lean4, mirrored in R2 at `lean4-wasm64/lean-v4.36.0-e4ef493/` (docs/DEPLOY.md "The toolchain release prefix") |
+| **Kernel** | `FawadHa1der/lean4@e4ef4939d60d7178a858ad20345af495a8921527`, branch `qed64-wasm64`, patch level `0048` (0045: the runtime's dead code removed, R11a; 0046: a refused header's error names no action, and `headerStatus.version` is the version of the document whose setup it reports, K3; 0047: 0038's unused knobs and counters removed, the pthread pool is 24 Workers again, D3b; 0048: the toolchain moves from Emscripten 6.0.5 to 7.0.0; on top of 0044's `wasm.stackExhausted` code, 0043's mimalloc, 0042's `module` fix and `.server`-level imports, 0041, 0040's native Wasm exceptions, legacy encoding, and the series before) | upstream `v4.36.0` (`611c117bfa`) with the wasm64 series (the fork's `wasm64-build/PATCHES.md`), built in `qed64-toolchain:emsdk-7.0.0`; its release gate passed 83/83 checks on this commit, and QED64's adoption gate 126/126, with the Mathlib-header, resident and covered cells (the last on these snapshots) |
+| **Runtime `wasm64-24f92aa50d027c97`** | lean.js `cfeb0559…` (117,883 B, 1 chunk), lean.wasm `24f92aa5…` (109,427,517 B, 7 chunks) | the release's `runtime/`, byte-identical to the served chunks; the buildId is `wasm64-` + the first 16 hex of sha256(lean.wasm) |
+| `lean-core` (4.36.0) | pack release `lean-core-4.36.0-wasm64-24f92aa50d027c97`, raw `a1926397…` (387,612,373 B), 668 modules | the release's pack, cut from the v4.36.0 import's build |
+| `mathlib-essential` (4.36.0) | pack release `mathlib-essential-fc4f59e-wasm64-24f92aa50d027c97`, raw `b9750dc5…` (3,679,118,169 B), 4,526 modules | Mathlib `fc4f59e` (tag `v4.36.0`) and its Lake dependencies (Batteries `b4b25a3886`) plus the kernel's `Lean`/`Std`, built natively by the import; the closure of its roots plus the 98 `deprecated_module` shims inside it |
+| Snapshots | init `d7602b5c…` (102,871,269 B raw, 27,891,220 B download), mathlib `28e10c40…` (1,085,939,965 B raw, 316,330,801 B download) | slim bakes (no `*.olean.private`) against `wasm64-24f92aa50d027c97` by `pipeline/release/adopt-release.sh` in packs-change mode (`--rebuild-umbrella`): init from the release's `lean-lib` tree, mathlib from lean-core + mathlib-essential with the `QED64.Essential` umbrella rebuilt for this release (one legacy `.olean` over all 4,526 essential modules, HARDENING #79; `embedding/base-tree.json`); the Mathlib pin is new, so the slim audit was repeated (docs/SERVER-SLIM-REBAKE.md, "Audit at Mathlib `fc4f59e` (v4.36.0)") |
 
-The release also carries `lean-lib` (the runtime's own `lib/lean`, 2,546
+The release also carries `lean-lib` (the runtime's own `lib/lean`, 2,591
 modules, the tree the init snapshot is baked from) and `mathlib-game-extra`
-(lean4game's, not served here). Toolchain identity: Lean `4.35.0`, target
+(lean4game's, not served here). Toolchain identity: Lean `4.36.0`, target
 `wasm64-unknown-emscripten`, `USE_GMP=OFF`, `USE_MIMALLOC=OFF` (Lean's own
 allocator; since kernel 0043 the C allocator is Emscripten's mimalloc,
 `-sMALLOC=mimalloc`, a link flag that leaves the oleans unchanged). Packs and
@@ -94,7 +94,8 @@ same origin.
 
 | Runtime | Served | Kernel |
 |---|---|---|
-| `wasm64-36d7f415704473d9` | 2026-10-23 (QED64 add01f8) until this landing; release `lean-v4.35.0-b081e7c` (gate 61/61), a full release (Lean 4.35.0, Mathlib v4.35.0), allocator dlmalloc, snapshots init `81276a74…`, mathlib `79936198…` | `b081e7c041`, patch 0042 |
+| `wasm64-b1a92327853fa212` | 2026-11-16 (QED64 87b4289, adopted 2026-11-15; live with the 220d710 push) until this landing; release `lean-v4.35.0-0bf1fb2` (gate 90/90), a runtime release (its own runtime and `lean-lib`, on lean-v4.35.0-b081e7c's other packs and lists), allocator mimalloc, emsdk 6.0.5, snapshots init `55954ef1…`, mathlib `20a3b0f9…` | `0bf1fb2f79`, patch 0044 |
+| `wasm64-36d7f415704473d9` | 2026-10-23 (QED64 add01f8) until 2026-11-16 (the lean-v4.35.0-0bf1fb2 landing); release `lean-v4.35.0-b081e7c` (gate 61/61), a full release (Lean 4.35.0, Mathlib v4.35.0), allocator dlmalloc, snapshots init `81276a74…`, mathlib `79936198…` | `b081e7c041`, patch 0042 |
 | `wasm64-5650321f3f58aeb0` | 2026-10-16 (QED64 d1646ae, adopted 2026-10-15) until 2026-10-23 (the lean-v4.35.0-b081e7c landing); release `lean-v4.34.0-53cb11e` (gate 56/56), a runtime release by reference of `lean-v4.34.0-e1a79c1`, snapshots init `ecf69553…`, mathlib `b1ffb871…` | `53cb11e6d6`, patch 0041 |
 | `wasm64-086ef19b1135d43b` | the lean-v4.34.0-64d6ebb landing (feature/adopt-64d6ebb 2708239, 2026-10-13), withdrawn before deploy: since kernel 0039 Binaryen had folded `lean_apply_16` and `lean_apply_m` into `lean_apply_n` and the proof sheets' bake died of it (HARDENING #71; fixed by 0041, the lean-v4.34.0-53cb11e landing); snapshots init `ecf69553…`, mathlib `b1ffb871…` | `64d6ebb7b4`, patch 0040 |
 | `wasm64-f69cca24d0878a58` | 2026-10-08 (QED64 fc945e4, adopted 2026-10-07; live with the 8c461a8 push) until 2026-10-16 (the 53cb11e landing); release `lean-v4.34.0-e1a79c1` (gate 33/33), snapshots init `fcbe485f…`, mathlib `6ca0fa64…` | `e1a79c1ce9`, patch 0037 |
@@ -110,6 +111,40 @@ Before 2026-09-03, the runtimes were QED64's clean-room builds of
 `cauli/lean4@5732b84` plus the 10- to 31-patch series, with the core and
 Mathlib `de3a9cf` packs of that time. This file's git history before 2026-10
 lists them with their digests.
+
+## What Lean 4.36.0 changed for users (2026-11-20)
+
+The landing of lean-v4.36.0-e4ef493 serves Lean `4.36.0` and Mathlib at tag
+`v4.36.0` (`fc4f59e`), on a runtime built with Emscripten 7.0.0. Visible
+differences from the 4.35 pairing:
+
+- **More of Mathlib is served.** The curated essential set has 4,526 modules
+  (4,438 at 4.35) and now holds `Mathlib.Tactic.Cases` (`cases'`,
+  `induction'`), `Mathlib.Tactic.Have` (a `have h : t` with no proof),
+  `Mathlib.Tactic.NormNum.Prime` (`norm_num` proves `Nat.Prime 37`),
+  `Mathlib.Combinatorics.Pigeonhole` and
+  `Mathlib.Topology.Instances.Real.Lemmas`.
+- **Mathematics in Lean** (the book's checkout 2bf0e10): every module that
+  chapters 1-8 import is served but `Mathlib.Analysis.Calculus.Taylor`, so
+  C06 S02 and C08 S02 are no longer refused and C05 S04 still is;
+  `tests/unit/mil-coverage.test.ts` keeps the served ones in the manifest.
+  `Mathlib.Tactic.Polyrith` and `Mathlib.Tactic.Generalize` are still outside
+  the set. Of chapters 9-13, C11 S01 (filters), whose only other import is
+  `Mathlib.Topology.Instances.Real.Lemmas`, is no longer refused; the rest
+  still are.
+- **Module names.** `Mathlib.Tactic.Linter.AuxLemma` and
+  `Mathlib.Tactic.Linter.OldObtain` moved to lean4game's `mathlib-game-extra`,
+  and `Mathlib.MeasureTheory.Measure.Typeclasses.NoAtoms` (a shim at 4.35,
+  the set's only MeasureTheory module) left every pack. The others that left
+  the set were deleted upstream with no shim (`Mathlib.Order.Bounded`,
+  `Mathlib.Data.NNRat.Order`, `Mathlib.Algebra.Field.Power`, …). An import of
+  one is refused with the usual note, which no longer ends by naming an
+  action (kernel 0046: `modules #[…] are not loaded in this session`).
+- **Unchanged from 4.35:** `decide` still cannot unfold a definition whose
+  body a `module` file keeps private (`Nat.toDigits`;
+  docs/SERVER-SLIM-REBAKE.md).
+- **Downloads** are smaller: the snapshots are 27.9 MB (init) and 316.3 MB
+  (Mathlib) compressed, from 31.7 and 319.6 MB.
 
 ## What the mimalloc runtime changed for users (2026-11-15)
 
@@ -130,7 +165,9 @@ modules on a new runtime:
 ## What Lean 4.35.0 changed for users (2026-10-23)
 
 The landing of lean-v4.35.0-b081e7c serves Lean `4.35.0` and Mathlib at tag
-`v4.35.0` (`56a0058`). Visible differences from the 4.34 pairing:
+`v4.35.0` (`56a0058`). Visible differences from the 4.34 pairing, as they
+were then (the 4.36.0 section above says which of the Mathematics in Lean
+gaps still hold):
 
 - **`module` files work.** A buffer that starts with `module` sees its
   `public import`s (and Init, with no import at all), and `public meta

@@ -77,7 +77,7 @@ resident-probe, was folded into it on 2026-10-05 as `--snapshots <a,b>`,
 2026-11-02: the gate's surface, tier 2 since kernel review R10, accepted
 2026-11-01, `--settle-ms`, and what the proof sheets' call adds: `--lib`,
 `--lean-option` and any `--snapshots` list). The lean4-wasm64 gate (block 7, in
-the fork's tools from the v4.36 cut on) runs `resident-probe.mjs` from QED64's
+the fork's tools from lean4-wasm64 4.35.0-0bf1fb2 on) runs `resident-probe.mjs` from QED64's
 checkout when an adoption passes it in (`--resident-probe`) and parses what
 it prints. The proof sheets adopted it on 2026-11-03 (their b13d886):
 `website/build.sh`'s browser check passes `--lib`, `--snapshots init,<entry>`
@@ -131,9 +131,9 @@ battery's FileWorker lane passes it.
 
 - QED64 owns the bake and the snapshot index: `bake-snapshot`,
   `snapshot-probe` and the index's writer rules
-  ([SNAPSHOT-INDEX.md](SNAPSHOT-INDEX.md)). The fork's package drops its
+  ([SNAPSHOT-INDEX.md](SNAPSHOT-INDEX.md)). The fork's package dropped its
   copies (`bake-snapshot.mjs`, `snapshot-index.mjs` and `.d.mts`,
-  `snapshot-probe.mjs`) with its next runtime or import release. Its gate
+  `snapshot-probe.mjs`) in lean4-wasm64 4.35.0-0bf1fb2. Its gate
   makes its own small raw `.snap` with its own `node-runner` (no index, no
   gzip, nothing of QED64's), and runs QED64's `resident-probe.mjs` (its
   surface tier 1, above) only when QED64's `adopt-release.sh` passes it in
@@ -350,8 +350,8 @@ decisions".
 | `QED64_STAGING` | bake-snapshot | A staging root when `--out` is absent: `--out` is `<QED64_STAGING>/<buildId>/snapshots`. `public/` is still refused. |
 | `QED64_LIB_TREE` | snapshot-probe (and the compiler battery) | The olean tree mounted at `/lib/lean` when `--lib` is absent: the tree the probed snapshot was baked from. |
 | `LEAN_COMPACTOR_RESERVE` | node-runner (forwarded into the wasm env) | Bytes the compactor reserves up front for a whole-environment save (patch 0011). bake-snapshot **sets** it for its runner from `--reserve` and overrides any inherited value. |
-| `QED64_ALLOW_LEGACY_IMPORTS` | node-runner (forwarded as `1` when non-empty) | Lets the exported-level env cache load legacy non-module packages (patch 0030). The documented form is `bake-snapshot --allow-legacy-imports`, which sets it to `1` for the runner; an inherited value is its equivalent and stays accepted (the showcase's bake sets the variable; the proof sheets pass the flag). |
-| `QED64_PROFILE_INIT` | node-runner, snapshot-probe (forwarded) | Profiles the `[init]` replay. |
+| `QED64_ALLOW_LEGACY_IMPORTS` | node-runner (forwarded as `1` when non-empty) | **No effect.** The wasm target tolerates legacy non-module packages unconditionally (patch 0030), so the variable never changed a wasm run, and a runtime from kernel patch 0045 (lean-v4.36.0-e4ef493, architecture review R11a) on does not read it at all. New callers need neither it nor `bake-snapshot --allow-legacy-imports`. Both stay accepted, as the "Frozen" table requires: the flag sets the variable to `1` for the runner, and an inherited non-empty value is its equivalent (the showcase's bake sets the variable; the proof sheets pass the flag). |
+| `QED64_PROFILE_INIT` | node-runner, snapshot-probe (forwarded) | Forwarded into the wasm environment; no runtime reads it at lean-v4.35.0-0bf1fb2 or lean-v4.36.0-e4ef493 (kept for profiling builds). |
 | `QED64_RUNNER` | bake-snapshot | The runner script when `--runner` is absent. Unset: QED64's own `pipeline/snapshot/node-runner.mjs` (the default, not deprecated). Resolves against the cwd. |
 
 The QED64 lanes outside SPECS use the same rule with their own variables:
@@ -429,8 +429,8 @@ usage: bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <di
 | `--label <text>` | none | The entry's human name for the page's pill and boot card. |
 | `--initial-bytes <bytes>` | none | The initial Memory64 commit when the entry is loaded (else 2 GiB with any non-base entry). |
 | `--entry-fields <json object>` | none | More entry keys, written after the core keys and `roots`/`label`/`initialBytes`, in the object's order; the page ignores them ([SNAPSHOT-INDEX.md](SNAPSHOT-INDEX.md), "Rules"). Refused (exit 2, before any side effect): text that is not a JSON object, a core key (`name`, `url`, `digest`, `bytes`, `transfer`, `imports`, `runtime`), `roots`, `label` or `initialBytes` (their flags validate them) and the reserved `raw`, `lib` and `bakedBy`. Since 2026-11-01. |
-| `--allow-legacy-imports` | off | Sets `QED64_ALLOW_LEGACY_IMPORTS=1` for the runner (patch 0030: the env cache loads legacy non-module packages, the lean4game games). An inherited `QED64_ALLOW_LEGACY_IMPORTS` does the same and stays accepted. |
-| `--runner <script>` | `$QED64_RUNNER`, else QED64's own `pipeline/snapshot/node-runner.mjs` (not deprecated, no WARNING) | The runner script (contract 3, additive). It is spawned as `<this node> --stack-size=8192 <script> --work … --artifact … [--lib …] -- …`, so it must take node-runner's flags. Resolves against the cwd; a script that does not exist refuses (`no-runner`, exit 2) before `<work>` is created. The default stays QED64's runner: a bake through the package's `node-runner.mjs` (which pins `LEAN_PATH=/lib/lean`, mirrors only `bin/` and shadows `<artifact>/lib/lean` with `--lib`) was shown byte-identical on Lean 4.34 (2026-10-08), not yet on 4.35. |
+| `--allow-legacy-imports` | off | Sets `QED64_ALLOW_LEGACY_IMPORTS=1` for the runner. This changes nothing in the bake: the wasm runtime loads legacy non-module packages (the lean4game games) without it (patch 0030), and a runtime from kernel patch 0045 (lean-v4.36.0-e4ef493) on does not read the variable. The flag stays accepted and frozen because the proof sheets pass it. An inherited `QED64_ALLOW_LEGACY_IMPORTS` does the same and stays accepted. |
+| `--runner <script>` | `$QED64_RUNNER`, else QED64's own `pipeline/snapshot/node-runner.mjs` (not deprecated, no WARNING) | The runner script (contract 3, additive). It is spawned as `<this node> --stack-size=8192 <script> --work … --artifact … [--lib …] -- …`, so it must take node-runner's flags. Resolves against the cwd; a script that does not exist refuses (`no-runner`, exit 2) before `<work>` is created. The default stays QED64's runner: a bake through the package's `node-runner.mjs` (which pins `LEAN_PATH=/lib/lean`, mirrors only `bin/` and shadows `<artifact>/lib/lean` with `--lib`) was shown byte-identical on Lean 4.34 (2026-10-08) and has not been re-checked since (not on 4.35 or 4.36). |
 | `--stable-ms <ms>` | `5000` | The poll interval. The bake is done once `<work>/<name>.snap` has the same nonzero size at two polls this far apart; the runner is then stopped (side effect 6). Since 2026-11-01 (architecture review R5a). |
 | `--quiet-ms <ms>` | `120000` | After a failure line in the runner's output (the classifier below): this long without output, with no `<name>.snap` and no save in progress, ends the bake (`failed-quiet`, exit 1). Since 2026-11-01. |
 | `--give-up-ms <ms>` | `21600000` (6 h) | No complete `<name>.snap` by then ends the bake (`gave-up`, exit 1). A backstop only. Since 2026-11-01. |
@@ -665,7 +665,7 @@ usage: snapshot-probe.mjs (--snap <file> | --fresh-import --lib <tree>) (--probe
 | `--budget-ms <ms>` | `90000` | The compile budget. A slower compile means the load seeded the wrong env-cache key. |
 | `--via-mem` | off | Streams the snapshot into a wasm-malloc'd buffer and loads it with `lean_wasm_load_snapshot_mem`: the browser's path. **Pass it**: without it the probe loads through the deprecated path loader (one WARNING, below). |
 | `--via-memfs` | off | **Deprecated** (one WARNING, below): copies the snapshot into MEMFS in 64 MiB chunks first, then loads it with the path loader `lean_wasm_load_snapshot`. |
-| `--init-flags <n>` | `1` | Replay-control flags for `--via-mem` (patch 0016). |
+| `--init-flags <n>` | `1` | Passed as `lean_wasm_load_snapshot_mem`'s `flags` with `--via-mem`, and read only then. A runtime before kernel patch 0045, such as lean-v4.35.0-0bf1fb2, runs the `[init]` replay, which a compile needs, only when bit 0 is set (patch 0016). From 0045 (lean-v4.36.0-e4ef493) on, the runtime ignores `flags` and every load replays, so the flag does nothing there. Kept, default included: it is frozen (the compiler battery passes `--init-flags 1`), and a caller that omits it needs the default `1` on an older runtime. |
 | `--workspace <dir>` | — | Mounted at `/workspace`, the compile's cwd. Game probes need `.lake/gamedata`. |
 | `--dump-messages` | off | Echoes every line Lean prints on stdout as `[lean:stdout] <line>`. |
 | `--watchdog-ms <ms>` | `--budget-ms` + `120000` | The wall-clock limit of the run, kept by a worker thread (below). Past it the probe prints the `watchdog` line and SIGKILLs itself. `0`: no watchdog thread, as before the watchdog. Not a whole number: exit 2. |
@@ -1067,9 +1067,9 @@ usage: olean-imports.mjs (--audit <olean tree> | --entries <olean file>)
 
 **Consumers:**
 
-- QED64's `adopt-release.sh --rebuild-umbrella` greps the same lines
-  (`^import-all audit|outside Init`) from the package's `lean4-wasm64
-  olean-imports --audit`.
+- QED64's `adopt-release.sh --rebuild-umbrella` runs QED64's own
+  `olean-imports --audit` (since the v4.36 import) and greps the same lines
+  (`^import-all audit|outside Init`).
 - The showcase's `scripts/stage-trees.mjs` G5 (from the submodule). It parses
   `outside Init/Std/Lean/Lake: (\d+)` and the first line, under a 300 s
   watchdog.
@@ -1090,8 +1090,9 @@ usage: node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--] <lea
 | `[--] <lean args…>` | — | Lean's own arguments (see "Passthrough"). |
 
 - **Environment:** `QED64_LEAN_ARTIFACT`, `QED64_WORK` (the path rule).
-  `LEAN_COMPACTOR_RESERVE`, `QED64_ALLOW_LEGACY_IMPORTS` and
-  `QED64_PROFILE_INIT` are forwarded into the wasm environment.
+  `LEAN_COMPACTOR_RESERVE`, `QED64_ALLOW_LEGACY_IMPORTS` (no effect on the
+  runtime; see "Environment variables") and `QED64_PROFILE_INIT` are
+  forwarded into the wasm environment.
 - **Inputs:** the artifact, `--lib`, and whatever Lean reads under `/work`.
 - **Outputs:** whatever Lean writes under `/work`, such as `-o` oleans and
   `--incr-header-save` snapshots, plus Lean's own output.
@@ -1449,7 +1450,8 @@ output, as QED64's own gate did.
 | 4 | 2026-11-02 | Review fix (R16, lane L2), tier 3: the **compiler battery**'s `--messages-dir` files no longer carry snapshot-probe's failure tail (its last Lean lines again, indented and cut short), so two runs of one transport diff with no dedupe. | tier 3, no promise |
 | 4 | 2026-11-02 | Architecture review R4 item 4: **resident-probe's surface is tier 1 and the tool ships in the package** (SPECS, `files`, closure.json `pipeline`). The surface is the gate's (kernel R10, tier 2 until now), `--settle-ms`, what the proof sheets' planned call adds (`--lib`, `--lean-option`, any `--snapshots` list: a relabel) and, as for every tool under the path rule, `QED64_LEAN_ARTIFACT` and the rule's two stderr lines; `--act2`, `--act4`, `--act4-ms`, `--option-check`, `QED64_SNAP_DIR` and the log lines stay tier 3, and `--help` labels the flags. No flag, line, verdict key or exit changed: `--help`/`-h` is the one addition, and the tool keeps its own parser ("How the tools bind"). The tool's section words exit 2 as what is really refused; "a missing file" overclaimed, because a missing `.snap` never was, and it names an absent `--lib` tree as what it is, an exit-1 crash with no verdict line. The proof sheets have not adopted the tool yet. The battery's R4 lane stays opt-in and tier 3; thread-storm-probe stays tier 3. | additive |
 | 4 | 2026-11-03 | **The old-path preflight shim is removed** (the user's decision of 2026-11-03; deprecated since contract 1, 2026-10-06, b4ff462). `tests/adversarial/preflight.mjs` leaves the repository; it was never in `files`, closure.json or `exports`, so no installed package held it. Instead, run `node pipeline/release/preflight.mjs`, with the same flags, output and exit codes; that script and its `main()` export stay. Consumers (read 2026-11-03): lean4game `wasm64-port` and the proof sheets do not run this tool, and they pin 73d7f3b and 37ff491 (`website-v4.34`) or c512c21 (`website-v4.35`), which carry the WARNING. The showcase differs by branch. On `port-lean-4.35` and `release-routing` (not pushed; active locally, pin O 521cf3f, which has this path), `scripts/preflight-overlays.sh` and `tests/experiments/x1-preflight.mjs` take this path from each pin's own tree, and fall back to the old path only for pins before 385a1ac, each of which holds the real script there. Its pushed `main` (d60b15e, live pin H bf9d947) hard-codes the old path, and that pin's tree holds the real script. So this removal cannot reach either. The showcase carries the WARNING only on those unpushed branches (pin H does not), and a re-pin on `main` past this commit needs their lookup, because the old path will hold nothing. | breaking (a shim removed after its window; no new bump: fd95a2a is contract 4 with the shim, this commit contract 4 without) |
-| 4 | 2026-11-15 | Recorded for consumers, **no tool changed** (architecture review R10, decided 2026-11-01): QED64's `pipeline/release/adopt-release.sh --gate` runs the lean4-wasm64 gate BELOW the bakes, once, with `--mathlib-lib $W/lib-tree-slim`, `--resident-probe pipeline/snapshot/resident-probe.mjs` and `--resident-snap-dir $W/snapshot`, so the gate's covered cell runs on the raw snapshots just baked. The flags first ship in the tools of lean-v4.35.0-0bf1fb2 (the kernel moved block 7 into that cut, ahead of the v4.36 one); an older gate ignores them and would pass without those cells, so `--gate` first reads the gate's usage for them and refuses without, saying how to run the release's own tools. |
+| 4 | 2026-11-15 | Recorded for consumers, **no tool changed** (architecture review R10, decided 2026-11-01): QED64's `pipeline/release/adopt-release.sh --gate` runs the lean4-wasm64 gate BELOW the bakes, once, with `--mathlib-lib $W/lib-tree-slim`, `--resident-probe pipeline/snapshot/resident-probe.mjs` and `--resident-snap-dir $W/snapshot`, so the gate's covered cell runs on the raw snapshots just baked. The flags first ship in the tools of lean-v4.35.0-0bf1fb2 (the kernel moved block 7 into that cut, ahead of the v4.36 one); an older gate ignores them and would pass without those cells, so `--gate` first reads the gate's usage for them and refuses without, saying how to run the release's own tools. | ops, no tool change |
+| 4 | 2026-11-20 | Recorded for consumers (kernel patch 0045, architecture review R11a, first in lean-v4.36.0-e4ef493): **no flag, default, marker, exit or forwarded variable changed**. `bake-snapshot --allow-legacy-imports` and an inherited `QED64_ALLOW_LEGACY_IMPORTS` still reach the runner as `1`, and node-runner still forwards the variable, but no wasm runtime ever acted on it (patch 0030 tolerates legacy oleans on wasm unconditionally), and from 0045 on, the runtime does not read it. With `--via-mem`, `snapshot-probe --init-flags <n>` is still passed as `lean_wasm_load_snapshot_mem`'s `flags`; runtimes from 0045 on ignore it and every load runs the `[init]` replay, while earlier ones, lean-v4.35.0-0bf1fb2 included, replay only when bit 0 is set, so the default stays `1`. All three stay frozen and accepted; retiring them follows the stability policy. No consumer needs to change anything: the proof sheets pass the flag, the showcase's bake sets the variable, and the compiler battery passes `--init-flags 1`. The environment table, bake-snapshot's and snapshot-probe's flag rows and node-runner's Environment line say so, as do the SPEC docs in `cli.mjs` that every `--help` text is generated from. | docs and help text, no flag or output change |
 
 ## Open decisions
 

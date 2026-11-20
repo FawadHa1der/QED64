@@ -261,9 +261,10 @@ async function record(name, category, outcome, detail, extra = {}) {
 }
 const panicsInConsole = () => consoleLog.filter((l) => /PANIC|assertion violation|Maximum call stack|too much recursion/.test(l)).length;
 /** The in-kernel resolver's refusal note (patch 0032, FileWorker.setupImports):
- * `modules [...] are not loaded in this session — use "Load exact imports"`
- * (its 'use "Load exact imports"' tail goes with the kernel's K3; only the
- * substring is pinned). Pinned in ONE place so a kernel wording change fails
+ * `modules #[…] are not loaded in this session` from patch 0046 (K3,
+ * lean-v4.36.0-e4ef493) on; earlier runtimes end it with
+ * ` — use "Load exact imports"` (an action D1 retired). Only the substring
+ * both carry is pinned. Pinned in ONE place so a kernel wording change fails
  * import-composition loudly instead of letting its note checks pass on a string nobody emits
  * (the pump-era check matched "do not resolve", a shim-only text, and was
  * vacuous on this transport). */

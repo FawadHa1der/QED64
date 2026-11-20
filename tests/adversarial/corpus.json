@@ -240,7 +240,7 @@
         "budgetMs": 20000,
         "mustSucceed": true
       },
-      "rationale": "Large-but-bounded numerals through the norm_num extension stack (Pow, GCD, rat-arithmetic): 2^100 and 3^60 exact values, ℤ pow subtraction, ℚ division, Nat.gcd, and a 12-digit product. All constants machine-computed. Deliberately avoids Nat.Prime (Mathlib.Tactic.NormNum.Prime is a known gap in the QED64 essential profile). Re-verified in this audit on the shipped wasm64 runtime + umbrella snapshot: clean success in 1490 ms."
+      "rationale": "Large-but-bounded numerals through the norm_num extension stack (Pow, GCD, rat-arithmetic): 2^100 and 3^60 exact values, ℤ pow subtraction, ℚ division, Nat.gcd, and a 12-digit product. All constants machine-computed. Avoids Nat.Prime: until lean-v4.36.0-e4ef493, Mathlib.Tactic.NormNum.Prime was outside the QED64 essential profile (an essential root since that release, architecture review D12 b-lite). Re-verified in this audit on the shipped wasm64 runtime + umbrella snapshot: clean success in 1490 ms."
     },
     {
       "name": "bignum_decide_kernel",
@@ -2061,10 +2061,10 @@
         "mustSucceed": false,
         "containsMsgs": [
           "Tactic `rewrite` failed",
-          "Finset"
+          "nodup := "
         ]
       },
-      "rationale": "Lean 4.34 turned backward.isDefEq.respectTransparency on by default and Mathlib v4.34.0's Fintype deriving handler was not adapted (Mathlib's own MathlibTest/DeriveFintype.lean wraps every enum derive in the option). Without the option the derive fails at the handler's `rw [Finset.mem_mk]` — reproduced on the served wasm64-36a96239e08fd2e0 pairing at 4:11 and natively by the kernel session. Pinned so the next library bump notices when upstream fixes the handler (this case will then FAIL and should be retired together with its twin)."
+      "rationale": "Lean 4.34 turned backward.isDefEq.respectTransparency on by default and Mathlib v4.34.0's Fintype deriving handler was not adapted (Mathlib's own MathlibTest/DeriveFintype.lean wraps every enum derive in the option). Without the option the derive fails at the handler's `rw [Finset.mem_mk]` — reproduced on the served wasm64-36a96239e08fd2e0 pairing at 4:11 and natively by the kernel session. Pinned so the next library bump notices when upstream fixes the handler (this case will then FAIL and should be retired together with its twin). Still failing at Lean 4.36.0 / Mathlib fc4f59e (lean-v4.36.0-e4ef493, checked 2026-11-20): the handler fails at the same `rw [Finset.mem_mk]`, but 4.36 prints the Finset as a structure instance, `?m ∈ { val := ?m, nodup := ?m }`, so the second fragment is `nodup := ` instead of `Finset`. The fix has not landed, so the case stays."
     },
     {
       "name": "msg-deriving-fintype-4.34-workaround",
@@ -2092,7 +2092,7 @@
           "isModule=false"
         ]
       },
-      "rationale": "HARDENING #51: a buffer without `module` must not be elaborated with module semantics. Served wasm64-36a96239e08fd2e0 printed isModule=true (fork imported at OLeanLevel.exported without passing isModule). Header is `import Mathlib.Tactic` so the battery serves it from the umbrella snapshot (the alias rewrite); `import Lean` alone would re-import 1,218 modules per worker."
+      "rationale": "HARDENING #51: a buffer without `module` must not be elaborated with module semantics. Served wasm64-36a96239e08fd2e0 printed isModule=true (fork imported at OLeanLevel.exported without passing isModule). Header is `import Mathlib.Tactic` so the battery serves it from the umbrella snapshot (the alias rewrite); `import Lean` alone would re-import all of Lean's own modules per worker."
     },
     {
       "name": "env-plain-def-is-public",
@@ -2109,7 +2109,7 @@
           "(`pubDef, false)"
         ]
       },
-      "rationale": "HARDENING #51: plain declarations in a legacy file are public; only module files make them private by default. Served pairing showed `_private.«external:file:///project/Probe.lean».0.plainDef`. Header is `import Mathlib.Tactic` so the battery serves it from the umbrella snapshot (the alias rewrite); `import Lean` alone would re-import 1,218 modules per worker."
+      "rationale": "HARDENING #51: plain declarations in a legacy file are public; only module files make them private by default. Served pairing showed `_private.«external:file:///project/Probe.lean».0.plainDef`. Header is `import Mathlib.Tactic` so the battery serves it from the umbrella snapshot (the alias rewrite); `import Lean` alone would re-import all of Lean's own modules per worker."
     },
     {
       "name": "env-attributed-rpc-and-elab-defs-compile",
@@ -2122,7 +2122,7 @@
         "mustSucceed": true,
         "containsMsgs": []
       },
-      "rationale": "HARDENING #51: @[server_rpc_method], attribute [tactic …] and @[app_unexpander] on plain defs are accepted in a legacy file (stock Lean); the served pairing rejected them with 'must be marked as `meta`'. Guards the widgets showcase (RPC methods defined in the buffer). Header is `import Mathlib.Tactic` so the battery serves it from the umbrella snapshot (the alias rewrite); `import Lean` alone would re-import 1,218 modules per worker."
+      "rationale": "HARDENING #51: @[server_rpc_method], attribute [tactic …] and @[app_unexpander] on plain defs are accepted in a legacy file (stock Lean); the served pairing rejected them with 'must be marked as `meta`'. Guards the widgets showcase (RPC methods defined in the buffer). Header is `import Mathlib.Tactic` so the battery serves it from the umbrella snapshot (the alias rewrite); `import Lean` alone would re-import all of Lean's own modules per worker."
     },
     {
       "name": "async_wrong_proof_unknown_id",

@@ -12,7 +12,7 @@
         "isModule=false"
       ]
     },
-    "rationale": "HARDENING #51: a buffer without `module` must not be elaborated with module semantics. Served wasm64-36a96239e08fd2e0 printed isModule=true (fork imported at OLeanLevel.exported without passing isModule). Header is `import Mathlib.Tactic` so the battery serves it from the umbrella snapshot (the alias rewrite); `import Lean` alone would re-import 1,218 modules per worker."
+    "rationale": "HARDENING #51: a buffer without `module` must not be elaborated with module semantics. Served wasm64-36a96239e08fd2e0 printed isModule=true (fork imported at OLeanLevel.exported without passing isModule). Header is `import Mathlib.Tactic` so the battery serves it from the umbrella snapshot (the alias rewrite); `import Lean` alone would re-import all of Lean's own modules per worker."
   },
   {
     "name": "env-plain-def-is-public",
@@ -29,7 +29,7 @@
         "(`pubDef, false)"
       ]
     },
-    "rationale": "HARDENING #51: plain declarations in a legacy file are public; only module files make them private by default. Served pairing showed `_private.«external:file:///project/Probe.lean».0.plainDef`. Header is `import Mathlib.Tactic` so the battery serves it from the umbrella snapshot (the alias rewrite); `import Lean` alone would re-import 1,218 modules per worker."
+    "rationale": "HARDENING #51: plain declarations in a legacy file are public; only module files make them private by default. Served pairing showed `_private.«external:file:///project/Probe.lean».0.plainDef`. Header is `import Mathlib.Tactic` so the battery serves it from the umbrella snapshot (the alias rewrite); `import Lean` alone would re-import all of Lean's own modules per worker."
   },
   {
     "name": "env-attributed-rpc-and-elab-defs-compile",
@@ -42,6 +42,6 @@
       "mustSucceed": true,
       "containsMsgs": []
     },
-    "rationale": "HARDENING #51: @[server_rpc_method], attribute [tactic …] and @[app_unexpander] on plain defs are accepted in a legacy file (stock Lean); the served pairing rejected them with 'must be marked as `meta`'. Guards the widgets showcase (RPC methods defined in the buffer). Header is `import Mathlib.Tactic` so the battery serves it from the umbrella snapshot (the alias rewrite); `import Lean` alone would re-import 1,218 modules per worker."
+    "rationale": "HARDENING #51: @[server_rpc_method], attribute [tactic …] and @[app_unexpander] on plain defs are accepted in a legacy file (stock Lean); the served pairing rejected them with 'must be marked as `meta`'. Guards the widgets showcase (RPC methods defined in the buffer). Header is `import Mathlib.Tactic` so the battery serves it from the umbrella snapshot (the alias rewrite); `import Lean` alone would re-import all of Lean's own modules per worker."
   }
 ]

@@ -538,7 +538,7 @@ describe("adopt-release.sh: a release's own tools (M3)", () => {
   // 0.0.0-fake; fakeRelease's record names 9.9.9-abc1234.
   const URL_ROOT = `https://github.com/FawadHa1der/lean4/releases/download/${ID}`;
   const install = (tgz: string) => `install the release's own tgz in a scratch dir (npm install --prefix <scratch dir> ${tgz}) and pass --tools <scratch dir>/node_modules/lean4-wasm64`;
-  const noteFor = (tgz: string) => `note: the tools here are lean4-wasm64 0.0.0-fake, the record names 9.9.9-abc1234 (an older package refuses a v2 record whole): to run those, ${install(tgz)}`;
+  const noteFor = (tgz: string) => `note: the tools here are lean4-wasm64 0.0.0-fake, the record names 9.9.9-abc1234 (an older package refuses a v2 record whole, and its gate fails a newer runtime): to run those, ${install(tgz)}`;
   const notes = (stdout: string) => stdout.split("\n").filter((l) => l.startsWith("note: "));
   const live = (rel: { dir: string; digest: string }, from: string) => valid(rel).filter((a) => a !== "--dry-run").map((a) => (a === "--from-dir" ? "--from" : a === rel.dir ? from : a));
   /** A PATH whose npm only leaves a mark: the script prints npm commands and never runs one. */

@@ -63,9 +63,13 @@ try {
     let t0 = Date.now();
     await editLine(1, r % 2 === 0 ? "import Mathlib.Data.Nat.Basic" : "import Mathlib.Data.Real.Basic");
     // Completion = the DOCUMENT version has advanced past the edit and the
-    // phase is ready again. (The header fact's version is not usable: the
-    // kernel stamps later header setups with the initial document version —
-    // a FileWorker closure binding, harmless to the UI, kernel follow-up.)
+    // phase is ready again: the front door reports `ready` only once the
+    // worker has drained the last version written to it. (Not the header
+    // fact's version: it moves only when a header setup runs, and an odd
+    // round writes the import BASE already has, so none runs. And only from
+    // kernel patch 0046 (lean-v4.36.0-e4ef493) on is it the setup's own
+    // document version: earlier runtimes, lean-v4.35.0-0bf1fb2 among them,
+    // stamp every later setup with the document's first version.)
     const v0 = st0.version;
     let firstMove = -1, done = -1;
     for (let i = 0; i < 3600; i++) {

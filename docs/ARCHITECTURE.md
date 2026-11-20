@@ -103,8 +103,8 @@ Exactly two snapshots ship:
   Init-only check is instant;
 - `["QED64.Essential"]` → the **mathlib umbrella** snapshot. `QED64.Essential`
   is a pipeline-generated module that imports the entire mathlib-essential
-  profile (4,192 modules; 4,821 with closure); its environment serves *every*
-  Mathlib import combination.
+  profile (4,526 modules at Lean 4.36; 5,195 with Init and the umbrella); its
+  environment serves *every* Mathlib import combination.
 
 **Covering, in the kernel.** Every loaded snapshot registers its environment
 under its normalized import key in the fork's one environment registry
@@ -128,10 +128,11 @@ explains it. Four whole-library aliases the curation drops — `Mathlib`,
 `Mathlib.Tactic`, `Batteries` — and Mathematics in Lean's prelude
 `MIL.Common` count as covered by the umbrella (one list, `UMBRELLA_ALIASES`
 in lib/snapshots.ts; the kernel's resolver, the front door and the compiler
-battery hold copies). They serve the curated essential set (4,438
-modules at Lean 4.35), not the whole library: tutorial code that imports a
+battery hold copies). They serve the curated essential set (4,526
+modules at Lean 4.36), not the whole library: tutorial code that imports a
 module outside it is refused, and code that needs a tactic outside it
-(`induction'`, a `have` with no proof) does not parse; docs/PROVENANCE.md
+(`polyrith`, `generalize'`: `Mathlib.Tactic.Polyrith` and
+`Mathlib.Tactic.Generalize` are not in it) does not parse; docs/PROVENANCE.md
 lists the gaps. A header naming a module in no registered closure (a typo, a
 module outside the essential profile) is **refused** by the resolver with one
 diagnostic on the import line and no allocation; there is no on-thread olean
@@ -142,7 +143,7 @@ bake:snapshot` (the bake script gzips and upserts `index.json`);
 the fork's `lean4-wasm64 unpack` (run by `adopt-release.sh`) reconstructs
 the olean tree the Node-side bake mounts via `--lib`. A missing or failed snapshot is a boot failure of
 that session (the relay reports it; the page never silently imports the
-umbrella's 4,821-module closure from oleans).
+umbrella's 5,195-module closure from oleans).
 
 ### What the load actually costs (profiled)
 
@@ -217,22 +218,34 @@ range-checked below 2^53) and reads Lean objects only through `getValue`
 These names of the Emscripten glue are not exports. They are visible only
 because the glue is a classic, non-MODULARIZE script, whose top-level names
 are this worker's globals; a MODULARIZE build hides them (`lean.worker.js`
-`instrumentRuntimeMailbox`).
+`instrumentRuntimeMailbox`). Since the runtime's emsdk 7 move (patch 0048,
+lean-v4.36.0-e4ef493) that is not enough by itself: the -O3 glue is
+Terser-compressed, so a top-level name only a host reads keeps no global,
+and one the glue uses once may be folded into its use (the kernel's
+`EMBED-RUNTIME.md`, [GLUE]). Each name below keeps its global because the
+glue itself still uses it by name, and the kernel's gate checks that it does
+(below the table). The worker reads everything else on `Module` (`_lean_*`,
+`_malloc`, `_free`, `getValue`, `stringToNewUTF8`, `callMain`, `FS`, …): in
+e4ef493's glue `_free`, `_main`, every `_lean_*`, `getValue`, `setValue`,
+`ccall` and `stringToNewUTF8` have no global.
 
 | Name | Read by | Without it |
 |---|---|---|
 | the `proxiedFunctionTable` entries equal to `_proc_exit` and `exitOnMainThread` (by identity, any index) | `instrumentRuntimeMailbox` (preRun) | no FileWorker-exit hook: the only detector of `#eval IO.Process.exit` (HARDENING #52); a `[boot] WARNING` names the missing one |
 | `waitAsyncPolyfilled`, `checkMailbox` | the same | message mode off: the glue's single waitAsync waiter stays (#52 layer 2); a `[boot] WARNING` |
-| `waitAsyncPolyfilled` in each pthread Worker | `pthreadPrelude`, after the glue loads | the thread arms a native waitAsync waiter at start, which outlives it on its freed block (#94); silent |
 | `__emscripten_check_mailbox` (a global; from b081e7c on also `Module.__emscripten_check_mailbox`) | `kickMailbox`, every liveness tick | no kick, the only heal for a lost wakeup; silent |
 | `PThread.unusedWorkers`, `PThread.pthreads` (`Module.PThread` or the global) | `poolSample` | pool sample −1: #59's pool hold never engages (`lib/edit-coalescer.ts`) |
+| `waitAsyncPolyfilled` in each pthread Worker | `pthreadPrelude`, after the glue loads | the thread arms a native waitAsync waiter at start, which outlives it on its freed block (#94); silent |
 | `TTY.ttys` (or `Module.TTY`) | `installStdoutTap` | the boot fails loudly |
 | `runtimeKeepalivePush` | `onRuntimeInitialized` | `[boot] WARNING: runtimeKeepalivePush not in scope`; the first proxied call exits the runtime |
 | `ABORT` | `kickMailbox` guard | none (a guard) |
 
 The kernel's `runtime-contract.mjs` checks the first four rows statically
-(K6, kernel side). QED64 checks the hook and message mode at every runtime
-change with two lanes (docs/REBUILD.md "Test before landing").
+(K6, kernel side; its gate's `S6 K6` line cites them as rows 1-4, so a new
+row goes below them). Its `waitAsyncPolyfilled` check (the flag present and
+mutable) also covers the fifth (`EMBED-RUNTIME.md` §5), and S6's other line
+checks the last three. QED64 checks the hook and message mode at every
+runtime change with two lanes (docs/REBUILD.md "Test before landing").
 
 ## Transport (resident; the page's only transport since 2026-09-04)
 
@@ -439,12 +452,22 @@ normalized to one key (`Init` first, de-duplicated, empty ≡ `#[Init]` —
 compile path); an **exact** key hit serves that environment; else the
 smallest registered environment whose closure **covers** every module
 (umbrella aliases count) serves it; else the header is **refused** with one
-diagnostic on the import line, zero allocation and no on-thread import.
+diagnostic on the import line, zero allocation and no on-thread import. The
+diagnostic reads `modules #[…] are not loaded in this session` (consumers
+match `are not loaded in this session`; before patch 0046 the text ended
+` — use "Load exact imports"`, an action D1 retired).
 Each setup emits `$/qed64/headerStatus {version, mode: exact | covered |
 refused, key, moduleCount, missing, ms}` on the document's own channel
-(serialized with its diagnostics and progress). Known kernel follow-up: on
-later setups `version` is stamped with the initial document version (a
-closure binding in the FileWorker); nothing user-visible keys on it.
+(serialized with its diagnostics and progress). `version` is the version of
+the document whose header setup the status reports (patch 0046, the
+architecture review's K3, from lean-v4.36.0-e4ef493). Earlier runtimes,
+lean-v4.35.0-0bf1fb2 included, stamp every later setup with the document's
+first version (their FileWorker binds `setupImports` to the first
+`DocumentMeta`). A body edit reuses the setup and sends no status, so the
+last status's `version` can be older than the document's. The front door
+shifts it into client space like every other version, and nothing keys on
+it: the front door reads `mode` and `key`, the page's self-widen reads
+`mode` and `missing`, and the page API's `status().header` leaves it out.
 
 **Collision, explained** (HARDENING #43): a covered header plus an
 "already declared" error sets the collision fact and appends one information

@@ -4,10 +4,10 @@ QED64 is a Lean 4 editor in the spirit of
 [live.lean-lang.org](https://live.lean-lang.org), with one difference: **no
 server checks your proofs**. The real Lean 4 compiler and language server run
 in a Web Worker as **WebAssembly Memory64** (64-bit pointers, shared memory,
-pthreads). Lean's core library and a 4,438-module **Mathlib** environment are
+pthreads). Lean's core library and a 4,526-module **Mathlib** environment are
 loaded from verified, content-addressed environment snapshots. The page is lean4monaco
 (Monaco plus the vscode-lean4 InfoView) over that in-browser LSP. It serves
-Lean 4.35.0 and Mathlib v4.35.0 ([docs/PROVENANCE.md](docs/PROVENANCE.md)).
+Lean 4.36.0 and Mathlib v4.36.0 ([docs/PROVENANCE.md](docs/PROVENANCE.md)).
 
 Live: **https://qed64.fawadworkaddress.workers.dev/**
 
@@ -31,16 +31,16 @@ Live: **https://qed64.fawadworkaddress.workers.dev/**
 **To build or test it:**
 - macOS or Linux, **Node 24+** (Memory64 on by default) and npm.
 - Disk: `npm run fetch:artifacts` writes about 1.6 GB into `public/` (the
-  runtime, 106 MB; the two profile packs, 1.14 GB; the two snapshots,
-  351 MB). Adopting a release and rebaking needs 12 GB free under `work/`
+  runtime, 110 MB; the two profile packs, 1.17 GB; the two snapshots,
+  344 MB). Adopting a release and rebaking needs 12 GB free under `work/`
   (16 GB with `--fat-tree`), the floor `pipeline/release/adopt-release.sh`
   checks.
 
 ## Which Mathlib
 
-The page serves a curated part of Mathlib v4.35.0: 2,432 of its 8,624
+The page serves a curated part of Mathlib v4.36.0: 2,462 of its 8,712
 modules, chosen for download size and memory (with Lean, Std, Batteries,
-Aesop and the other dependencies they make the 4,438 modules above).
+Aesop and the other dependencies they make the 4,526 modules above).
 `import Mathlib` and `import Mathlib.Tactic` load exactly that part, so a
 name from an area it leaves out is "Unknown identifier" here although
 native Lean knows it. It has none of CategoryTheory, Probability,
@@ -240,7 +240,7 @@ ways it differs from a hand-written worker.
 git clone https://github.com/FawadHa1der/QED64 && cd QED64
 npm ci                     # the root: library, pipeline, tests (and the pinned lean4-wasm64 package)
 npm --prefix frontend ci   # the page: lean4monaco, Vite
-npm run fetch:artifacts    # public/: runtime chunks, profile packs, snapshots (~1.65 GB), each sha256-verified
+npm run fetch:artifacts    # public/: runtime chunks, profile packs, snapshots (~1.6 GB), each sha256-verified
 npm run build:site         # dist/: the page and the two indexes it deploys with (writes dist/qed64-build.json last)
 npm run preview:prod       # http://localhost:5185, served by the live Worker's own code (infra/worker.js)
 ```

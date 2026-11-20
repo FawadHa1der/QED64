@@ -63,8 +63,8 @@ ensureStackSize("node-runner");
     "  QED64_WORK                the dir mounted at /work (bake-snapshot: where <name>.snap lands) used when --work is absent",
     "  LEAN_COMPACTOR_RESERVE    bytes the compactor reserves up front for a whole-environment save (toolchain patch 0011)",
     "  QED64_ALLOW_LEGACY_IMPORTS",
-    "                            when set (non-empty), lets the exported-level env cache load legacy non-module packages (patch 0030; the lean4game bakes); bake-snapshot --allow-legacy-imports sets it to 1 for its runner",
-    "  QED64_PROFILE_INIT        when set, forwarded into the wasm environment to profile the [init] replay",
+    "                            when set (non-empty), forwarded into the wasm environment as 1; no wasm runtime acts on it (patch 0030 always tolerates legacy non-module packages on wasm) and none reads it from kernel 0045 on; bake-snapshot --allow-legacy-imports sets it to 1 for its runner",
+    "  QED64_PROFILE_INIT        when set, forwarded into the wasm environment (no runtime reads it at lean-v4.35.0-0bf1fb2 or lean-v4.36.0-e4ef493; kept for profiling builds)",
     "",
     "exit codes:",
     "  0  Lean exited 0 (rare since patch 0031: the process normally stays alive after main returns)",
@@ -208,9 +208,11 @@ globalThis.Module = {
       mkdirTree(artifactDir);
       try { FS.mount(NODEFS, { root: artifactDir }, artifactDir); } catch { /* mounted */ }
       globalThis.Module.ENV.LEAN_PATH = "/lib/lean";
-      // Game packages (lean4game ecosystem) are legacy non-`module` Lean
-      // packages; patch 0030's gate lets the exported-level wasm env cache
-      // load their self-contained oleans. Opt-in via host env, mirrored here.
+      // QED64_ALLOW_LEGACY_IMPORTS is still forwarded (docs/CLI-CONTRACT.md
+      // lists it; bake-snapshot sets it to 1 for --allow-legacy-imports or an
+      // inherited non-empty value), but it changes nothing: the wasm runtime
+      // admits legacy non-`module` packages (the lean4game games) without it
+      // (patch 0030), and from kernel patch 0045 on no runtime reads it.
       if (process.env.QED64_ALLOW_LEGACY_IMPORTS) {
         globalThis.Module.ENV.QED64_ALLOW_LEGACY_IMPORTS = "1";
       }

@@ -96,12 +96,12 @@ export const ENV = {
     setBy: ["bake-snapshot"],
   },
   QED64_ALLOW_LEGACY_IMPORTS: {
-    doc: "when set (non-empty), lets the exported-level env cache load legacy non-module packages (patch 0030; the lean4game bakes); bake-snapshot --allow-legacy-imports sets it to 1 for its runner",
+    doc: "when set (non-empty), forwarded into the wasm environment as 1; no wasm runtime acts on it (patch 0030 always tolerates legacy non-module packages on wasm) and none reads it from kernel 0045 on; bake-snapshot --allow-legacy-imports sets it to 1 for its runner",
     readBy: ["node-runner"],
     setBy: ["bake-snapshot"],
   },
   QED64_PROFILE_INIT: {
-    doc: "when set, forwarded into the wasm environment to profile the [init] replay",
+    doc: "when set, forwarded into the wasm environment (no runtime reads it at lean-v4.35.0-0bf1fb2 or lean-v4.36.0-e4ef493; kept for profiling builds)",
     readBy: ["node-runner", "snapshot-probe"],
   },
   QED64_RUNNER: {
@@ -161,7 +161,7 @@ export const SPECS = {
       { name: "label", value: "<text>", default: "none", doc: "the entry's human name for the page's pill and boot card" },
       { name: "initial-bytes", value: "<bytes>", default: "none (2 GiB with a non-base entry)", doc: "initial Memory64 commit when the entry is loaded" },
       { name: "entry-fields", value: "<json object>", default: "none", doc: "more entry fields after the core keys and roots/label/initialBytes, in the object's order; refused: not a JSON object, a core key, roots/label/initialBytes (their flags validate them), and the reserved raw, lib and bakedBy (docs/SNAPSHOT-INDEX.md)" },
-      { name: "allow-legacy-imports", doc: "let the runner's env cache load legacy non-module packages (patch 0030): sets QED64_ALLOW_LEGACY_IMPORTS=1 for the runner; an inherited QED64_ALLOW_LEGACY_IMPORTS does the same" },
+      { name: "allow-legacy-imports", doc: "sets QED64_ALLOW_LEGACY_IMPORTS=1 for the runner (an inherited QED64_ALLOW_LEGACY_IMPORTS does the same); no effect: wasm runtimes load legacy non-module packages without it (patch 0030), and from kernel 0045 on no runtime reads the variable; kept for callers that pass it" },
       { name: "runner", value: "<script>", default: "$QED64_RUNNER, else QED64's own pipeline/snapshot/node-runner.mjs (not deprecated)", doc: "the runner script, spawned as <this node> --stack-size=8192 <script> --work <dir> --artifact <dir> [--lib <tree>] -- …; a relative path resolves against the cwd" },
       { name: "stable-ms", value: "<ms>", default: "5000", doc: "the poll interval: the bake is done once <work>/<name>.snap has the same size at two polls this far apart; the runner is then stopped" },
       { name: "quiet-ms", value: "<ms>", default: "120000", doc: "after a failure line in the runner's output: this long without output, with no <name>.snap and no save in progress, ends the bake (exit 1)" },
@@ -351,7 +351,7 @@ export const SPECS = {
       { name: "budget-ms", value: "<ms>", default: "90000", doc: "compile budget; slower means the load seeded the wrong env-cache key" },
       { name: "via-mem", doc: "stream the snapshot into a wasm-malloc'd buffer (lean_wasm_load_snapshot_mem, the browser's path); pass it: without it the deprecated path loader runs, with one WARNING" },
       { name: "via-memfs", doc: "deprecated (one WARNING): copy the snapshot into MEMFS in 64 MiB chunks, then load it with the path loader" },
-      { name: "init-flags", value: "<n>", default: "1", doc: "replay-control flags passed with --via-mem (patch 0016)" },
+      { name: "init-flags", value: "<n>", default: "1", doc: "flags passed to lean_wasm_load_snapshot_mem with --via-mem: before kernel 0045, bit 0 runs the [init] replay (patch 0016); runtimes from 0045 on ignore them and always replay" },
       { name: "workspace", value: "<dir>", doc: "host dir mounted at /workspace, the compile's cwd (game probes need .lake/gamedata)" },
       { name: "dump-messages", doc: "echo every line Lean prints on stdout as `[lean:stdout] <line>`" },
       { name: "watchdog-ms", value: "<ms>", default: "--budget-ms + 120000", doc: "wall-clock limit of the run, kept by a worker thread: past it one watchdog FAIL line and the probe SIGKILLs itself (a hung lean_wasm_compile, kernel 0037 on); 0 for no watchdog" },

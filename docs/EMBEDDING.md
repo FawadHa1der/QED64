@@ -2178,3 +2178,67 @@ reads them there, because `docs/history/` is not in the package's `files`.
     `decide` failed" wrapper (the words inside are unchanged).
   - `API_REVISION`, `EMBED_API_REVISION` and the worker `REVISION` are
     unchanged.
+- **The runtime moves to Lean 4.36.0 on Emscripten 7.0.0 (2026-11-20,
+  lean-v4.36.0-e4ef493, runtime `wasm64-24f92aa50d027c97`; kernel patches
+  0045-0048):** a runtime change a consumer meets at its re-pin, with no API
+  or worker-policy change.
+  - Lean 4.36.0 changes persisted layouts, and Mathlib moves to v4.36.0
+    (`fc4f59e577`). Rebake every snapshot of yours against this buildId.
+    Never load an earlier toolchain release's packs or snapshots with this
+    runtime, or this one's with an earlier runtime. Re-run your stack
+    calibrations at this pin. docs/PROVENANCE.md lists what the import
+    changed for users.
+  - A refused header's one error reads
+    `modules #[…] are not loaded in this session`. The ending
+    ` — use "Load exact imports"` is gone (kernel 0046, K3). These are
+    unchanged: its severity and range, the phase `headerRefused`,
+    `header.mode` and `header.missing`, and the stock page's pill. Match on
+    `phase` or `header`, not the words. A text match should look for the
+    substring `are not loaded in this session`, which both runtimes print.
+  - `WorkerStatus.header.version` (`HeaderStatus`, and so
+    `relay.status().header`; the page API's `status().header` has no
+    `version`) is the version of the document whose header setup the
+    verdict reports. It uses the client's version numbers, as
+    `WorkerStatus.version` does. On earlier runtimes (kernel 0032 to 0044),
+    every later setup carried the first setup's version. On both, a body
+    edit, or any change that leaves the header's syntax as it was, sends no
+    new verdict. So the field can be older than `WorkerStatus.version`: it
+    names a setup, not the current text.
+  - Code of yours that drives the runtime (a headless driver, §7.7): emsdk
+    7.0.0's glue has no `FS.filesystems`.
+    - Mount `Module.NODEFS` and `Module.WORKERFS`. While you also run 6.0.5
+      runtimes, read `Module.X ?? FS.filesystems.X`, as QED64's worker and
+      probes do.
+    - `getValue`, `setValue`, `ccall` and `stringToNewUTF8` are on `Module`
+      only.
+    - Of the exports, only `_malloc`, `_pthread_self`,
+      `__emscripten_proxy_main` and `__emscripten_check_mailbox` keep a
+      global: call `_free`, `_main` and every `_lean_*` through `Module`.
+  - A consumer that stages these workers, or runs the pipeline CLIs, beside a
+    runtime of its own (§6) takes this runtime only with QED64 from 1815db1
+    on (18363fd, which this adoption builds on, also carries HARDENING #94,
+    recommended but not required by 7.0.0).
+    - Pipeline CLIs before 1815db1 (node-runner, and so bake-snapshot;
+      snapshot-probe; resident-probe) mount `FS.filesystems.NODEFS` and stop
+      there, in preRun, on this runtime.
+    - Workers before 58e1918 look for the FileWorker's exit entries at fixed
+      positions of `proxiedFunctionTable`, and 7.0.0 reorders the table.
+      They hook no exit, so `#eval (IO.Process.exit 1 : IO Unit)` leaves the
+      session `elaborating`.
+    - Workers before 1815db1 mount a boot's Blob pack through
+      `FS.filesystems`, so such a boot fails on this runtime.
+    - `runtime.minKernelPatch` stays `"0032"`: these workers still drive
+      lean-v4.35.0-0bf1fb2.
+  - Allocations and compactor reserves of 4 GiB or more work
+    (emscripten#28035). The mimalloc row's `--reserve` limit applies to
+    0bf1fb2 only. QED64 still bakes with 1 GiB (init) and 3 GiB (Mathlib).
+  - `snapshot-probe --init-flags` does nothing on this runtime: under kernel
+    0045 every snapshot load runs the `[init]` replay, which
+    `lean_wasm_load_snapshot_mem` (`--via-mem`) ran on earlier runtimes only
+    with bit 0 set, so its default stays `1`. Under 0045
+    `QED64_ALLOW_LEGACY_IMPORTS` has no reader. It and
+    `bake-snapshot --allow-legacy-imports` changed nothing on 0bf1fb2
+    either, whose wasm target admits legacy oleans by itself (patch 0030).
+    All three stay accepted (docs/CLI-CONTRACT.md).
+  - `API_REVISION`, `EMBED_API_REVISION` and the worker `REVISION` are
+    unchanged.

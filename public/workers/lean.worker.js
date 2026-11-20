@@ -1988,8 +1988,13 @@ async function loadSnapshot(msg) {
     // The runtime takes ownership of the buffer as the region's backing store.
     const owned = heapPtr;
     heapPtr = null;
-    // Third arg: replay-control flags — bit 0 runs the [init] attribute
-    // replay, which the app always needs (compiles die without it).
+    // Third arg: `flags`. On a runtime before kernel 0045, bit 0 (patch 0016)
+    // runs the [init] attribute replay, which the app always needs (compiles
+    // die without it); from 0045 (lean-v4.36.0-e4ef493) `flags` is ignored
+    // and every load replays, but the export keeps its three i64 parameters.
+    // So pass 1n on every runtime (the fork's EMBED-RUNTIME.md §2): these
+    // workers drive any runtime from embedding/closure.json
+    // runtime.minKernelPatch on, not only the one QED64 serves.
     const res = M._lean_wasm_load_snapshot_mem(owned, asPtr(received), 1n);
     sink = prevSink;
     memCheckpoint(`snapshot-loaded:${safeName}`);

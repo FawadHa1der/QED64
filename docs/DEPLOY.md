@@ -240,7 +240,7 @@ in it has none: under `hardened` they answer 404 and the page finds no
 snapshot index, so rebuild it. Any other value exits 2 with the usage line before
 listening. The startup line names the mode and the release: `prod preview:
 http://localhost:5185 (<dist> + public artifacts) edge=hardened
-release=lean-v4.35.0-0bf1fb2`, plus ` releaseDir=<dir>` when set.
+release=lean-v4.36.0-e4ef493`, plus ` releaseDir=<dir>` when set.
 
 One route is local only and never in the Worker: `/embed-host.html` (the
 test embed host, `public/embed-host.html`) is answered by the Node layer
@@ -345,7 +345,8 @@ Promote checklist, in order:
    (run `--dry-run` first), then its printed landing steps. Use the release's
    own tools (its tgz installed in a scratch dir,
    `--tools <scratch dir>/node_modules/lean4-wasm64`): an older package
-   refuses a v2 record whole (docs/REBUILD.md §3).
+   refuses a v2 record whole, and its gate fails a newer runtime
+   (docs/REBUILD.md §3).
 1. Make one commit with the record (`toolchain/lean4-wasm64-release.json`;
    release-manifest checks its `kernel.commit` against the runtime's
    `sourceRevision`, and its `runtime.buildId` and files against the served
@@ -646,7 +647,7 @@ in a prefix other sites share):
 | Path | R2 key | Example (QED64's record, `r2Prefix: ""`) |
 |---|---|---|
 | 1. a `hosting.siteOwned` path (exact, or under a `/`-ended entry) | `r2Prefix` + path | `/profiles/index.json` → `profiles/index.json`; `/snapshots/x.snapz` → `snapshots/x.snapz` |
-| 2. under a `hosting.mount` prefix | `lean4-wasm64/<id>/` + the mount's directory + the rest | `/runtime/chunks/c.part-000` → `lean4-wasm64/lean-v4.34.0-a8817d0/runtime/chunks/c.part-000` |
+| 2. under a `hosting.mount` prefix | `lean4-wasm64/<id>/` + the mount's directory + the rest | `/runtime/chunks/c.part-000` → `lean4-wasm64/lean-v4.36.0-e4ef493/runtime/chunks/c.part-000` |
 | 3. any other artifact path | `r2Prefix` + path | (none for QED64) |
 
 Every response ≥ 400 on a rule-2 path is `Cache-Control: no-store`,

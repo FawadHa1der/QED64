@@ -15,7 +15,8 @@
 # lean4-wasm64 runs only as a process: node <tools>/cli.mjs … (<tools>: --tools, else
 # $LEAN4_WASM64_DIR, else node_modules/lean4-wasm64). Writes go to work/adopt/<id>/ ($W),
 # work/staging/<buildId>/ and --public, never under the release dir, this checkout's or main's public/.
-# An older package refuses a v2 release record whole (it fails closed), so such a release is adopted with
+# An older package refuses a v2 release record whole (it fails closed), and its gate fails a newer runtime
+# (lean4-wasm64 4.35.0-0bf1fb2's on lean-v4.36.0-e4ef493: S2, S6), so such a release is adopted with
 # its own tools: a version difference is a note, a failed record fetch hints at the tgz; nothing is installed here.
 # A runtime-only release (every served pack's raw digest is in release.packs) reuses the umbrella
 # (--umbrella; default embedding/umbrella, the committed copy of the served one, review D9); otherwise
@@ -106,7 +107,7 @@ own_tools() { # <version>: how to run a release's own tools, printed and never r
   echo "install the release's own tgz in a scratch dir (npm install --prefix <scratch dir> ${SRC%/}/${d}lean4-wasm64-$1.tgz) and pass --tools <scratch dir>/node_modules/lean4-wasm64"
 }
 tools_note() { # a note, not a refusal: older tools still read a v1 record, and an adoption may use another tools version
-  [ -z "$RTV" ] || [ "$RTV" = "$TV" ] || echo "note: the tools here are lean4-wasm64 $TV, the record names $RTV (an older package refuses a v2 record whole): to run those, $(own_tools "$RTV")"
+  [ -z "$RTV" ] || [ "$RTV" = "$TV" ] || echo "note: the tools here are lean4-wasm64 $TV, the record names $RTV (an older package refuses a v2 record whole, and its gate fails a newer runtime): to run those, $(own_tools "$RTV")"
 }
 copy_umbrella() { # <src> <W> <fat 0|1> <notes>: the umbrella into each lib tree's QED64/ (HARDENING #79): Essential.olean,
   # its .olean.server when the source has one (a split `module` compile), and into the fat tree its .olean.private

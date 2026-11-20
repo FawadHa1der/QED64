@@ -32,7 +32,7 @@ every downstream artifact is a function of those, with two caveats:
 | The kernel commit to build | the record's `kernel.commit` (40 hex) and `kernel.patch`; `qed64.release/v1` `toolchain.kernel.commit` (docs/RELEASE-BUNDLE.md). `pipeline/toolchain/KERNEL-PIN` was retired in 2026-10 (plan B2c; it is in git history) | yes |
 | The base trees the snapshots were baked from | `embedding/base-tree.json` (`qed64.base-tree/v1`, §3 step 6), and the umbrella's bytes beside it, `embedding/umbrella/QED64/Essential.olean` (the files base-tree.json names; checked against it by `tests/unit/adopt-release.test.ts` and by every runtime-only adoption) | yes |
 | Patch series | the fork: `wasm64-build/PATCHES.md` on branch `qed64-wasm64` (a release names its level in `release.json` `kernel.patch`). QED64's old copy (`pipeline/toolchain/patches/`) was deleted in plan B1 (it is in git history); `pipeline/toolchain/PATCHES.md` is now a pointer to the fork | in the fork |
-| Build environment (emsdk 6.0.5, cmake, ccache) | `docker-wasm64/` in the kernel tree | yes (in the kernel repo) |
+| Build environment (emsdk 7.0.0 from lean-v4.36.0-e4ef493, kernel 0048, and 6.0.5 before it; cmake, ccache; the record's `docker` names the image: `qed64-toolchain:emsdk-7.0.0` on `emscripten/emsdk:7.0.0`) | `docker-wasm64/` in the kernel tree | yes (in the kernel repo) |
 | Source checkout | your clone of the fork at `release.json` `kernel.commit` | no |
 | Built compiler | the release's `runtime/` (fetched), or `wasm64-build/` output in your fork clone | no — build output |
 | Served artifacts | `public/runtime`, `public/profiles`, `public/snapshots` | no — content-addressed; manifests (the digest roots) ARE committed |
@@ -164,11 +164,19 @@ pipeline/release/adopt-release.sh --id <lean-vX.Y.Z-hash> --digest sha256:<hex> 
 Without either flag a runtime-only release reuses `embedding/umbrella`, the
 committed copy of the served umbrella.
 
-Run a release's own tools: an older package refuses a newer record whole
-(`runtime: unknown keys schema` for a v2 runtime, `--only tools` included), so
-install the release's tgz in a scratch dir and pass `--tools`; adopt-release
-notes a version difference and hints on a failed record fetch, and installs
-nothing itself.
+Run a release's own tools. An older package may refuse a newer record whole
+(`runtime: unknown keys schema` for a v2 runtime, `--only tools` included),
+or read it and still fail the new runtime's gate: lean4-wasm64
+4.35.0-0bf1fb2 reads lean-v4.36.0-e4ef493's v1 record, but the gate of that
+package or an earlier one fails that runtime, in S2 (`_lean_wasm_reset` and
+0038's three counters are gone) and in S6 on its emsdk 7.0.0 glue, where the
+gate's node-runner also stops at `FS.filesystems`. The 0bf1fb2 gate lists
+the R10 flags, so `--gate` does not refuse it up front, and the failure
+comes at step 8, after the umbrella compile and the bakes. So install the
+release's tgz in a scratch dir and pass `--tools` (the 4.36.0-e4ef493 tools
+still pass the published emsdk 6.0.5 runtimes); adopt-release notes a
+version difference and hints on a failed record fetch, and installs nothing
+itself.
 
 In order (`--dry-run` validates the inputs and prints exactly this plan,
 fetching and writing nothing):
@@ -223,7 +231,7 @@ fetching and writing nothing):
    compiled before kernel 0034, when every file was read as a `module`
    (HARDENING #51), so it has all three (`.olean.server` in every lib tree,
    `.olean.private` in the fat one, 96 bytes each); compiled since 0034, as
-   for 4.35, it is one legacy `.olean` (HARDENING #79).
+   for 4.35 and 4.36, it is one legacy `.olean` (HARDENING #79).
 6. **base-tree**: `$W/base-tree.json` (`qed64.base-tree/v1`): the release id
    and digest, per tree the pack ids and raw digests it came from, the
    umbrella files it carries (sha256 and bytes; top-level `umbrella` is the
@@ -251,10 +259,14 @@ fetching and writing nothing):
    the adoption (`ADOPT-FAIL`; docs/CLI-CONTRACT.md, bake-snapshot, "Lean
    failure lines").
 
-   The reserves stay below 4 GiB: on a runtime linked with mimalloc
-   (HARDENING #93), emsdk 6.0.5's emmalloc fails any single allocation of
-   about 4 GiB (emscripten#28028, fixed in emsdk 7.0.0), so a 4 GiB reserve
-   would end the bake at "failed to reserve the initial region buffer".
+   The reserves stay below 4 GiB so that they also bake on the runtimes
+   built with emsdk 6.0.5 and linked with mimalloc (lean-v4.35.0-0bf1fb2
+   among them, HARDENING #93), which the floor (`runtime.minKernelPatch`)
+   still admits: there emmalloc fails any single allocation of about 4 GiB
+   (emscripten#28028, fixed in emsdk 7.0.0), so a 4 GiB reserve would end
+   the bake at "failed to reserve the initial region buffer". From
+   lean-v4.36.0-e4ef493 (emsdk 7.0.0, kernel 0048) a reserve of 4 GiB or
+   more works, bounded by the runtime's address space.
 
    The raw `.snap` files land in `$W/snapshot`, never `work/snapshot` (the
    set paired to the served runtime). The raw sizes in the served

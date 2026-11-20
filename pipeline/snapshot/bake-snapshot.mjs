@@ -75,7 +75,7 @@ import { buildIdOfArtifact, refuseInsidePublic, resolveToolPath, stagingDir, too
     "  --initial-bytes <bytes>   initial Memory64 commit when the entry is loaded (default: none (2 GiB with a non-base entry))",
     "  --entry-fields <json object>",
     "                            more entry fields after the core keys and roots/label/initialBytes, in the object's order; refused: not a JSON object, a core key, roots/label/initialBytes (their flags validate them), and the reserved raw, lib and bakedBy (docs/SNAPSHOT-INDEX.md) (default: none)",
-    "  --allow-legacy-imports    let the runner's env cache load legacy non-module packages (patch 0030): sets QED64_ALLOW_LEGACY_IMPORTS=1 for the runner; an inherited QED64_ALLOW_LEGACY_IMPORTS does the same",
+    "  --allow-legacy-imports    sets QED64_ALLOW_LEGACY_IMPORTS=1 for the runner (an inherited QED64_ALLOW_LEGACY_IMPORTS does the same); no effect: wasm runtimes load legacy non-module packages without it (patch 0030), and from kernel 0045 on no runtime reads the variable; kept for callers that pass it",
     "  --runner <script>         the runner script, spawned as <this node> --stack-size=8192 <script> --work <dir> --artifact <dir> [--lib <tree>] -- …; a relative path resolves against the cwd (default: $QED64_RUNNER, else QED64's own pipeline/snapshot/node-runner.mjs (not deprecated))",
     "  --stable-ms <ms>          the poll interval: the bake is done once <work>/<name>.snap has the same size at two polls this far apart; the runner is then stopped (default: 5000)",
     "  --quiet-ms <ms>           after a failure line in the runner's output: this long without output, with no <name>.snap and no save in progress, ends the bake (exit 1) (default: 120000)",
@@ -89,8 +89,8 @@ import { buildIdOfArtifact, refuseInsidePublic, resolveToolPath, stagingDir, too
     "  QED64_RUNNER              the runner script bake-snapshot spawns when --runner is absent (default: QED64's own pipeline/snapshot/node-runner.mjs)",
     "  LEAN_COMPACTOR_RESERVE    bytes the compactor reserves up front for a whole-environment save (toolchain patch 0011)",
     "  QED64_ALLOW_LEGACY_IMPORTS",
-    "                            when set (non-empty), lets the exported-level env cache load legacy non-module packages (patch 0030; the lean4game bakes); bake-snapshot --allow-legacy-imports sets it to 1 for its runner",
-    "  QED64_PROFILE_INIT        when set, forwarded into the wasm environment to profile the [init] replay",
+    "                            when set (non-empty), forwarded into the wasm environment as 1; no wasm runtime acts on it (patch 0030 always tolerates legacy non-module packages on wasm) and none reads it from kernel 0045 on; bake-snapshot --allow-legacy-imports sets it to 1 for its runner",
+    "  QED64_PROFILE_INIT        when set, forwarded into the wasm environment (no runtime reads it at lean-v4.35.0-0bf1fb2 or lean-v4.36.0-e4ef493; kept for profiling builds)",
     "",
     "exit codes:",
     "  0    baked: the .snap complete, compressed, and the index upserted (the runner is stopped once its .snap is complete); NOT yet a verdict on Lean messages: a failure line adds the notice WARNING and a verdict line, and exits 1 after one downstream re-pin (D6)",
@@ -614,9 +614,11 @@ async function main() {
   // and new buffers to coexist — more than the 16 GiB wasm64 space holds next
   // to the environment itself (toolchain patch 0011).
   const reserve = arg("reserve", String(3.5 * 1024 ** 3));
-  // Legacy non-module packages (the lean4game games) need patch 0030's gate in
-  // the runner; the flag is the documented form, the inherited variable its
-  // equivalent (either reaches the runner as 1).
+  // --allow-legacy-imports, or an inherited non-empty QED64_ALLOW_LEGACY_IMPORTS, still reaches the
+  // runner as 1: both are frozen consumer surface (docs/CLI-CONTRACT.md, "Frozen"; the proof sheets
+  // pass the flag, the showcase sets the variable). Neither changes a bake: on the wasm target,
+  // patch 0030 always admits legacy non-module packages (the lean4game games), and since kernel
+  // 0045 (R11a) the runtime has no reader (QED64's node-runner still mirrors it into Module.ENV).
   const allowLegacyImports = process.argv.includes("--allow-legacy-imports") || !!process.env.QED64_ALLOW_LEGACY_IMPORTS;
   // The runner's environment is exactly these (the kernel copy's rule): a host LEAN_PATH reaches
   // the VFS through lean_main's prologue after preRun and would replace --lib; NODE_OPTIONS and

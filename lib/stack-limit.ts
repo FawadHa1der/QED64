@@ -7,14 +7,14 @@
 // QED64's explanation after Lean's words. Lean's limits that desktop Lean has too (maxRecDepth, maxHeartbeats,
 // "(kernel) deep recursion detected") are other errors, and are left alone.
 
-/** Patch 0036's two phrases: Core.checkSystem (the fork's src/Lean/CoreM.lean:524-529) and the kernel's scope_rec_depth
- * (src/runtime/interrupt.cpp:97-101; since kernel 0044 it throws the key `wasm.stackExhausted` and the words are
- * Message.lean's rendering of it). Upstream Lean has neither. Lean's plain maxRecDepth error starts with the same six
- * words as the first, so no shorter rule will do. Exported for the tests, not through the barrel:
- * tests/integration/stack-guard-phrases.test.ts finds both in the runtime's lean.wasm, so a kernel release that rewords
- * them fails at its adoption, not silently in the browser. Remove them and that test only when every runtime a caller
- * of these helpers is pinned to carries GUARD_CODE (old pins count: the helpers are published API; a release's
- * `kernel.patch` tells which runtimes have it). */
+/** Patch 0036's two phrases (line numbers at kernel e4ef4939d6): Core.checkNativeStack (src/Lean/CoreM.lean:675-680),
+ * which Core.checkSystem calls, and the kernel's scope_rec_depth (src/runtime/interrupt.cpp:90-93; since kernel 0044 it
+ * throws the key `wasm.stackExhausted` and the words are src/Lean/Message.lean:892-893's rendering of it). Upstream
+ * Lean has neither. Lean's plain maxRecDepth error starts with the same six words as the first, so no shorter rule will
+ * do. Exported for the tests, not through the barrel: tests/integration/stack-guard-phrases.test.ts finds both in the
+ * runtime's lean.wasm, so a kernel release that rewords them fails at its adoption, not silently in the browser. Remove
+ * them and that test only when every runtime a caller of these helpers is pinned to carries GUARD_CODE (old pins count:
+ * the helpers are published API; a release's `kernel.patch` tells which runtimes have it). */
 export const GUARD_PHRASES = ["the WebAssembly runtime's stack is exhausted", "the WebAssembly engine's stack is exhausted"] as const;
 
 /** The LSP `code` both guard errors carry on a runtime with kernel patch 0044 (K8 row 14; lean-v4.35.0-0bf1fb2 on), in a

@@ -192,7 +192,7 @@ const describeSlow = !skipReason && slow ? describe : describe.skip;
 
 describeSlow("wasm64 runtime — slow tier (QED64_SLOW=1)", () => {
   test(
-    "import Lean loads the full 2,308-module closure and runs metaprograms",
+    "import Lean loads its full closure and runs metaprograms",
     { timeout: 660_000 },
     async () => {
       const r = await runLean(
