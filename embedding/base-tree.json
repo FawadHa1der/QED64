@@ -1,7 +1,7 @@
 {
   "schema": "qed64.base-tree/v1",
   "releaseId": "lean-v4.36.0-e4ef493",
-  "releaseDigest": "sha256:d581d090cba5ddab8035a1efe88e76ec2c0bbf7e1edb531396e6690bac257799",
+  "releaseDigest": "sha256:27dea82eb6d233baf5c762e9e5dfe7c2094f8eda583f7b709b44956a17e17155",
   "runtime": "wasm64-24f92aa50d027c97",
   "packs": [
     {
