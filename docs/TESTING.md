@@ -99,8 +99,8 @@ the lanes above, reads the main checkout's
 more. Only the tier-3 `thread-storm-probe.mjs` and `fileworker-exit-probe.mjs`
 still default to them, silently, so pass those two their paths. The
 directories stay the OLD runtime's after a switch: a variable pointed at
-them, or a tier-3 probe's default, makes the battery and the Node probes
-test a runtime that is no longer served.
+them makes the battery and the Node probes, and a tier-3 probe's default
+makes that probe, test a runtime that is no longer served.
 
 `npm test` itself needs none of them: `tests/unit/tool-paths.test.ts` runs
 the tools from a scratch copy of the checkout, with every variable cleared,
