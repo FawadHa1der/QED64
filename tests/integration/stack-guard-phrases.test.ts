@@ -4,9 +4,9 @@
 // (docs/REBUILD.md: `QED64_LEAN_ARTIFACT=$W/artifact npm run test:integration`), instead of silently turning the note
 // and the pill's count off in the browser. It only reads the file: no wasm runs, no lock needed.
 //
-// The artifact is QED64_LEAN_ARTIFACT (a stage1-style dir: <dir>/bin/lean.wasm) only. The deprecated default
-// (pipeline/toolchain/work/build/stage1) is not taken: in the main checkout it predates 0036, so it would fail for a
-// reason that is not a reword. Without the variable the suite skips and names it.
+// The artifact is QED64_LEAN_ARTIFACT (a stage1-style dir: <dir>/bin/lean.wasm) only; it never took the main
+// checkout's old stage1 (it predates 0036), and since contract 5 nothing does. Without the variable the suite skips
+// and names it.
 import { describe, expect, test } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";

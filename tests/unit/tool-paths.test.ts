@@ -5,8 +5,9 @@
 // Safety: no test here loads a real lean.js or any lean.wasm. The tools run
 // from a SCRATCH CHECKOUT (the script, the files it needs,
 // pipeline/toolchain/artifact-paths.mjs and pipeline/snapshot/cli.mjs copied
-// into a temp dir, so "the repo root" and its deprecated defaults are the
-// test's) with every environment variable of the rule cleared. Most of the
+// into a temp dir, so "the repo root" is the test's, and the old defaults a
+// case plants there must be ignored) with every environment variable of the
+// rule cleared. Most of the
 // cases that run a tool stop at a cheap check: a missing lib tree, a foreign
 // index, a missing --snap, a bin/lean.js that is a directory, a bad flag. The
 // rest run on against a FAKE: the bakes run a node-runner that writes the
@@ -33,7 +34,6 @@ const root = path.resolve(__dirname, "../..");
 const pathsModule = path.join(root, "pipeline/toolchain/artifact-paths.mjs");
 const RULE_ENV = ["QED64_LEAN_ARTIFACT", "QED64_WORK", "QED64_STAGING", "QED64_LIB_TREE", "QED64_MATHLIB_SNAP", "QED64_SNAP_DIR", "QED64_ALLOW_LEGACY_IMPORTS", "QED64_RUNNER"];
 const marker = (tool: string, id: string) => SPECS[tool]!.markers.find((m) => m.id === id)!.regex;
-const DEPRECATED = marker("bake-snapshot", "deprecated-default");
 const NO_PATH = marker("bake-snapshot", "no-path");
 
 let tmp: string;
@@ -94,55 +94,40 @@ function fakeStage1(dir: string, { js = true, wasm = false, jsIsDir = false } = 
   return dir;
 }
 
-describe("resolveToolPath: flag, then variable, then the deprecated default (one WARNING), else exit 2", () => {
+describe("resolveToolPath: flag, then variable, else exit 2", () => {
   const capture = (environment: Record<string, string | undefined> = {}) => {
     const io = { err: [] as string[], code: null as number | null };
     return { io, sink: { err: (s: string) => io.err.push(s), exit: (c: number) => { io.code = c; }, environment } };
   };
-  const base = { tool: "bake-snapshot", flag: "work", placeholder: "<dir>", env: "QED64_WORK", legacyLabel: "work/snapshot under the repo root", usage: "bake-snapshot.mjs [--work <dir>]" };
+  const base = { tool: "bake-snapshot", flag: "work", placeholder: "<dir>", env: "QED64_WORK", usage: "bake-snapshot.mjs [--work <dir>]" };
 
   test("the flag wins (relative to the tool's base), then the variable (relative to the cwd); an empty one counts as unset", () => {
     const { io, sink } = capture({ QED64_WORK: "/from/env" });
-    expect(resolveToolPath({ ...base, value: "rel", base: "/repo", legacy: "/repo/work/snapshot" }, sink)).toEqual({ path: "/repo/rel", source: "flag" });
-    expect(resolveToolPath({ ...base, value: null, legacy: "/repo/work/snapshot" }, sink)).toEqual({ path: "/from/env", source: "env" });
-    expect(resolveToolPath({ ...base, value: "", legacy: "/repo/work/snapshot" }, sink)).toEqual({ path: "/from/env", source: "env" });
+    expect(resolveToolPath({ ...base, value: "rel", base: "/repo" }, sink)).toEqual({ path: "/repo/rel", source: "flag" });
+    expect(resolveToolPath({ ...base, value: null }, sink)).toEqual({ path: "/from/env", source: "env" });
+    expect(resolveToolPath({ ...base, value: "" }, sink)).toEqual({ path: "/from/env", source: "env" });
     expect(toolPath({ env: "QED64_WORK", environment: { QED64_WORK: "rel-env" } })).toEqual({ path: path.resolve("rel-env"), source: "env" });
-    expect(toolPath({ env: "QED64_WORK", legacy: "/l", environment: { QED64_WORK: "" } })).toEqual({ path: "/l", source: "default" });
+    expect(toolPath({ env: "QED64_WORK", environment: { QED64_WORK: "" } })).toBeNull();
     expect(toolPath({ env: "QED64_STAGING", envTo: (v) => path.join(v, "wasm64-x", "runtime"), environment: { QED64_STAGING: "/stg" } })).toEqual({ path: "/stg/wasm64-x/runtime", source: "env" });
     expect([io.err, io.code]).toEqual([[], null]);
   });
 
-  test("the deprecated default resolves with exactly one WARNING in the policy's form, free of reserved substrings", () => {
-    const { io, sink } = capture();
-    expect(resolveToolPath({ ...base, value: undefined, legacy: "/repo/work/snapshot" }, sink)).toEqual({ path: "/repo/work/snapshot", source: "default" });
-    expect(io.err).toEqual(["bake-snapshot: WARNING — the default --work work/snapshot under the repo root (/repo/work/snapshot) is deprecated; use --work <dir> or set QED64_WORK (docs/CLI-CONTRACT.md)"]);
-    expect(io.err[0]).toMatch(/^\S+: WARNING — .* is deprecated; use .* \(docs\/CLI-CONTRACT\.md\)$/);
-    expect(io.err[0]).toMatch(DEPRECATED);
-    expect(reservedHit(io.err.join("\n"))).toBeNull();
-    expect(io.code).toBeNull();
-  });
-
   test("nothing resolves: one line naming the flag and the variable, the usage line, exit 2", () => {
     const { io, sink } = capture();
-    const holds = (p: string) => fs.existsSync(path.join(p, "bin/lean.js"));
-    expect(resolveToolPath({ ...base, flag: "artifact", env: "QED64_LEAN_ARTIFACT", value: null, legacy: path.join(tmp, "absent"), holds, needs: "bin/lean.js" }, sink)).toBeNull();
+    expect(resolveToolPath({ ...base, flag: "artifact", env: "QED64_LEAN_ARTIFACT", value: null }, sink)).toBeNull();
     expect(io.code).toBe(2);
     expect(io.err).toEqual([
-      `bake-snapshot: no --artifact given and QED64_LEAN_ARTIFACT is unset; the deprecated default ${path.join(tmp, "absent")} has no bin/lean.js — pass --artifact <dir> or set QED64_LEAN_ARTIFACT`,
+      "bake-snapshot: no --artifact given and QED64_LEAN_ARTIFACT is unset — pass --artifact <dir> or set QED64_LEAN_ARTIFACT",
       "usage: bake-snapshot.mjs [--work <dir>]",
     ]);
     expect(io.err[0]).toMatch(NO_PATH);
     expect(reservedHit(io.err.join("\n"))).toBeNull();
     const none = capture();
-    expect(resolveToolPath({ ...base, value: null, legacy: null }, none.sink)).toBeNull();
+    expect(resolveToolPath({ ...base, value: null }, none.sink)).toBeNull();
     expect(none.io.err[0]).toBe("bake-snapshot: no --work given and QED64_WORK is unset — pass --work <dir> or set QED64_WORK");
     expect(none.io.err[0]).toMatch(NO_PATH);
-  });
-
-  test("an output default (no `holds`) always resolves; an input default resolves only when it holds", () => {
-    expect(toolPath({ env: "X", legacy: path.join(tmp, "not-yet-created"), environment: {} })?.source).toBe("default");
-    expect(toolPath({ env: "X", legacy: path.join(tmp, "absent"), holds: fs.existsSync, environment: {} })).toBeNull();
-    expect(toolPath({ env: "X", legacy: tmp, holds: fs.existsSync, environment: {} })).toEqual({ path: tmp, source: "default" });
+    // The regex is frozen: it still matches the line contracts 2-4 printed, whose tail named the old default.
+    expect("bake-snapshot: no --artifact given and QED64_LEAN_ARTIFACT is unset; the deprecated default /repo/pipeline/toolchain/work/build/stage1 has no bin/lean.wasm — pass --artifact <dir> or set QED64_LEAN_ARTIFACT").toMatch(NO_PATH);
   });
 });
 
@@ -155,31 +140,87 @@ describe("the tools in a scratch checkout: nothing resolves → exit 2 + usage, 
     ["resident-probe", "pipeline/snapshot/resident-probe.mjs", []],
   ];
   for (const [tool, rel, args] of cases) {
-    test(`${tool}: no --artifact, QED64_LEAN_ARTIFACT unset, no deprecated default`, () => {
+    test(`${tool}: no --artifact and QED64_LEAN_ARTIFACT unset: exit 2, with the old default stage1 planted and ignored`, () => {
       const s = toolCheckout(tool);
+      fakeStage1(legacyStage1(s), { wasm: true });
       const before = tree(s);
       const r = run(s, rel, args);
       expect(r.signal).toBeNull();
       expect(r.status, r.stderr).toBe(2);
       expect(r.stdout).toBe("");
-      expect(r.lines).toHaveLength(2);
+      expect(r.lines).toEqual([
+        `${tool}: no --artifact given and QED64_LEAN_ARTIFACT is unset — pass --artifact <dir> or set QED64_LEAN_ARTIFACT`,
+        `usage: ${SPECS[tool]!.synopsis}`,
+      ]);
       expect(r.lines[0]).toMatch(NO_PATH);
-      expect(r.lines[0]).toContain(`${tool}: no --artifact given and QED64_LEAN_ARTIFACT is unset; the deprecated default ${legacyStage1(s)} has no bin/lean.`);
-      expect(r.lines[1]).toMatch(/^usage: /);
-      if (SPECS[tool]) expect(r.lines[1]).toBe(`usage: ${SPECS[tool]!.synopsis}`);
       expect(tree(s)).toEqual(before);
     });
   }
 
-  test("snapshot-probe: --lib, else QED64_LIB_TREE, else the deprecated work/lib-tree, else exit 2 (QED64_LEAN_ARTIFACT honoured first)", () => {
+  test("snapshot-probe: --lib, else QED64_LIB_TREE, else exit 2, with the old work/lib-tree planted and ignored (QED64_LEAN_ARTIFACT honoured first)", () => {
     const s = toolCheckout("snapshot-probe");
+    fs.mkdirSync(path.join(s, "work/lib-tree"), { recursive: true });
     const before = tree(s);
     const r = run(s, "pipeline/snapshot/snapshot-probe.mjs", ["--snap", "x.snap", "--probe", "#check 1"], { QED64_LEAN_ARTIFACT: path.join(s, "env-artifact") });
     expect(r.status).toBe(2);
     expect(r.lines).toEqual([
-      `snapshot-probe: no --lib given and QED64_LIB_TREE is unset; the deprecated default ${path.join(s, "work/lib-tree")} is absent — pass --lib <tree> or set QED64_LIB_TREE`,
+      "snapshot-probe: no --lib given and QED64_LIB_TREE is unset — pass --lib <tree> or set QED64_LIB_TREE",
       `usage: ${SPECS["snapshot-probe"]!.synopsis}`,
     ]);
+    expect(tree(s)).toEqual(before);
+  });
+
+  // Contract 5's new exit-2 causes: the output dirs had a default that always resolved.
+  test("bake-snapshot: no --out and QED64_STAGING unset: exit 2 once lean.wasm is hashed, with the old work/staging/<buildId>/snapshots planted and ignored", () => {
+    const s = toolCheckout("bake-snapshot");
+    const art = fakeStage1(path.join(s, "art/stage1"), { wasm: true });
+    const id = runtimeBuildId(fs.readFileSync(path.join(art, "bin/lean.wasm")));
+    fs.mkdirSync(path.join(s, "work/staging", id, "snapshots"), { recursive: true });
+    const before = tree(s);
+    const r = run(s, "pipeline/snapshot/bake-snapshot.mjs", ["--artifact", art, "--work", path.join(s, "w")]);
+    expect(r.status, r.stderr).toBe(2);
+    expect(r.stdout).toBe("");
+    expect(r.lines).toEqual([
+      "bake-snapshot: no --out given and QED64_STAGING is unset — pass --out <dir> or set QED64_STAGING",
+      `usage: ${SPECS["bake-snapshot"]!.synopsis}`,
+    ]);
+    expect(r.lines[0]).toMatch(NO_PATH);
+    expect(tree(s)).toEqual(before);
+  });
+
+  test("bake-snapshot: no --work and QED64_WORK unset: exit 2 after the index, runner and --lib checks, before the first write, with the old work/snapshot planted and ignored", () => {
+    const s = toolCheckout("bake-snapshot");
+    // The default runner (not deprecated) resolves first: a stand-in that must never start.
+    fs.writeFileSync(path.join(s, "pipeline/snapshot/node-runner.mjs"), "process.exit(99);\n");
+    const art = fakeStage1(path.join(s, "art/stage1"), { wasm: true });
+    fs.mkdirSync(path.join(s, "work/snapshot"), { recursive: true });
+    fs.writeFileSync(path.join(s, "work/snapshot/init.snap"), "the old paired raw snapshot");
+    const before = tree(s);
+    const r = run(s, "pipeline/snapshot/bake-snapshot.mjs", ["--artifact", art, "--out", path.join(s, "out")]);
+    expect(r.status, r.stderr).toBe(2);
+    expect(r.stdout).toBe("");
+    expect(r.lines).toEqual([
+      "bake-snapshot: no --work given and QED64_WORK is unset — pass --work <dir> or set QED64_WORK",
+      `usage: ${SPECS["bake-snapshot"]!.synopsis}`,
+    ]);
+    expect(r.lines[0]).toMatch(NO_PATH);
+    expect(tree(s)).toEqual(before);
+  });
+
+  test("node-runner: no --work and QED64_WORK unset: exit 2 once the artifact and its lib/lean exist, nothing created (work/runner neither)", () => {
+    const s = toolCheckout("node-runner");
+    const art = fakeStage1(path.join(s, "art/stage1"));
+    fs.mkdirSync(path.join(art, "lib/lean"), { recursive: true });
+    const before = tree(s);
+    const r = run(s, "pipeline/snapshot/node-runner.mjs", ["--artifact", art, "--", "x.lean"]);
+    expect(r.status, r.stderr).toBe(2);
+    expect(r.stdout).toBe("");
+    expect(r.lines).toEqual([
+      "node-runner: no --work given and QED64_WORK is unset — pass --work <dir> or set QED64_WORK",
+      `usage: ${SPECS["node-runner"]!.synopsis}`,
+    ]);
+    expect(r.lines[0]).toMatch(NO_PATH);
+    expect(fs.existsSync(path.join(s, "work/runner"))).toBe(false);
     expect(tree(s)).toEqual(before);
   });
 });
@@ -245,91 +286,34 @@ describe("the tools in a scratch checkout: the variable is honoured", () => {
     expect(r.stderr).not.toMatch(/WARNING|no --\S+ given/);
   });
 
-  test("compiler-battery: flag, then QED64_MATHLIB_SNAP / QED64_LEAN_ARTIFACT / QED64_LIB_TREE, then the deprecated defaults, else exit 2", () => {
+  test("compiler-battery: flag, then QED64_MATHLIB_SNAP / QED64_LEAN_ARTIFACT / QED64_LIB_TREE, else exit 2", () => {
     const s = checkout([]);
     const io = { err: [] as string[], code: null as number | null };
     const sink = (environment: Record<string, string | undefined>) => ({ err: (x: string) => io.err.push(x), exit: (c: number) => { io.code = c; }, environment });
     const noFlags = () => null;
-    expect(batteryInputs(noFlags, s, sink({}))).toBeNull();
-    expect(io.code).toBe(2);
-    expect(io.err).toEqual([
-      `compiler-battery: no --snap given and QED64_MATHLIB_SNAP is unset; the deprecated default ${path.join(s, "work/snapshot/mathlib.snap")} is absent — pass --snap <file> or set QED64_MATHLIB_SNAP`,
+    const refusal = [
+      "compiler-battery: no --snap given and QED64_MATHLIB_SNAP is unset — pass --snap <file> or set QED64_MATHLIB_SNAP",
       `usage: compiler-battery.mjs [--corpus <file>] [--jobs 3] [--run-dir <dir>] [--snap <mathlib.snap>] [--artifact <stage1>] [--lib <tree>] [--probe <snapshot-probe.mjs>] [--messages-dir <dir>] [--transport compile|fileworker [--settle-ms 5000]]`,
-    ]);
+    ];
+    expect(batteryInputs(noFlags, sink({}))).toBeNull();
+    expect(io.code).toBe(2);
+    expect(io.err).toEqual(refusal);
     io.err.length = 0; io.code = null;
     const env = { QED64_MATHLIB_SNAP: "/e/m.snap", QED64_LEAN_ARTIFACT: "/e/stage1", QED64_LIB_TREE: "/e/slim" };
-    expect(batteryInputs(noFlags, s, sink(env))).toEqual({ snap: "/e/m.snap", artifact: "/e/stage1", lib: "/e/slim" });
-    expect(batteryInputs((f) => (f === "lib" ? "/flag/lib" : null), s, sink(env))).toEqual({ snap: "/e/m.snap", artifact: "/e/stage1", lib: "/flag/lib" });
+    expect(batteryInputs(noFlags, sink(env))).toEqual({ snap: "/e/m.snap", artifact: "/e/stage1", lib: "/e/slim" });
+    expect(batteryInputs((f) => (f === "lib" ? "/flag/lib" : null), sink(env))).toEqual({ snap: "/e/m.snap", artifact: "/e/stage1", lib: "/flag/lib" });
     expect([io.err, io.code]).toEqual([[], null]);
+    // The old defaults planted in a checkout change nothing: there is no default pairing any more.
     fs.mkdirSync(path.join(s, "work/snapshot"), { recursive: true });
     fs.writeFileSync(path.join(s, "work/snapshot/mathlib.snap"), "raw");
     fakeStage1(legacyStage1(s), { wasm: true });
     fs.mkdirSync(path.join(s, "work/lib-tree-slim"));
-    expect(batteryInputs(noFlags, s, sink({}))).toEqual({ snap: path.join(s, "work/snapshot/mathlib.snap"), artifact: legacyStage1(s), lib: path.join(s, "work/lib-tree-slim") });
-    expect(io.err).toHaveLength(3);
-    for (const line of io.err) expect(line).toMatch(DEPRECATED);
+    expect(batteryInputs(noFlags, sink({}))).toBeNull();
+    expect([io.err, io.code]).toEqual([refusal, 2]);
   });
 });
 
-describe("the tools in a scratch checkout: a deprecated default prints exactly one WARNING and still resolves", () => {
-  test("node-runner: the default stage1 (it has bin/lean.js) is used, then its missing lib/lean refuses (exit 2), nothing created", () => {
-    const s = toolCheckout("node-runner");
-    const legacy = fakeStage1(legacyStage1(s));
-    const before = tree(s);
-    const r = run(s, "pipeline/snapshot/node-runner.mjs", ["--", "x.lean"]);
-    expect(r.status).toBe(2);
-    expect(r.lines).toEqual([
-      `node-runner: WARNING — the default --artifact pipeline/toolchain/work/build/stage1 under the repo root (${legacy}) is deprecated; use --artifact <dir> or set QED64_LEAN_ARTIFACT (docs/CLI-CONTRACT.md)`,
-      `error: ${legacy}/lib/lean not found`,
-    ]);
-    expect(tree(s)).toEqual(before);
-  });
-
-  test("snapshot-probe: the default stage1 and work/lib-tree, one WARNING each, then the missing --snap (exit 1)", () => {
-    const s = toolCheckout("snapshot-probe");
-    const legacy = fakeStage1(legacyStage1(s));
-    fs.mkdirSync(path.join(s, "work/lib-tree"), { recursive: true });
-    const r = run(s, "pipeline/snapshot/snapshot-probe.mjs", ["--snap", path.join(s, "missing.snap"), "--probe", "#check 1", "--via-mem"]);
-    expect(r.status).toBe(1);
-    const warnings = r.lines.filter((l) => l.includes("WARNING"));
-    expect(warnings).toEqual([
-      `snapshot-probe: WARNING — the default --artifact pipeline/toolchain/work/build/stage1 under the repo root (${legacy}) is deprecated; use --artifact <dir> or set QED64_LEAN_ARTIFACT (docs/CLI-CONTRACT.md)`,
-      `snapshot-probe: WARNING — the default --lib work/lib-tree under the repo root (${path.join(s, "work/lib-tree")}) is deprecated; use --lib <tree> or set QED64_LIB_TREE (docs/CLI-CONTRACT.md)`,
-    ]);
-    expect(fs.readdirSync(path.join(s, "tmp"))).toEqual([]);
-  });
-
-  test("persistent-probe: the default stage1 is used (one WARNING); its unreadable bin/lean.js is the documented exit 1", () => {
-    const s = toolCheckout("persistent-probe");
-    const legacy = fakeStage1(legacyStage1(s), { jsIsDir: true });
-    const r = run(s, "pipeline/snapshot/persistent-probe.mjs", []);
-    expect(r.status).toBe(1);
-    expect(r.lines.filter((l) => l.includes("WARNING"))).toEqual([
-      `persistent-probe: WARNING — the default --artifact pipeline/toolchain/work/build/stage1 under the repo root (${legacy}) is deprecated; use --artifact <dir> or set QED64_LEAN_ARTIFACT (docs/CLI-CONTRACT.md)`,
-    ]);
-    expect(r.stderr).toContain("EISDIR");
-  });
-
-  test("bake-snapshot: the default stage1 and the default --out, one WARNING each, then the foreign index refuses (exit 2) before the runner", () => {
-    const s = toolCheckout("bake-snapshot");
-    const legacy = fakeStage1(legacyStage1(s), { js: false, wasm: true });
-    const id = runtimeBuildId(fs.readFileSync(path.join(legacy, "bin/lean.wasm")));
-    const out = path.join(s, "work/staging", id, "snapshots");
-    fs.mkdirSync(out, { recursive: true });
-    fs.writeFileSync(path.join(out, "index.json"), JSON.stringify({ schema: "qed64.snapshot-index/v1", snapshots: [{ name: "mathlib", url: "/snapshots/m.snapz", runtime: "wasm64-0000000000000000" }] }));
-    const before = tree(s);
-    const r = run(s, "pipeline/snapshot/bake-snapshot.mjs", ["--name", "init"]);
-    expect(r.status).toBe(2);
-    expect(r.lines).toEqual([
-      `bake-snapshot: WARNING — the default --artifact pipeline/toolchain/work/build/stage1 under the repo root (${legacy}) is deprecated; use --artifact <dir> or set QED64_LEAN_ARTIFACT (docs/CLI-CONTRACT.md)`,
-      `bake-snapshot: WARNING — the default --out work/staging/<buildId>/snapshots under the repo root (${out}) is deprecated; use --out <dir> or set QED64_STAGING (docs/CLI-CONTRACT.md)`,
-      `bake-snapshot: ${path.join(out, "index.json")} already holds entries for runtime wasm64-0000000000000000 (mathlib) — refusing to mix pairings`,
-    ]);
-    expect(tree(s)).toEqual(before);
-  });
-});
-
-describe("resident-probe: the deprecated --snap-dir and QED64_SNAP_DIR", () => {
+describe("resident-probe: --snap-dir, else QED64_SNAP_DIR, else exit 2", () => {
   // resident-probe resolves --snap-dir after its lean.js check; a bin/lean.js that is a directory
   // then stops it at the read (EISDIR, exit 1) before anything is evaluated.
   const residentStage = (s: string) => fakeStage1(path.join(s, "art/stage1"), { jsIsDir: true });
@@ -340,15 +324,19 @@ describe("resident-probe: the deprecated --snap-dir and QED64_SNAP_DIR", () => {
     expect(r.stderr).toContain("EISDIR");
     expect(r.stderr).not.toMatch(/WARNING|no --\S+ given/);
   });
-  test("resident-probe: the checkout's work/snapshot is the deprecated --snap-dir (exactly one WARNING)", () => {
+  test("resident-probe: the checkout's old work/snapshot is ignored: no --snap-dir and QED64_SNAP_DIR unset is exit 2", () => {
     const s = toolCheckout("resident-probe");
     fs.mkdirSync(path.join(s, "work/snapshot"), { recursive: true });
-    const r = run(s, "pipeline/snapshot/resident-probe.mjs", ["--artifact", residentStage(s)]);
-    expect(r.status, r.stderr).toBe(1);
-    expect(r.lines.filter((l) => l.includes("WARNING"))).toEqual([
-      `resident-probe: WARNING — the default --snap-dir work/snapshot under the repo root (${path.join(s, "work/snapshot")}) is deprecated; use --snap-dir <dir> or set QED64_SNAP_DIR (docs/CLI-CONTRACT.md)`,
+    const art = residentStage(s);
+    const before = tree(s);
+    const r = run(s, "pipeline/snapshot/resident-probe.mjs", ["--artifact", art]);
+    expect(r.status, r.stderr).toBe(2);
+    expect(r.lines).toEqual([
+      "resident-probe: no --snap-dir given and QED64_SNAP_DIR is unset — pass --snap-dir <dir> or set QED64_SNAP_DIR",
+      `usage: ${SPECS["resident-probe"]!.synopsis}`,
     ]);
-    expect(r.stderr).toContain("EISDIR");
+    expect(r.lines[0]).toMatch(NO_PATH);
+    expect(tree(s)).toEqual(before);
   });
   test("resident-probe: no --snap-dir, QED64_SNAP_DIR unset, no work/snapshot: exit 2 naming the variable, nothing created", () => {
     const s = toolCheckout("resident-probe");
@@ -357,7 +345,7 @@ describe("resident-probe: the deprecated --snap-dir and QED64_SNAP_DIR", () => {
     const r = run(s, "pipeline/snapshot/resident-probe.mjs", ["--artifact", art]);
     expect(r.status, r.stderr).toBe(2);
     expect(r.lines).toEqual([
-      `resident-probe: no --snap-dir given and QED64_SNAP_DIR is unset; the deprecated default ${path.join(s, "work/snapshot")} is absent — pass --snap-dir <dir> or set QED64_SNAP_DIR`,
+      "resident-probe: no --snap-dir given and QED64_SNAP_DIR is unset — pass --snap-dir <dir> or set QED64_SNAP_DIR",
       "usage: resident-probe.mjs [--artifact <stage1>] [--lib <tree>] [--budget-ms 180000] [--snap-dir <dir>] [--snapshots init,mathlib] [--mathlib] [--act2 | --act4 [--act4-ms 500]] [--lean-option <name=value> ...] [--option-check] [--probe-file <file> [--dump-messages] [--settle-ms 5000]]",
     ]);
     expect(r.lines[0]).toMatch(NO_PATH);
@@ -597,7 +585,7 @@ describe("compiler-battery's CLI refusal leaves a record (no stale or missing re
     const { s, corpus, runDir } = batteryCheckout();
     const r = run(s, "tests/adversarial/compiler-battery.mjs", ["--corpus", corpus, "--run-dir", runDir]);
     expect(r.status, r.stderr).toBe(2);
-    const why = `compiler-battery: no --snap given and QED64_MATHLIB_SNAP is unset; the deprecated default ${path.join(s, "work/snapshot/mathlib.snap")} is absent — pass --snap <file> or set QED64_MATHLIB_SNAP`;
+    const why = "compiler-battery: no --snap given and QED64_MATHLIB_SNAP is unset — pass --snap <file> or set QED64_MATHLIB_SNAP";
     const usage = `usage: ${USAGE_BATTERY}`;
     expect(r.lines).toEqual([why, usage, `compiler battery: REFUSED — ${why}`]);
     expect(r.lines[0]).toMatch(NO_PATH);
@@ -739,7 +727,7 @@ console.log('RESIDENT PROBE PASS {"ok":true,"why":"progress drained (file probe)
     const r = run(s, "tests/adversarial/compiler-battery.mjs", ["--corpus", corpus, "--run-dir", runDir], { QED64_MATHLIB_SNAP: path.join(s, "m.snap") });
     expect(r.status, r.stderr).toBe(2);
     const report = readJson(path.join(runDir, "compiler-report.json"));
-    expect(report.refused).toBe(`compiler-battery: no --artifact given and QED64_LEAN_ARTIFACT is unset; the deprecated default ${legacyStage1(s)} is absent — pass --artifact <dir> or set QED64_LEAN_ARTIFACT`);
+    expect(report.refused).toBe("compiler-battery: no --artifact given and QED64_LEAN_ARTIFACT is unset — pass --artifact <dir> or set QED64_LEAN_ARTIFACT");
     expect([report.total, report.infra]).toEqual([2, 2]);
   });
 });
@@ -762,32 +750,27 @@ fs.writeFileSync(path.join(work, "runner.json"), JSON.stringify({ argv: a, execA
   }
   const recorded = (work: string) => JSON.parse(fs.readFileSync(path.join(work, "runner.json"), "utf8")) as { argv: string[]; execArgv: string[]; execPath: string; allow: string | null };
 
-  test("the default --work: one WARNING, the bake completes there; the runner starts with --stack-size=8192 and no legacy-imports gate", () => {
-    const { s, art } = bakeCheckout();
-    const r = run(s, "pipeline/snapshot/bake-snapshot.mjs", ["--artifact", art, "--out", path.join(s, "out")]);
-    expect(r.status, r.stderr).toBe(0);
-    const work = path.join(s, "work/snapshot");
-    expect(r.lines).toEqual([`bake-snapshot: WARNING — the default --work work/snapshot under the repo root (${work}) is deprecated; use --work <dir> or set QED64_WORK (docs/CLI-CONTRACT.md)`]);
-    expect(r.stdout.split("\n").filter((l) => marker("bake-snapshot", "baked").test(l))).toHaveLength(1);
-    const rec = recorded(work);
-    expect(rec.execArgv).toEqual(["--stack-size=8192"]);
-    expect(rec.argv.slice(0, 4)).toEqual(["--work", work, "--artifact", art]);
-    expect(rec.allow).toBeNull();
-    expect(fs.existsSync(path.join(work, "init.snap"))).toBe(true);
-  });
-
-  test("QED64_WORK is honoured (no WARNING); --allow-legacy-imports and an inherited QED64_ALLOW_LEGACY_IMPORTS both reach the runner as 1", () => {
+  // No --work and no QED64_WORK is exit 2 since contract 5 ("nothing resolves" above).
+  test("QED64_WORK is honoured (no WARNING): the bake completes there and the runner starts with --stack-size=8192; --allow-legacy-imports and an inherited QED64_ALLOW_LEGACY_IMPORTS both reach the runner as 1, and neither means no legacy-imports gate", () => {
     const { s, art } = bakeCheckout();
     const w1 = path.join(s, "w1");
     const a = run(s, "pipeline/snapshot/bake-snapshot.mjs", ["--artifact", art, "--out", path.join(s, "out1"), "--allow-legacy-imports"], { QED64_WORK: w1 });
     expect(a.status, a.stderr).toBe(0);
     expect(a.stderr).toBe("");
+    expect(a.stdout.split("\n").filter((l) => marker("bake-snapshot", "baked").test(l))).toHaveLength(1);
+    expect(recorded(w1).execArgv).toEqual(["--stack-size=8192"]);
+    expect(recorded(w1).argv.slice(0, 4)).toEqual(["--work", w1, "--artifact", art]);
     expect(recorded(w1).allow).toBe("1");
+    expect(fs.existsSync(path.join(w1, "init.snap"))).toBe(true);
     const w2 = path.join(s, "w2");
     const b = run(s, "pipeline/snapshot/bake-snapshot.mjs", ["--artifact", art, "--out", path.join(s, "out2"), "--work", w2], { QED64_ALLOW_LEGACY_IMPORTS: "1" });
     expect(b.status, b.stderr).toBe(0);
     expect(b.stderr).toBe("");
     expect(recorded(w2).allow).toBe("1");
+    const w3 = path.join(s, "w3");
+    const c = run(s, "pipeline/snapshot/bake-snapshot.mjs", ["--artifact", art, "--out", path.join(s, "out3"), "--work", w3]);
+    expect([c.status, c.stderr]).toEqual([0, ""]);
+    expect(recorded(w3).allow).toBeNull();
     expect(fs.existsSync(path.join(s, "work"))).toBe(false);
   });
 

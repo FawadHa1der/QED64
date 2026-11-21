@@ -15,6 +15,5 @@ export function rewriteAliases(src: string): string;
 /** The battery's pairing by the one path rule (docs/CLI-CONTRACT.md "Path resolution"); null only when `io.exit` returns. */
 export function batteryInputs(
   get?: (flag: string, fallback: string | null) => string | null,
-  base?: string,
   io?: { err: (s: string) => void; exit: (code: number) => void; environment?: Record<string, string | undefined> },
 ): { snap: string; artifact: string; lib: string } | null;

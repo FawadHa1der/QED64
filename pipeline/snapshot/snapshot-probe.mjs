@@ -12,9 +12,8 @@
 //          --via-mem --snap <work>/mathlib.snap \
 //          --probe-file <lean file with the matching imports> \
 //          [--lib <olean tree>] [--artifact <dir>] [--budget-ms 90000]
-// --artifact / --lib: else $QED64_LEAN_ARTIFACT / $QED64_LIB_TREE, else the
-// deprecated repo-relative default with one WARNING, else exit 2. Started
-// without --stack-size, it re-execs itself with --stack-size=8192 (same PID).
+// --artifact / --lib: else $QED64_LEAN_ARTIFACT / $QED64_LIB_TREE, else exit 2.
+// Started without --stack-size, it re-execs itself with --stack-size=8192 (same PID).
 // Unless --watchdog-ms 0, a worker thread ends the probe past a wall-clock
 // deadline (the watchdog below): kernel patch 0037 makes a task that never
 // finishes hang lean_wasm_compile, which blocks the main thread.
@@ -25,7 +24,6 @@ import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { ensureStackSize, resolveToolPath } from "../toolchain/artifact-paths.mjs";
 import { parseCli } from "./cli.mjs";
@@ -44,8 +42,6 @@ ensureStackSize("snapshot-probe");
   if (normalized.join("\0") !== args.join("\0")) process.argv.splice(2, args.length, ...normalized);
 }
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(here, "../..");
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
@@ -125,15 +121,8 @@ function startWatchdog(scratchDir) {
   guard.on("error", () => {});
   guard.unref();
 }
-const artifactDir = resolveToolPath({
-  tool: "snapshot-probe", flag: "artifact", placeholder: "<dir>", value: arg("artifact", null), env: "QED64_LEAN_ARTIFACT",
-  legacy: path.join(repoRoot, "pipeline/toolchain/work/build/stage1"), legacyLabel: "pipeline/toolchain/work/build/stage1 under the repo root",
-  holds: (dir) => fs.existsSync(path.join(dir, "bin/lean.js")), needs: "bin/lean.js", usage: USAGE,
-}).path;
-const libDir = resolveToolPath({
-  tool: "snapshot-probe", flag: "lib", placeholder: "<tree>", value: arg("lib", null), env: "QED64_LIB_TREE",
-  legacy: path.join(repoRoot, "work/lib-tree"), legacyLabel: "work/lib-tree under the repo root", holds: fs.existsSync, usage: USAGE,
-}).path;
+const artifactDir = resolveToolPath({ tool: "snapshot-probe", flag: "artifact", placeholder: "<dir>", value: arg("artifact", null), env: "QED64_LEAN_ARTIFACT", usage: USAGE }).path;
+const libDir = resolveToolPath({ tool: "snapshot-probe", flag: "lib", placeholder: "<tree>", value: arg("lib", null), env: "QED64_LIB_TREE", usage: USAGE }).path;
 const leanJs = path.join(artifactDir, "bin/lean.js");
 // The path loader (lean_wasm_load_snapshot: the default, and --via-memfs) is deprecated (R11a, docs/CLI-CONTRACT.md):
 // every executed caller passes --via-mem, the browser worker's export. Its branches go after both consumers re-pin.

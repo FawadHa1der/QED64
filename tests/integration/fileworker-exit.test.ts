@@ -11,10 +11,9 @@
 // after the next edit, as "wedged"; an exit from an elaboration task is never
 // caught).
 // The inputs are QED64_LEAN_ARTIFACT (the stage1 tree) and QED64_INIT_SNAP (its
-// init.snap), else (deprecated, with a WARNING) this checkout's
-// pipeline/toolchain/work/build/stage1 and work/snapshot/init.snap; without
-// them the suite skips and names the variables. From a worktree without
-// build outputs, point both at the main checkout's.
+// init.snap), with no default since contract 5; without them the suite skips
+// and names the variables. Point them at an adoption's work/adopt/<id>/artifact
+// and work/adopt/<id>/snapshot/init.snap.
 
 import { describe, expect, test } from "vitest";
 import { execFileSync } from "node:child_process";
@@ -25,13 +24,8 @@ import { toolPath } from "../../pipeline/toolchain/artifact-paths.mjs";
 
 const root = path.resolve(__dirname, "../..");
 const probe = path.join(root, "pipeline/snapshot/fileworker-exit-probe.mjs");
-const input = (env: string, rel: string, holds: (p: string) => boolean) => {
-  const found = toolPath({ env, legacy: path.join(root, rel), holds });
-  if (found?.source === "default") console.warn(`fileworker-exit: WARNING — the default ${rel} is deprecated; set ${env} (docs/CLI-CONTRACT.md)`);
-  return found?.path ?? "";
-};
-const artifact = input("QED64_LEAN_ARTIFACT", "pipeline/toolchain/work/build/stage1", (d) => existsSync(path.join(d, "bin/lean.js")));
-const snap = input("QED64_INIT_SNAP", "work/snapshot/init.snap", existsSync);
+const artifact = toolPath({ env: "QED64_LEAN_ARTIFACT" })?.path ?? "";
+const snap = toolPath({ env: "QED64_INIT_SNAP" })?.path ?? "";
 const ready = !!artifact && !!snap && existsSync(path.join(artifact, "bin/lean.js")) && existsSync(snap);
 if (!ready) console.warn("fileworker-exit: skipped — set QED64_LEAN_ARTIFACT (a stage1 dir) and QED64_INIT_SNAP (its init.snap)");
 const slow = process.env.QED64_SLOW === "1";

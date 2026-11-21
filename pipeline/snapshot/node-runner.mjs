@@ -14,12 +14,11 @@
 // Usage:
 //   node pipeline/snapshot/node-runner.mjs [--artifact <dir>] [--work <dir>] [--] <lean args...>
 //
-//   <dir> must contain bin/lean.js + bin/lean.wasm and lib/lean (the olean tree).
-//   --artifact, else $QED64_LEAN_ARTIFACT, else (deprecated, one WARNING) this
-//   checkout's pipeline/toolchain/work/build/stage1; nothing else (exit 2).
-//   The work dir (--work, else $QED64_WORK, else the deprecated work/runner) is
-//   mounted at /work (read-write); the artifact library tree is mounted
-//   read-only in practice (Lean only reads it) at /lib/lean.
+//   <dir> must contain bin/lean.js + bin/lean.wasm and lib/lean (the olean tree):
+//   --artifact, else $QED64_LEAN_ARTIFACT, else exit 2.
+//   The work dir (--work, else $QED64_WORK, else exit 2) is mounted at /work
+//   (read-write); the artifact library tree is mounted read-only in practice
+//   (Lean only reads it) at /lib/lean.
 //   Started without --stack-size, it re-execs itself with --stack-size=8192
 //   (same PID; docs/CLI-CONTRACT.md "Runtime").
 //   --help/-h among the runner's own flags prints the runner's help; Lean's
@@ -29,7 +28,6 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { ensureStackSize, resolveToolPath } from "../toolchain/artifact-paths.mjs";
 import { parseCli } from "./cli.mjs";
 
@@ -46,9 +44,6 @@ ensureStackSize("node-runner");
   const normalized = parseCli("node-runner", args)?.args ?? args;
   if (normalized.join("\0") !== args.join("\0")) process.argv.splice(2, args.length, ...normalized);
 }
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(here, "../..");
 
 function parseArgs(argv) {
   const out = { artifact: null, work: null, lib: null, leanArgs: [] };
@@ -77,11 +72,7 @@ function parseArgs(argv) {
 
 const args = parseArgs(process.argv.slice(2));
 const USAGE = "node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--] <lean args...>";
-const artifactDir = resolveToolPath({
-  tool: "node-runner", flag: "artifact", placeholder: "<dir>", value: args.artifact, env: "QED64_LEAN_ARTIFACT",
-  legacy: path.join(repoRoot, "pipeline/toolchain/work/build/stage1"), legacyLabel: "pipeline/toolchain/work/build/stage1 under the repo root",
-  holds: (dir) => fs.existsSync(path.join(dir, "bin/lean.js")), needs: "bin/lean.js", usage: USAGE,
-}).path;
+const artifactDir = resolveToolPath({ tool: "node-runner", flag: "artifact", placeholder: "<dir>", value: args.artifact, env: "QED64_LEAN_ARTIFACT", usage: USAGE }).path;
 
 const leanJs = path.join(artifactDir, "bin/lean.js");
 // --lib overrides the library tree (e.g. an unpacked profile pack) so bakes
@@ -95,11 +86,8 @@ if (!fs.existsSync(libLean)) {
   console.error(`error: ${libLean} not found`);
   process.exit(2);
 }
-// An output dir: the deprecated default always resolves (and is created below).
-const workDir = resolveToolPath({
-  tool: "node-runner", flag: "work", placeholder: "<dir>", value: args.work, env: "QED64_WORK",
-  legacy: path.join(repoRoot, "work/runner"), legacyLabel: "work/runner under the repo root", usage: USAGE,
-}).path;
+// --work, else QED64_WORK, else exit 2; created below, only once the inputs exist.
+const workDir = resolveToolPath({ tool: "node-runner", flag: "work", placeholder: "<dir>", value: args.work, env: "QED64_WORK", usage: USAGE }).path;
 // Created only once the inputs are known to exist: a refused run (exit 2)
 // leaves the filesystem as it found it (docs/CLI-CONTRACT.md, exit class 2).
 fs.mkdirSync(workDir, { recursive: true });

@@ -59,7 +59,9 @@ trees itself, with `unpack --slim` from the release's packs into
 them (docs/REBUILD.md §3). The commands below are the original method, kept
 as the record. They read the toolchain working directory
 `pipeline/toolchain/work/build/stage1`, which QED64 no longer builds (the
-compiler is the fork's release; `--artifact` names any stage1 dir).
+compiler is the fork's release; `--artifact` names any stage1 dir). Both
+bakes relied on the old default `--work` (`work/snapshot`): since contract 5
+(2026-11-21) each also needs `--work <dir>` or `QED64_WORK`.
 
 ```sh
 # Umbrella tree (from the profile lib tree):

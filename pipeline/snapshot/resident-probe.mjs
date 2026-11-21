@@ -20,10 +20,8 @@
 // SKIP_TASK_MANAGER=1 still skips it), and LEAN_WASM_PARKED_DEDICATED is set at
 // preRun, as lean.worker.js does.
 //
-//   --artifact   the stage1 dir (else $QED64_LEAN_ARTIFACT, else the deprecated
-//                pipeline/toolchain/work/build/stage1 of this checkout, one WARNING)
-//   --snap-dir   the directory holding <name>.snap (else $QED64_SNAP_DIR, else the
-//                deprecated work/snapshot of this checkout, one WARNING)
+//   --artifact   the stage1 dir (else $QED64_LEAN_ARTIFACT, else exit 2)
+//   --snap-dir   the directory holding <name>.snap (else $QED64_SNAP_DIR, else exit 2)
 //   --snapshots  the <name>.snap files seeded into the env cache
 //                before --worker starts (default: init; mathlib adds the
 //                umbrella env the Mathlib probe needs — 1.1 GB raw)
@@ -80,7 +78,6 @@ import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import "../../public/workers/lsp-frames.js"; // publishes globalThis.Qed64LspFrames
 import "../../public/workers/worker-constants.js"; // globalThis.Qed64WorkerConstants: the page's argv and thread budget (R3)
 import { resolveToolPath } from "../toolchain/artifact-paths.mjs";
@@ -90,14 +87,9 @@ import { parseCli } from "./cli.mjs";
 // WARNINGs, so every other line and exit stays as it was (docs/CLI-CONTRACT.md "How the tools bind").
 parseCli("resident-probe", process.argv.slice(2), { out: (s) => console.log(s), err: () => {}, exit: (c) => process.exit(c) });
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : d; };
 const USAGE = "resident-probe.mjs [--artifact <stage1>] [--lib <tree>] [--budget-ms 180000] [--snap-dir <dir>] [--snapshots init,mathlib] [--mathlib] [--act2 | --act4 [--act4-ms 500]] [--lean-option <name=value> ...] [--option-check] [--probe-file <file> [--dump-messages] [--settle-ms 5000]]";
-const artifactDir = resolveToolPath({
-  tool: "resident-probe", flag: "artifact", placeholder: "<dir>", value: arg("artifact", null), env: "QED64_LEAN_ARTIFACT",
-  legacy: path.join(repoRoot, "pipeline/toolchain/work/build/stage1"), legacyLabel: "pipeline/toolchain/work/build/stage1 under the repo root",
-  holds: (dir) => fs.existsSync(path.join(dir, "bin/lean.js")), needs: "bin/lean.js", usage: USAGE,
-}).path;
+const artifactDir = resolveToolPath({ tool: "resident-probe", flag: "artifact", placeholder: "<dir>", value: arg("artifact", null), env: "QED64_LEAN_ARTIFACT", usage: USAGE }).path;
 const libLean = path.resolve(arg("lib", path.join(artifactDir, "lib/lean")));
 const budgetMs = Number(arg("budget-ms", "180000"));
 const leanJs = path.join(artifactDir, "bin/lean.js");
@@ -125,10 +117,7 @@ if (!(Number.isFinite(SETTLE_MS) && SETTLE_MS >= 0)) { console.error(`error: --s
 /** The option check's verdict: Lean refused the auto-bound α (v4.35 words it "Unknown identifier `α`"). */
 const OPTION_ERROR = /unknown identifier [`'‘]α[`'’]/i;
 const SNAPSHOTS = arg("snapshots", MATHLIB || PROBE_FILE ? "init,mathlib" : "init").split(",").map((s) => s.trim()).filter(Boolean);
-const SNAP_DIR = resolveToolPath({
-  tool: "resident-probe", flag: "snap-dir", placeholder: "<dir>", value: arg("snap-dir", null), env: "QED64_SNAP_DIR",
-  legacy: path.join(repoRoot, "work/snapshot"), legacyLabel: "work/snapshot under the repo root", holds: fs.existsSync, usage: USAGE,
-}).path;
+const SNAP_DIR = resolveToolPath({ tool: "resident-probe", flag: "snap-dir", placeholder: "<dir>", value: arg("snap-dir", null), env: "QED64_SNAP_DIR", usage: USAGE }).path;
 
 const PROBE = PROBE_FILE ? ((t) => (t.endsWith("\n") ? t : `${t}\n`))(fs.readFileSync(PROBE_FILE, "utf8")) : (OPTION_CHECK ? [
   "import Init",

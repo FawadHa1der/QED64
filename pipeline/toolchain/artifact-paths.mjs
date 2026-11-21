@@ -9,8 +9,7 @@
 //     --out that resolves inside public/ (HARDENING #32: the chunker once
 //     destroyed the served chunks); only promote writes public/, additively;
 //   - ONE path-resolution rule (resolveToolPath, docs/CLI-CONTRACT.md "Path
-//     resolution"): the flag, its environment variable, the deprecated
-//     repo-relative default (one re-pin cycle, one WARNING), else exit 2;
+//     resolution"): the flag, else its environment variable, else exit 2;
 //   - the --stack-size=8192 the wasm-booting tools need (ensureStackSize).
 // Node built-ins only and no relative imports (closure.json `pipeline`; the
 // showcase imports it from its submodule for buildIdOfArtifact).
@@ -32,7 +31,7 @@ export function buildIdOfArtifact(dir) {
   return null;
 }
 
-/** work/staging/<buildId>/<kind> — the producers' default output. */
+/** work/staging/<buildId>/<kind> — stage-profiles' default --out. */
 export function stagingDir(root, buildId, kind) {
   return path.join(root, "work/staging", buildId, kind);
 }
@@ -71,38 +70,31 @@ export function refuseInsidePublic(root, target, who) {
 /**
  * Where a tool's path comes from, without printing anything: the explicit
  * flag value (a relative one resolves against `base`, default the cwd), else
- * the environment variable `env` (non-empty; relative to the cwd), else the
- * deprecated default `legacy` when `holds(legacy)` (no `holds`: always, as for
- * an output dir the tool creates). `envTo` maps the variable's value to the
- * path (QED64_STAGING names a root: <root>/<buildId>/<kind>). Returns
- * `{ path, source }` with source "flag" | "env" | "default", or null when
- * nothing resolves.
+ * the environment variable `env` (non-empty; relative to the cwd), else
+ * nothing: null, and resolveToolPath exits 2. `envTo` maps the variable's
+ * value to the path (QED64_STAGING names a root: <root>/<buildId>/<kind>).
+ * Returns `{ path, source }` with source "flag" | "env", or null. There is no
+ * repo-relative default: contract 5 removed the deprecated ones.
  */
-export function toolPath({ value, env, envTo = null, legacy = null, holds = null, base = process.cwd(), environment = process.env }) {
+export function toolPath({ value, env, envTo = null, base = process.cwd(), environment = process.env }) {
   if (value) return { path: path.resolve(base, value), source: "flag" };
   const fromEnv = env ? environment[env] : undefined;
   if (fromEnv) return { path: path.resolve(envTo ? envTo(fromEnv) : fromEnv), source: "env" };
-  if (legacy && (!holds || holds(legacy))) return { path: path.resolve(legacy), source: "default" };
   return null;
 }
 
 /**
  * The one path-resolution rule of the pipeline tools (docs/CLI-CONTRACT.md
- * "Path resolution"): toolPath(), plus what the tool prints. A deprecated
- * default prints exactly one WARNING on stderr and still resolves; when
- * nothing resolves the tool prints one line naming the flag and the variable,
- * then `usage: <synopsis>`, and exits 2 before any side effect.
- * `o`: { tool, flag, placeholder, value, env, legacy, legacyLabel, holds,
- * needs, base, usage }; `needs` names what `holds` checks ("bin/lean.js").
+ * "Path resolution"): toolPath(), plus what the tool prints. The flag, else
+ * the variable, resolves silently; else the tool prints one line naming the
+ * flag and the variable (`no-path`), then `usage: <synopsis>`, and exits 2
+ * before any side effect.
+ * `o`: { tool, flag, placeholder, value, env, envTo, base, usage }.
  */
 export function resolveToolPath(o, io = { err: (s) => console.error(s), exit: (c) => process.exit(c), environment: process.env }) {
   const r = toolPath({ ...o, environment: io.environment ?? process.env });
-  if (r?.source === "default") {
-    io.err(`${o.tool}: WARNING — the default --${o.flag} ${o.legacyLabel} (${r.path}) is deprecated; use --${o.flag} ${o.placeholder} or set ${o.env} (docs/CLI-CONTRACT.md)`);
-  }
   if (r) return r;
-  const tail = o.legacy ? `; the deprecated default ${path.resolve(o.legacy)} ${o.needs ? `has no ${o.needs}` : "is absent"}` : "";
-  io.err(`${o.tool}: no --${o.flag} given and ${o.env} is unset${tail} — pass --${o.flag} ${o.placeholder} or set ${o.env}`);
+  io.err(`${o.tool}: no --${o.flag} given and ${o.env} is unset — pass --${o.flag} ${o.placeholder} or set ${o.env}`);
   io.err(`usage: ${o.usage}`);
   io.exit(2);
   return null;

@@ -8,8 +8,7 @@
 // surfaces an error diagnostic without killing the runtime.
 //
 // Usage: node pipeline/snapshot/persistent-probe.mjs [--artifact <dir>]
-// --artifact, else $QED64_LEAN_ARTIFACT, else (deprecated, one WARNING) this
-// checkout's pipeline/toolchain/work/build/stage1, else exit 2. Started without
+// --artifact, else $QED64_LEAN_ARTIFACT, else exit 2. Started without
 // --stack-size, it re-execs itself with --stack-size=8192 (same PID).
 // (--help; the contract is docs/CLI-CONTRACT.md)
 
@@ -17,7 +16,6 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { ensureStackSize, resolveToolPath } from "../toolchain/artifact-paths.mjs";
 import { parseCli } from "./cli.mjs";
 
@@ -35,16 +33,13 @@ ensureStackSize("persistent-probe");
   if (normalized.join("\0") !== args.join("\0")) process.argv.splice(2, args.length, ...normalized);
 }
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(here, "../..");
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
 }
 const artifactDir = resolveToolPath({
   tool: "persistent-probe", flag: "artifact", placeholder: "<dir>", value: arg("artifact", null), env: "QED64_LEAN_ARTIFACT",
-  legacy: path.join(repoRoot, "pipeline/toolchain/work/build/stage1"), legacyLabel: "pipeline/toolchain/work/build/stage1 under the repo root",
-  holds: (dir) => fs.existsSync(path.join(dir, "bin/lean.js")), needs: "bin/lean.js", usage: "persistent-probe.mjs [--artifact <dir>]",
+  usage: "persistent-probe.mjs [--artifact <dir>]",
 }).path;
 const leanJs = path.join(artifactDir, "bin/lean.js");
 const libLean = path.join(artifactDir, "lib/lean");

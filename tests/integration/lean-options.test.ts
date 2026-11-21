@@ -15,11 +15,9 @@
 // tree) and QED64_INIT_SNAP (its init.snap; the probe gets that file's
 // directory as --snap-dir and reads <snap-dir>/init.snap, so the file must be
 // named init.snap). QED64_SNAP_DIR (the dir holding init.snap), when set,
-// takes precedence over QED64_INIT_SNAP. Only with neither snapshot variable
-// set does it take (deprecated, with a WARNING) this checkout's work/snapshot,
-// as it takes pipeline/toolchain/work/build/stage1 without
-// QED64_LEAN_ARTIFACT: a given init.snap is never swapped for a stale one.
-// Without them the suite skips and names the variables.
+// takes precedence over QED64_INIT_SNAP. There is no default since contract 5
+// (this checkout's old stage1 and work/snapshot are never read). Without them
+// the suite skips and names the variables.
 
 import { describe, expect, test } from "vitest";
 import { execFileSync } from "node:child_process";
@@ -29,16 +27,12 @@ import { toolPath } from "../../pipeline/toolchain/artifact-paths.mjs";
 
 const root = path.resolve(__dirname, "../..");
 const probe = path.join(root, "pipeline/snapshot/resident-probe.mjs");
-const input = (env: string, rel: string, holds: (p: string) => boolean) => {
-  const found = toolPath({ env, legacy: path.join(root, rel), holds });
-  if (found?.source === "default") console.warn(`lean-options: WARNING — the default ${rel} is deprecated; set ${env} (docs/CLI-CONTRACT.md)`);
-  return found?.path ?? "";
-};
-const artifact = input("QED64_LEAN_ARTIFACT", "pipeline/toolchain/work/build/stage1", (d) => existsSync(path.join(d, "bin/lean.js")));
+const input = (env: string) => toolPath({ env })?.path ?? "";
+const artifact = input("QED64_LEAN_ARTIFACT");
 const initSnap = process.env.QED64_INIT_SNAP;
-const snapDir = process.env.QED64_SNAP_DIR || !initSnap
-  ? input("QED64_SNAP_DIR", "work/snapshot", (d) => existsSync(path.join(d, "init.snap")))
-  : path.basename(initSnap) === "init.snap" ? path.dirname(path.resolve(initSnap)) : "";
+const snapDir = process.env.QED64_SNAP_DIR
+  ? input("QED64_SNAP_DIR")
+  : initSnap && path.basename(initSnap) === "init.snap" ? path.dirname(path.resolve(initSnap)) : "";
 if (!process.env.QED64_SNAP_DIR && initSnap && !snapDir) console.warn(`lean-options: QED64_INIT_SNAP (${initSnap}) is not named init.snap, which resident-probe reads from its --snap-dir; set QED64_SNAP_DIR`);
 const ready = !!artifact && !!snapDir && existsSync(path.join(artifact, "bin/lean.js")) && existsSync(path.join(snapDir, "init.snap"));
 if (!ready) console.warn("lean-options: skipped — set QED64_LEAN_ARTIFACT (a stage1 dir) and QED64_INIT_SNAP (its init.snap) or QED64_SNAP_DIR (the dir holding it)");

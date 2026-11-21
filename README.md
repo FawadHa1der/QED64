@@ -316,8 +316,10 @@ its prerequisites and its pass line):
   ```
 - **G1**, end to end in a real browser, against the fetched artifacts
   (`npx playwright install chromium` first): `npm run test:adversarial`
-  (preflight, then the compiler battery, then e2e 29/29; `-- --skip-compiler`
-  on a fresh clone, because the battery needs Node-side build outputs). Add
+  (preflight, then the compiler battery, then e2e 29/29). The battery needs a
+  pairing of Node-side build outputs, `-- --snap … --artifact … --lib …` or
+  `QED64_MATHLIB_SNAP`, `QED64_LEAN_ARTIFACT` and `QED64_LIB_TREE`; otherwise
+  (a fresh clone) run with `-- --skip-compiler`. Add
   the page lanes `tests/adversarial/{page-api,infoview-actions,liveness-faults,reload-storm,edit-storm,…}.mjs`
   and the integration tier `npm run test:integration` (the real runtime under
   Node; `QED64_LEAN_ARTIFACT` names it). Run one browser lane at a time. On a

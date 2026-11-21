@@ -24,9 +24,9 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /** Bumped on a breaking change to the contract (docs/CLI-CONTRACT.md "Stability").
- * 4: bake-snapshot's stdout marker `reaped` became `completed` (architecture review R5a), and the
- * forwards (unpack, chunk-runtime, inspect, gate) and the gen-exports stub were removed (R9a). */
-export const CONTRACT_VERSION = 4;
+ * 5: the path rule's deprecated repo-relative defaults (step 3) were removed after their contract-2
+ * window (architecture review R9a, with the lean-v4.36.0-e4ef493 adoption). */
+export const CONTRACT_VERSION = 5;
 
 /** Substrings new output (any line a pipeline run can print, help and
  * warnings included) must not contain: downstream log judges match them
@@ -101,25 +101,23 @@ export const ENV = {
   },
 };
 
-/** "flag, else variable, else the deprecated repo-relative default" (docs/CLI-CONTRACT.md "Path resolution"). */
-const viaEnv = (env, legacy) => `$${env}, else (deprecated, one WARNING) ${legacy}`;
-const ARTIFACT_DEFAULT = viaEnv("QED64_LEAN_ARTIFACT", "pipeline/toolchain/work/build/stage1 under the repo root when it has bin/lean.js; nothing else: exit 2");
+/** "flag, else variable, else exit 2" (docs/CLI-CONTRACT.md "Path resolution"). */
+const viaEnv = (env) => `$${env}, else exit 2`;
+const ARTIFACT_DEFAULT = viaEnv("QED64_LEAN_ARTIFACT");
 
-/** The two stderr lines of the one path-resolution rule (resolveToolPath in
- * pipeline/toolchain/artifact-paths.mjs), as markers of each tool that uses it. */
-function pathMarkers(tool, { flag, placeholder, env, legacyLabel, legacy, needs }) {
+/** The stderr line of the one path-resolution rule (resolveToolPath in
+ * pipeline/toolchain/artifact-paths.mjs), as a marker of each tool that uses it. Its regex is
+ * frozen: the optional "; the deprecated default …" group still matches the lines contracts 2-4
+ * printed. */
+function pathMarkers(tool, { flag, placeholder, env }) {
   return [
-    { id: "deprecated-default", stream: "stderr", source: "pipeline/toolchain/artifact-paths.mjs",
-      template: ["${o.tool}: WARNING — the default --${o.flag} ${o.legacyLabel} (${r.path}) is deprecated; use --${o.flag} ${o.placeholder} or set ${o.env} (docs/CLI-CONTRACT.md)"],
-      regex: /^(\S+): WARNING — the default --(\S+) (.+) \((.+)\) is deprecated; use --\S+ \S+ or set (\w+) \(docs\/CLI-CONTRACT\.md\)$/,
-      example: `${tool}: WARNING — the default --${flag} ${legacyLabel} (${legacy}) is deprecated; use --${flag} ${placeholder} or set ${env} (docs/CLI-CONTRACT.md)` },
     { id: "no-path", stream: "stderr", source: "pipeline/toolchain/artifact-paths.mjs", prefix: true,
       template: ["${o.tool}: no --${o.flag} given and ${o.env} is unset"],
       regex: /^(\S+): no --(\S+) given and (\w+) is unset(; the deprecated default (.+) (has no \S+|is absent))? — pass --\S+ \S+ or set \w+$/,
-      example: `${tool}: no --${flag} given and ${env} is unset; the deprecated default ${legacy} ${needs ? `has no ${needs}` : "is absent"} — pass --${flag} ${placeholder} or set ${env}` },
+      example: `${tool}: no --${flag} given and ${env} is unset — pass --${flag} ${placeholder} or set ${env}` },
   ];
 }
-const ARTIFACT_PATH = { flag: "artifact", placeholder: "<dir>", env: "QED64_LEAN_ARTIFACT", legacyLabel: "pipeline/toolchain/work/build/stage1 under the repo root", legacy: "/repo/pipeline/toolchain/work/build/stage1", needs: "bin/lean.js" };
+const ARTIFACT_PATH = { flag: "artifact", placeholder: "<dir>", env: "QED64_LEAN_ARTIFACT" };
 
 /**
  * The contract, one entry per tool. Flags: `value` present = takes a value
@@ -142,11 +140,11 @@ export const SPECS = {
     flags: [
       { name: "name", value: "<name>", default: "init", doc: "snapshot name, a letter or digit then letters, digits, '.', '_' or '-': <work>/<name>.snap, <name>.<digest16>.snapz and the index entry" },
       { name: "probe", value: "<lean source>", default: "#check (2 + 2 : Nat)", doc: "the baked file; its import lines become the entry's imports (the env-cache key)" },
-      { name: "artifact", value: "<dir>", default: ARTIFACT_DEFAULT.replace("bin/lean.js", "bin/lean.wasm"), doc: "stage1 dir whose bin/lean.wasm bakes and is stamped as `runtime`; always passed to the runner" },
+      { name: "artifact", value: "<dir>", default: ARTIFACT_DEFAULT, doc: "stage1 dir whose bin/lean.wasm bakes and is stamped as `runtime`; always passed to the runner" },
       { name: "lib", value: "<olean tree>", default: "the runner's <artifact>/lib/lean", doc: "olean tree mounted at /lib/lean; a --lib that is not a directory refuses (exit 2) before anything is touched" },
       { name: "reserve", value: "<bytes>", default: "3758096384 (3.5 GiB)", doc: "compactor buffer reserved up front (LEAN_COMPACTOR_RESERVE for the runner)" },
-      { name: "work", value: "<dir>", default: viaEnv("QED64_WORK", "work/snapshot under the repo root: the PAIRED set the probes load"), doc: "raw .snap + probe.lean; <work>/<name>.snap is deleted when the bake starts; a relative --work resolves against the repo root; one bake per --work at a time (<work>/.bake.lock: the bake's and its runner's pids; never taken over)" },
-      { name: "out", value: "<dir>", default: viaEnv("QED64_STAGING", "work/staging/<buildId>/snapshots under the repo root") + "; with QED64_STAGING, <QED64_STAGING>/<buildId>/snapshots", doc: "staged .snapz, index.json and its per-build copy index.<buildId>.json (same bytes, copy first; another runtime's copy is never touched); refused inside public/; a relative --out resolves against the repo root" },
+      { name: "work", value: "<dir>", default: viaEnv("QED64_WORK"), doc: "raw .snap + probe.lean; <work>/<name>.snap is deleted when the bake starts; a relative --work resolves against the repo root; one bake per --work at a time (<work>/.bake.lock: the bake's and its runner's pids; never taken over)" },
+      { name: "out", value: "<dir>", default: "<$QED64_STAGING>/<buildId>/snapshots, else exit 2", doc: "staged .snapz, index.json and its per-build copy index.<buildId>.json (same bytes, copy first; another runtime's copy is never touched); refused inside public/; a relative --out resolves against the repo root" },
       { name: "roots", value: "<A,B,…>", default: "none (the legacy rule: an entry named mathlib serves the umbrella roots)", doc: "module roots the entry serves (docs/EMBEDDING.md §8): the page boots and widens to it for a header naming one" },
       { name: "label", value: "<text>", default: "none", doc: "the entry's human name for the page's pill and boot card" },
       { name: "initial-bytes", value: "<bytes>", default: "none (2 GiB with a non-base entry)", doc: "initial Memory64 commit when the entry is loaded" },
@@ -161,7 +159,7 @@ export const SPECS = {
     exits: {
       0: "baked: the .snap complete, compressed, and the index upserted (the runner is stopped once its .snap is complete); NOT yet a verdict on Lean messages: a failure line adds the notice WARNING and a verdict line, and exits 1 after one downstream re-pin (D6)",
       1: "after the bake started: the runner exited non-zero, was killed by a signal this bake did not send or could not start; no .snap was produced (a failure line and then --quiet-ms of quiet, or nothing complete within --give-up-ms); compressing failed; or the index could not be written (unreadable, corrupt, foreign or unpaired under the lock, its lock held past the wait, or a failed write): a written .snapz is kept and its entry printed (unindexed entry <json>)",
-      2: "refused before the runner: no --artifact, QED64_LEAN_ARTIFACT or deprecated default; no lean.wasm under the artifact, --out inside public/, an index paired with another runtime or with none, a malformed --roots, --initial-bytes, --stable-ms, --quiet-ms or --give-up-ms, a --runner (or QED64_RUNNER) script that does not exist, an unreadable or corrupt index.json (only a missing one is a new index), a bad --name or --entry-fields, a --lib that is not a directory, or a <work>/.bake.lock that is held or cannot be created",
+      2: "refused before the runner: no --artifact, --out or --work and its variable unset; no lean.wasm under the artifact, --out inside public/, an index paired with another runtime or with none, a malformed --roots, --initial-bytes, --stable-ms, --quiet-ms or --give-up-ms, a --runner (or QED64_RUNNER) script that does not exist, an unreadable or corrupt index.json (only a missing one is a new index), a bad --name or --entry-fields, a --lib that is not a directory, or a <work>/.bake.lock that is held or cannot be created",
       129: "SIGHUP received before the index was written: forwarded to the runner (SIGKILL 10 s later), no index write",
       130: "SIGINT, likewise",
       143: "SIGTERM, likewise",
@@ -249,7 +247,7 @@ export const SPECS = {
         template: ["build environment: node ${process.version}, zlib ${process.versions.zlib}, shared zlib ${process.config?.variables?.node_shared_zlib ?? \"unknown\"}"],
         regex: /^build environment: node (v\S+), zlib (\S+), shared zlib (\S+)$/,
         example: "build environment: node v22.11.0, zlib 1.3.0.1-motley, shared zlib false" },
-      ...pathMarkers("bake-snapshot", { ...ARTIFACT_PATH, needs: "bin/lean.wasm" }),
+      ...pathMarkers("bake-snapshot", ARTIFACT_PATH),
     ],
   },
 
@@ -262,7 +260,7 @@ export const SPECS = {
     summary: "Run the wasm64 Lean CLI under Node with the host filesystem mounted (NODEFS): --work at /work (the cwd), the library tree at /lib/lean. Since patches 0020/0031 the CLI does its work and then never exits: callers judge it by output (supervised-run) or reap it.",
     flags: [
       { name: "artifact", value: "<dir>", default: ARTIFACT_DEFAULT, doc: "stage1 dir holding bin/lean.js, bin/lean.wasm and lib/lean" },
-      { name: "work", value: "<dir>", default: viaEnv("QED64_WORK", "work/runner under the repo root"), doc: "host dir mounted read-write at /work, Lean's cwd; created when absent" },
+      { name: "work", value: "<dir>", default: viaEnv("QED64_WORK"), doc: "host dir mounted read-write at /work, Lean's cwd; created when absent" },
       { name: "lib", value: "<dir>", default: "<artifact>/lib/lean", doc: "olean tree mounted at /lib/lean, e.g. an unpacked profile pack for bakes" },
     ],
     passthrough: { mode: "implicit", required: false, doc: "Lean's own arguments: everything after --, or from the first token that is not a runner flag (`-- --help` asks Lean, whose process then never exits)" },
@@ -270,7 +268,7 @@ export const SPECS = {
     exits: {
       0: "Lean exited 0 (rare since patch 0031: the process normally stays alive after main returns)",
       1: "Lean's own non-zero exit code, passed through when the process does exit",
-      2: "lean.js or the library tree not found, or no --artifact, QED64_LEAN_ARTIFACT or deprecated default",
+      2: "lean.js or the library tree not found, or no --artifact or --work and its variable unset",
       3: "the wasm runtime aborted (legacy overload of class 3)",
     },
     markers: [
@@ -333,7 +331,7 @@ export const SPECS = {
       { name: "fresh-import", doc: "no snapshot: import the probe's header from --lib (the slim-bake differential audit)" },
       { name: "probe-file", value: "<file>", doc: "the Lean file to compile after the load" },
       { name: "probe", value: "<source>", doc: "the probe text inline (read only when --probe-file is absent)" },
-      { name: "lib", value: "<tree>", default: viaEnv("QED64_LIB_TREE", "work/lib-tree under the repo root when it exists; nothing else: exit 2"), doc: "olean tree mounted at /lib/lean" },
+      { name: "lib", value: "<tree>", default: viaEnv("QED64_LIB_TREE"), doc: "olean tree mounted at /lib/lean" },
       { name: "artifact", value: "<dir>", default: ARTIFACT_DEFAULT, doc: "stage1 dir holding bin/lean.js + bin/lean.wasm" },
       { name: "budget-ms", value: "<ms>", default: "90000", doc: "compile budget; slower means the load seeded the wrong env-cache key" },
       { name: "via-mem", doc: "stream the snapshot into a wasm-malloc'd buffer (lean_wasm_load_snapshot_mem, the browser's path); pass it: without it the deprecated path loader runs, with one WARNING" },
@@ -348,7 +346,7 @@ export const SPECS = {
     exits: {
       0: "SNAPSHOT PROBE PASS",
       1: "SNAPSHOT PROBE FAIL (load failed, the probe has errors or blew the budget), or a crash before the runtime started (an unreadable --probe-file, a missing lean.js)",
-      2: "usage: no snapshot source or no probe; a --watchdog-ms that is not a whole number; or no --artifact / --lib, its variable unset and no deprecated default",
+      2: "usage: no snapshot source or no probe; a --watchdog-ms that is not a whole number; or no --artifact / --lib and its variable unset",
       3: "the wasm runtime aborted (legacy overload of class 3)",
     },
     markers: [
@@ -389,7 +387,7 @@ export const SPECS = {
     exits: {
       0: "PERSISTENT PROBE PASS",
       1: "PERSISTENT PROBE FAIL, or the artifact is unreadable (an unhandled ENOENT before the runtime starts)",
-      2: "no --artifact, QED64_LEAN_ARTIFACT unset and no deprecated default (nothing booted)",
+      2: "no --artifact and QED64_LEAN_ARTIFACT unset (nothing booted)",
       3: "the wasm runtime aborted (legacy overload of class 3)",
     },
     markers: [
@@ -415,7 +413,7 @@ export const SPECS = {
     flags: [
       { name: "artifact", value: "<dir>", default: ARTIFACT_DEFAULT, doc: "stage1 dir holding bin/lean.js; its lib/lean is mounted at /lib/lean unless --lib names a tree" },
       { name: "lib", value: "<tree>", default: "<artifact>/lib/lean", doc: "the olean tree mounted at /lib/lean, which is LEAN_PATH; a runtime-only artifact has none, so it needs this flag. Not checked before the run: an absent tree, the default included, is an exit-1 crash with no verdict line and no path named" },
-      { name: "snap-dir", value: "<dir>", default: viaEnv("QED64_SNAP_DIR (tier 3)", "work/snapshot under the repo root when it exists; nothing else: exit 2"), doc: "the directory holding <name>.snap" },
+      { name: "snap-dir", value: "<dir>", default: viaEnv("QED64_SNAP_DIR (tier 3)"), doc: "the directory holding <name>.snap" },
       { name: "snapshots", value: "<a,b>", default: "init; init,mathlib with --mathlib or --probe-file", doc: "any comma-separated list of names (each trimmed, empty ones dropped): the <name>.snap files under --snap-dir seeded into the env cache, in load order. Nothing adds init (the page loads it first). A missing one is a log line, not a refusal" },
       { name: "budget-ms", value: "<ms>", default: "180000", doc: "the run's budget; past it, a FAIL verdict" },
       { name: "mathlib", doc: "the built-in Mathlib probe instead of the Init one: PASS when progress drains with no error diagnostic" },

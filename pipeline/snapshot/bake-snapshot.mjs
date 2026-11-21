@@ -6,7 +6,7 @@
 // lean.js/lean.wasm the browser runs. The app preloads the result to replace
 // the first import with a seconds-long region load.
 //
-// Output is a STAGING tree (work/staging/<buildId>/snapshots by default, where
+// Output is a STAGING tree (--out, else <QED64_STAGING>/<buildId>/snapshots, where
 // <buildId> is the identity of the artifact's lean.wasm — the one its
 // runtime manifest names), and every index entry records that `runtime`, so
 // the pairing is a datum rather than prose (review C6). `--out` inside
@@ -34,8 +34,7 @@
 //
 // Usage: node pipeline/snapshot/bake-snapshot.mjs [--name init] [--probe '#check 2+2'] [--artifact <dir>] [--lib <olean tree>] [--reserve <bytes>] [--work <dir>] [--out <dir>] [--roots <A,B,…>] [--label <text>] [--initial-bytes <bytes>] [--entry-fields <json object>] [--allow-legacy-imports] [--runner <script>] [--stable-ms <ms>] [--quiet-ms <ms>] [--give-up-ms <ms>]
 // Paths: each flag, else its variable (QED64_LEAN_ARTIFACT, QED64_WORK,
-// QED64_STAGING), else the deprecated repo-relative default with one WARNING
-// (docs/CLI-CONTRACT.md "Path resolution").
+// QED64_STAGING), else exit 2 (docs/CLI-CONTRACT.md "Path resolution").
 // (--help; the contract — flags, exit codes, stable output — is docs/CLI-CONTRACT.md)
 
 import { spawn } from "node:child_process";
@@ -46,7 +45,7 @@ import { pipeline } from "node:stream/promises";
 import { StringDecoder } from "node:string_decoder";
 import { createGzip } from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { buildIdOfArtifact, refuseInsidePublic, resolveToolPath, stagingDir, toolPath } from "../toolchain/artifact-paths.mjs";
+import { buildIdOfArtifact, refuseInsidePublic, resolveToolPath, toolPath } from "../toolchain/artifact-paths.mjs";
 import { parseCli } from "./cli.mjs";
 
 // The contract's grammar (cli.mjs; docs/CLI-CONTRACT.md "How the tools bind"), before any side effect:
@@ -441,20 +440,16 @@ async function main() {
   // The runtime identity comes from the artifact that will do the baking,
   // never from a manifest in public/ — a bake must not inherit whatever the
   // served tree happens to say.
-  const artifactDir = resolveToolPath({
-    tool: "bake-snapshot", flag: "artifact", placeholder: "<dir>", value: arg("artifact", null), env: "QED64_LEAN_ARTIFACT",
-    legacy: path.join(root, "pipeline/toolchain/work/build/stage1"), legacyLabel: "pipeline/toolchain/work/build/stage1 under the repo root",
-    holds: (dir) => fs.existsSync(path.join(dir, "bin/lean.wasm")) || fs.existsSync(path.join(dir, "lean.wasm")), needs: "bin/lean.wasm", usage: USAGE,
-  }).path;
+  const artifactDir = resolveToolPath({ tool: "bake-snapshot", flag: "artifact", placeholder: "<dir>", value: arg("artifact", null), env: "QED64_LEAN_ARTIFACT", usage: USAGE }).path;
   const buildId = buildIdOfArtifact(artifactDir);
   if (!buildId) {
     console.error(`bake-snapshot: no lean.wasm under ${artifactDir} — pass --artifact <stage1 dir>`);
     return 2;
   }
+  // QED64_STAGING names a root: --out is <it>/<buildId>/snapshots, so it resolves only now.
   const out = resolveToolPath({
     tool: "bake-snapshot", flag: "out", placeholder: "<dir>", value: arg("out", null), base: root,
-    env: "QED64_STAGING", envTo: (staging) => path.join(staging, buildId, "snapshots"),
-    legacy: stagingDir(root, buildId, "snapshots"), legacyLabel: "work/staging/<buildId>/snapshots under the repo root", usage: USAGE,
+    env: "QED64_STAGING", envTo: (staging) => path.join(staging, buildId, "snapshots"), usage: USAGE,
   }).path;
   refuseInsidePublic(root, out, "bake-snapshot");
 
@@ -472,7 +467,7 @@ async function main() {
   // The runner: --runner, else QED64_RUNNER, else QED64's own node-runner (the
   // default, not deprecated). Checked before --work is created or the paired
   // .snap unlinked.
-  const runner = toolPath({ value: arg("runner", null), env: "QED64_RUNNER", legacy: path.join(root, "pipeline/snapshot/node-runner.mjs") }).path;
+  const runner = toolPath({ value: arg("runner", null), env: "QED64_RUNNER" })?.path ?? path.join(root, "pipeline/snapshot/node-runner.mjs");
   if (!fs.existsSync(runner)) {
     console.error(`bake-snapshot: no runner script ${runner} — pass --runner <script> or set QED64_RUNNER`);
     return 2;
@@ -486,14 +481,8 @@ async function main() {
     return 2;
   }
 
-  // The raw .snap lands here. The default, work/snapshot, is the PAIRED set the
-  // Node probes and the compiler battery load against the served binary — a
-  // bake for any other runtime (a version import, an experiment) must pass
-  // --work <dir> or it silently unpairs them (the binary-pairing invariant, docs/REBUILD.md §3).
-  const work = resolveToolPath({
-    tool: "bake-snapshot", flag: "work", placeholder: "<dir>", value: arg("work", null), base: root, env: "QED64_WORK",
-    legacy: path.join(root, "work/snapshot"), legacyLabel: "work/snapshot under the repo root", usage: USAGE,
-  }).path;
+  // The raw .snap lands in --work, else QED64_WORK, else exit 2: the last path refusal, before the first write.
+  const work = resolveToolPath({ tool: "bake-snapshot", flag: "work", placeholder: "<dir>", value: arg("work", null), base: root, env: "QED64_WORK", usage: USAGE }).path;
   fs.mkdirSync(work, { recursive: true });
   // One bake per --work (takeWorkLock): the last exit-2 check, never taken over.
   const workLockPath = path.join(work, ".bake.lock");

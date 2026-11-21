@@ -2,12 +2,11 @@
 // init sequence, resident-environment compile reuse (ms-scale), JSON
 // diagnostics, error-count return values, and survival after failed proofs.
 //
-// The artifact is QED64_LEAN_ARTIFACT, else (deprecated, with a WARNING) this
-// checkout's pipeline/toolchain/work/build/stage1; without either the suite
-// skips and names the variable. The parse-error test also needs toolchain
-// patch 0010; it skips, and says why, on a runtime that predates it. From a
-// worktree without build outputs, point QED64_LEAN_ARTIFACT at the main
-// checkout's pipeline/toolchain/work/build/stage1.
+// The artifact is QED64_LEAN_ARTIFACT, with no default since contract 5;
+// without it the suite skips and names the variable. The parse-error test also
+// needs toolchain patch 0010; it skips, and says why, on a runtime that
+// predates it. Point QED64_LEAN_ARTIFACT at an adoption's
+// work/adopt/<id>/artifact.
 
 import { describe, expect, test } from "vitest";
 import { execFileSync } from "node:child_process";
@@ -16,12 +15,7 @@ import path from "node:path";
 import { toolPath } from "../../pipeline/toolchain/artifact-paths.mjs";
 
 const root = path.resolve(__dirname, "../..");
-const found = toolPath({
-  env: "QED64_LEAN_ARTIFACT",
-  legacy: path.join(root, "pipeline/toolchain/work/build/stage1"),
-  holds: (dir) => existsSync(path.join(dir, "bin/lean.js")),
-});
-if (found?.source === "default") console.warn(`persistent-path: WARNING — the default artifact ${found.path} is deprecated; set QED64_LEAN_ARTIFACT (docs/CLI-CONTRACT.md)`);
+const found = toolPath({ env: "QED64_LEAN_ARTIFACT" });
 const artifact = found?.path ?? "";
 const haveArtifact = !!found && existsSync(path.join(artifact, "bin/lean.js"));
 
@@ -48,7 +42,7 @@ function wasmCompileParsesInline(): boolean | null {
 }
 
 const skipReason = !haveArtifact
-  ? `no wasm64 runtime ${found ? `at ${artifact}` : "(QED64_LEAN_ARTIFACT is unset and this checkout has no pipeline/toolchain/work/build/stage1)"}: set QED64_LEAN_ARTIFACT to a stage1 dir`
+  ? `no wasm64 runtime ${found ? `at ${artifact}` : "(QED64_LEAN_ARTIFACT is unset)"}: set QED64_LEAN_ARTIFACT to a stage1 dir`
   : null;
 const parseSkipReason =
   skipReason ??
@@ -56,7 +50,7 @@ const parseSkipReason =
     ? `${artifact} predates toolchain patch 0010 (its wasmCompile drops parser ` +
       "diagnostics; lib/lean/Lean/Shell.ilean shows no Parser.parseCommand use), so " +
       "the parse-error assertion cannot hold; set QED64_LEAN_ARTIFACT to the paired " +
-      "stage1 (pipeline/toolchain/work/build/stage1 in the main checkout)"
+      "stage1 (an adoption's work/adopt/<id>/artifact)"
     : null);
 if (skipReason) console.warn(`persistent-path: skipped — ${skipReason}`);
 else if (parseSkipReason) console.warn(`persistent-path: parse-error test skipped — ${parseSkipReason}`);

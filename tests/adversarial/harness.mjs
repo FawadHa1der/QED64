@@ -250,7 +250,7 @@ export async function coolDown({ minFreeGB = Number(arg("cooldown-gb", "6")), ma
 
 /** The battery's argv as run.mjs starts it: the run dir, then each of
  * --snap/--artifact/--lib that run.mjs itself was given (else the battery's
- * own variables and deprecated defaults apply). */
+ * own variables; with neither it refuses, exit 2). */
 export function batteryArgv(dir, get = arg) {
   return ["--run-dir", dir, ...["snap", "artifact", "lib"].flatMap((f) => (get(f, "") ? [`--${f}`, get(f, "")] : []))];
 }

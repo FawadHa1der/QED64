@@ -113,9 +113,9 @@ exit-1 crash with no verdict line.
 `[WASM LSP] header <mode>: key=#[…]` is information only, with no promise:
 the runtime prints it (stderr, which resident-probe echoes in its log), and
 the gate shows it when it is there. As for every tool under the path rule,
-`QED64_LEAN_ARTIFACT` and the rule's two stderr lines (`deprecated-default`,
-`no-path`) are tier 1 too. The rest of resident-probe (its other flags, its
-log lines, the verdict's other keys) stays tier 3.
+`QED64_LEAN_ARTIFACT` and the rule's stderr line (`no-path`) are tier 1 too.
+The rest of resident-probe (its other flags, its log lines, the verdict's
+other keys) stays tier 3.
 `tests/unit/tool-paths.test.ts` ("resident-probe: the kernel gate's
 surface") pins the surface as the gate runs it, with a fake glue and no
 wasm, and adds a `--snapshots` list naming a missing `.snap`. The same file pins
@@ -273,26 +273,19 @@ imports, in `files` and closure.json `pipeline`):
    `--snap-dir`, as each tool has);
 2. else **its environment variable** (the table below). An empty value counts
    as unset. A relative value resolves against the cwd;
-3. else **the old repo-relative default, deprecated**: kept for one downstream
-   re-pin cycle, and used only when it holds (an input: the directory or file
-   exists, an artifact has `bin/lean.js`, bake-snapshot's `bin/lean.wasm`; an
-   output dir always holds, the tool creates it). It prints **exactly one**
-   stderr line per default used, in the policy's form:
-
-   ```
-   <tool>: WARNING — the default --<flag> <where> (<absolute path>) is deprecated; use --<flag> <placeholder> or set <VARIABLE> (docs/CLI-CONTRACT.md)
-   ```
-
-4. else **exit 2, before any side effect**, with one line naming the flag and
+3. else **exit 2, before any side effect**, with one line naming the flag and
    the variable, then the usage line:
 
    ```
-   <tool>: no --<flag> given and <VARIABLE> is unset; the deprecated default <path> has no bin/lean.js — pass --<flag> <placeholder> or set <VARIABLE>
+   <tool>: no --<flag> given and <VARIABLE> is unset — pass --<flag> <placeholder> or set <VARIABLE>
    usage: <synopsis>
    ```
 
-Both lines are markers of each tool that uses the rule (`deprecated-default`,
-`no-path`). An explicit flag or variable is used as given: a missing path there
+That line is a marker of each tool that uses the rule (`no-path`). Its regex
+is frozen, so it keeps the optional group
+`(; the deprecated default (.+) (has no \S+|is absent))?`, which matches the
+lines of contracts 2-4: they named the old default after the variable. An
+explicit flag or variable is used as given: a missing path there
 meets the tool's own check, as before (node-runner's `no-lean-js`,
 bake-snapshot's `no-artifact`, persistent-probe's exit 1). There is no sibling
 checkout fallback any more: node-runner and persistent-probe used to fall back
@@ -301,10 +294,9 @@ step is deleted outright.
 
 Relative flag values resolve against the **current working directory**, with
 these exceptions, which resolve against the **repo root** (the directory two
-levels above the script): bake-snapshot's `--work` and `--out`. The
-deprecated defaults live under the repo root too.
+levels above the script): bake-snapshot's `--work` and `--out`.
 In an installed package "the repo root" is the package root inside
-`node_modules`, which is why the defaults go.
+`node_modules`.
 So from an installed package a relative `--work` or `--out` lands inside
 the package, not under the caller's cwd (`--out out` writes
 `node_modules/qed64/out`), while `QED64_WORK`, `QED64_STAGING` and every
@@ -312,13 +304,15 @@ other relative path flag resolve against the cwd. Pass absolute paths
 there (for example `--out "$PWD/out"`); the behaviour stays, because
 changing it is breaking (open decision 6).
 
-The next cycle removes step 3: a tool with neither the flag nor the variable
-then always takes step 4. Every consumer already passes its paths
-explicitly: lean4game's and the proof sheets' bakes pass `--work` and
-`--out`, and the showcase passes absolute paths. Only QED64's own lanes still
-use the defaults (the compiler battery, `resident-gate.sh`, the integration
-tests); they move to the variables first. The removal lands with the next
-runtime adoption, together with the prelude change.
+Contracts 2-4 (2026-10-06 to 2026-11-21) had one more step between the
+variable and the refusal: the old repo-relative default
+(`pipeline/toolchain/work/build/stage1`, `work/snapshot`, `work/runner`,
+`work/lib-tree`, `work/staging/<buildId>/snapshots`, and the compiler
+battery's `work/snapshot/mathlib.snap` and `work/lib-tree-slim`), used with
+one `deprecated-default` WARNING when it held. Contract 5 removed that step
+after its re-pin window (architecture review R9a, with the
+lean-v4.36.0-e4ef493 adoption; see the changelog), so a checkout that still
+holds those directories gets the same exit 2.
 
 ### Exit codes
 
@@ -351,9 +345,9 @@ The QED64 lanes outside SPECS use the same rule with their own variables:
 
 | Variable | Read by | Meaning |
 |---|---|---|
-| `QED64_MATHLIB_SNAP` | `tests/adversarial/compiler-battery.mjs` (`--snap`) | The raw Mathlib `.snap` under test (deprecated default `work/snapshot/mathlib.snap`). With `QED64_LEAN_ARTIFACT` and `QED64_LIB_TREE` (deprecated defaults `pipeline/toolchain/work/build/stage1`, `work/lib-tree-slim`) it is the battery's pairing; `run.mjs` forwards `--snap/--artifact/--lib`. |
-| `QED64_SNAP_DIR` | `pipeline/snapshot/resident-probe.mjs` (`--snap-dir`; the flag is tier 1, the variable is tier 3), `tests/integration/lean-options.test.ts` | The dir holding `<name>.snap` (deprecated default `work/snapshot`). lean-options.test.ts passes it as `--snap-dir`; unset, it passes `QED64_INIT_SNAP`'s directory, and takes the deprecated default only when both are unset. |
-| `QED64_INIT_SNAP` | `tests/integration/fileworker-exit.test.ts`, `tests/integration/lean-options.test.ts` (its directory, when `QED64_SNAP_DIR` is unset) | The init `.snap` (deprecated default `work/snapshot/init.snap`). The integration tests skip, naming the variable, when it or the artifact is absent. |
+| `QED64_MATHLIB_SNAP` | `tests/adversarial/compiler-battery.mjs` (`--snap`) | The raw Mathlib `.snap` under test. With `QED64_LEAN_ARTIFACT` and `QED64_LIB_TREE` it is the battery's pairing (with neither the flags nor the variables the battery refuses, exit 2); `run.mjs` forwards `--snap/--artifact/--lib`. |
+| `QED64_SNAP_DIR` | `pipeline/snapshot/resident-probe.mjs` (`--snap-dir`; the flag is tier 1, the variable is tier 3), `tests/integration/lean-options.test.ts` | The dir holding `<name>.snap`. lean-options.test.ts passes it as `--snap-dir`; unset, it passes `QED64_INIT_SNAP`'s directory, and skips when both are unset. |
+| `QED64_INIT_SNAP` | `tests/integration/fileworker-exit.test.ts`, `tests/integration/lean-options.test.ts` (its directory, when `QED64_SNAP_DIR` is unset) | The init `.snap`. The integration tests skip, naming the variable, when it or the artifact is absent. |
 
 Other `QED64_*` variables belong to shell lanes, not to these tools:
 `QED64_ADOPT_IGNORE_DISK`, `QED64_PUBLIC_DIR` (the served tree it compares
@@ -413,11 +407,11 @@ usage: bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <di
 |---|---|---|
 | `--name <name>` | `init` | Snapshot name: `<work>/<name>.snap`, `<name>.<digest16>.snapz` and the index entry. It must match `^[A-Za-z0-9][A-Za-z0-9._-]*$` (a letter or digit, then letters, digits, `.`, `_` or `-`); any other refuses (`refuse-name`, exit 2) before any side effect, since 2026-11-01. |
 | `--probe <lean source>` | `#check (2 + 2 : Nat)` | The baked file. Its import lines become the entry's `imports`, which is the env-cache key. |
-| `--artifact <dir>` | `$QED64_LEAN_ARTIFACT`, else (deprecated) `pipeline/toolchain/work/build/stage1` under the repo root when it has `bin/lean.wasm`, else exit 2 | The stage1 dir whose `bin/lean.wasm` bakes and is stamped as `runtime`. It is always passed to the runner. Resolves against the cwd. |
+| `--artifact <dir>` | `$QED64_LEAN_ARTIFACT`, else exit 2 | The stage1 dir whose `bin/lean.wasm` bakes and is stamped as `runtime`. It is always passed to the runner. Resolves against the cwd. |
 | `--lib <olean tree>` | the runner's `<artifact>/lib/lean` | The tree mounted at `/lib/lean`. Passed to the runner as given, so it resolves against the cwd. An explicit `--lib` that is not a directory refuses (`no-lib`, exit 2) before `<work>` is touched and the paired `.snap` unlinked, since 2026-11-01 (before, the runner failed on it after). |
 | `--reserve <bytes>` | `3758096384` (3.5 GiB) | `LEAN_COMPACTOR_RESERVE` for the runner. |
-| `--work <dir>` | `$QED64_WORK`, else (deprecated) `work/snapshot` under the repo root | Holds the raw `.snap` and `probe.lean`. **The deprecated default is the PAIRED set** the probes and the compiler battery load: a bake for any other runtime must pass `--work`. Resolves against the repo root. One bake per `--work` at a time: `<work>/.bake.lock` holds the bake's pid and then its runner's, and is never taken over (side effect 3; since 2026-11-01). |
-| `--out <dir>` | `<$QED64_STAGING>/<buildId>/snapshots`, else (deprecated) `work/staging/<buildId>/snapshots` under the repo root | Holds the staged `.snapz`, `index.json` and its per-build copy `index.<buildId>.json`. Refused inside `public/`. Resolves against the repo root. |
+| `--work <dir>` | `$QED64_WORK`, else exit 2 | Holds the raw `.snap` and `probe.lean`. Resolves against the repo root. One bake per `--work` at a time: `<work>/.bake.lock` holds the bake's pid and then its runner's, and is never taken over (side effect 3; since 2026-11-01). |
+| `--out <dir>` | `<$QED64_STAGING>/<buildId>/snapshots`, else exit 2 | Holds the staged `.snapz`, `index.json` and its per-build copy `index.<buildId>.json`. Refused inside `public/`. Resolves against the repo root. |
 | `--roots <A,B,…>` | none | Module roots the entry serves (docs/EMBEDDING.md §8): the page boots and widens to it for a header naming one. Absent: the legacy rule (an entry named `mathlib` serves the umbrella roots). |
 | `--label <text>` | none | The entry's human name for the page's pill and boot card. |
 | `--initial-bytes <bytes>` | none | The initial Memory64 commit when the entry is loaded (else 2 GiB with any non-base entry). |
@@ -448,8 +442,8 @@ usage: bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <di
   `panic`, `runtime-trap`, `exception`. Since 2026-11-01 it decides the
   failure guard (side effect 6) and D6's notice (next bullet).
 - **Lean failure lines (D6, decided 2026-11-01).**
-  - Now (contract 4, the notice): when the run printed a failure line and its
-    `.snap` is complete (every probe.lean message is printed before the
+  - Now (since contract 4, the notice): when the run printed a failure line
+    and its `.snap` is complete (every probe.lean message is printed before the
     save), the bake prints the `notice` WARNING and one `verdict <json>` line
     on stderr before compressing, then compresses, indexes and exits 0 as
     before. The verdict is
@@ -457,10 +451,11 @@ usage: bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <di
     the first failure line's kind, its stream and its line number in that
     stream, the snapshot name and the raw `.snap` size.
   - After every consumer (lean4game, the proof sheets, the showcase) has
-    re-pinned past the notice, at the next runtime release (contract 5, the
-    flip): a failure line and then `--quiet-ms` of quiet stop the runner; the
-    bake prints the verdict, exits **1**, compresses and indexes nothing, and
-    keeps the raw `.snap`. Exit 1, not a new code: 3 stays the infrastructure
+    re-pinned past the notice, at the first runtime release after that (a
+    later contract, the flip; not contract 5: lean4game's pin 73d7f3b and the
+    showcase's 521cf3f predate the notice): a failure line and then
+    `--quiet-ms` of quiet stop the runner; the bake prints the verdict, exits
+    **1**, compresses and indexes nothing, and keeps the raw `.snap`. Exit 1, not a new code: 3 stays the infrastructure
     refusal ("Exit codes"), and the `verdict` line tells a Lean failure from a
     runner crash (both are class 1).
   - Only probe.lean's own error diagnostics and the runtime's failure lines
@@ -522,8 +517,7 @@ usage: bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <di
 | no-lib | stderr | `^bake-snapshot: no olean tree (.+) — pass --lib <olean tree> \(the tree mounted at \/lib\/lean\)$` (exit 2, since 2026-11-01) |
 | work-locked | stderr | `^bake-snapshot: --work (.+) is in use \(lock (.+) held by (.+)\); a lock is never taken over: once no bake uses (.+), remove it and rerun$` (exit 2, since 2026-11-01; the holder is `bake pid N (running on this host)` or `(not running on this host)`, then ` and runner pid M (…)` once the runner's pid is recorded, or `a holder it cannot read (…)`) |
 | build-env | stdout | `^build environment: node (v\S+), zlib (\S+), shared zlib (\S+)$` (after `baking`, since 2026-11-01) |
-| deprecated-default | stderr | `^(\S+): WARNING — the default --(\S+) (.+) \((.+)\) is deprecated; use --\S+ \S+ or set (\w+) \(docs\/CLI-CONTRACT\.md\)$` (once per deprecated default used: `--artifact`, `--out`, `--work`) |
-| no-path | stderr | `^(\S+): no --(\S+) given and (\w+) is unset(; the deprecated default (.+) (has no \S+\|is absent))? — pass --\S+ \S+ or set \w+$` (then `usage: …`, exit 2) |
+| no-path | stderr | `^(\S+): no --(\S+) given and (\w+) is unset(; the deprecated default (.+) (has no \S+\|is absent))? — pass --\S+ \S+ or set \w+$` (then `usage: …`, exit 2; `--artifact`, `--out`, `--work`) |
 
 The runner's output (node-runner and Lean) is interleaved on both streams.
 
@@ -531,7 +525,7 @@ The runner's output (node-runner and Lean) is interleaved on both streams.
 |---|---|
 | 0 | Baked: the `.snap` complete, compressed, and the index upserted (the runner is stopped once its `.snap` is complete, `completed`). **It is not yet a verdict on the probe's Lean messages:** the header snapshot is saved before Lean returns on errors. A failure line adds the `notice` WARNING and a `verdict` line (stderr); after one downstream re-pin such a bake exits 1 without indexing ("Lean failure lines", D6). Read the `verdict` line; the showcase's `judge-bake.mjs` judges the log. |
 | 1 | After the bake started: the runner exited non-zero (`runner-exit`), was killed by a signal this bake did not send (`runner-signal`) or could not start; no `.snap` was produced (`no-snap`, after a runner that exited 0 or after `failed-quiet`: a failure line and then `--quiet-ms` of quiet; or `gave-up` alone, with no `no-snap` line: nothing complete within `--give-up-ms`); compressing failed; or the index could not be written (unreadable, corrupt, foreign or unpaired under the lock, its lock held past the wait, or a failed write). A written `.snapz` is kept and its entry printed (`unindexed entry <json>` on stderr). |
-| 2 | Refused before the runner started: no `--artifact`, `QED64_LEAN_ARTIFACT` or deprecated default (`no-path`), no `lean.wasm` under the artifact, `--out` inside `public/`, an index paired with another runtime or with none, a malformed `--roots` or `--initial-bytes`, or a malformed `--stable-ms` / `--quiet-ms` / `--give-up-ms` (each a positive whole number of milliseconds, at most 2147483647), a `--runner` / `QED64_RUNNER` script that does not exist (`no-runner`), an unreadable or corrupt `index.json` (`refuse-index-unreadable`, `refuse-index-corrupt`: only a missing one is a new index), a bad `--name` (`refuse-name`) or `--entry-fields`, an explicit `--lib` that is not a directory (`no-lib`), or a `<work>/.bake.lock` that is held (`work-locked`) or cannot be created. |
+| 2 | Refused before the runner started: no `--artifact` and no `QED64_LEAN_ARTIFACT`, no `--out` and no `QED64_STAGING`, or no `--work` and no `QED64_WORK` (`no-path`; the last two since contract 5), no `lean.wasm` under the artifact, `--out` inside `public/`, an index paired with another runtime or with none, a malformed `--roots` or `--initial-bytes`, or a malformed `--stable-ms` / `--quiet-ms` / `--give-up-ms` (each a positive whole number of milliseconds, at most 2147483647), a `--runner` / `QED64_RUNNER` script that does not exist (`no-runner`), an unreadable or corrupt `index.json` (`refuse-index-unreadable`, `refuse-index-corrupt`: only a missing one is a new index), a bad `--name` (`refuse-name`) or `--entry-fields`, an explicit `--lib` that is not a directory (`no-lib`), or a `<work>/.bake.lock` that is held (`work-locked`) or cannot be created. |
 | 129 | SIGHUP received before the index was written: forwarded to the runner (SIGKILL 10 s later); no index write. A `.snapz` already in place is kept and its entry printed. |
 | 130 | SIGINT (Ctrl-C), likewise. |
 | 143 | SIGTERM, likewise. |
@@ -539,10 +533,13 @@ The runner's output (node-runner and Lean) is interleaved on both streams.
 **Side effects, in order:**
 
 1. Reads and hashes `<artifact>/bin/lean.wasm`.
-2. Reads `<out>/index.json`: a missing one is a new index; an unreadable or
+2. Resolves `--out` (with neither it nor `QED64_STAGING`: `no-path`, exit 2;
+   it comes after step 1 because the variable's path needs the buildId) and
+   reads `<out>/index.json`: a missing one is a new index; an unreadable or
    corrupt one is refused (`refuse-index-*`, exit 2) and never replaced, since
    rewriting it would drop every sibling entry. Then checks the runner script
-   exists and that an explicit `--lib` is a directory. Every refusal but the
+   exists and that an explicit `--lib` is a directory, and resolves `--work`
+   (with neither it nor `QED64_WORK`: `no-path`, exit 2). Every refusal but the
    `--work` lock's happens here, before anything is written (`--name`,
    `--roots`, `--initial-bytes`, `--stable-ms`, `--quiet-ms`, `--give-up-ms`
    and `--entry-fields` are checked first).
@@ -653,8 +650,8 @@ usage: snapshot-probe.mjs (--snap <file> | --fresh-import --lib <tree>) (--probe
 | `--fresh-import` | off | No snapshot: the probe's header is imported from `--lib` (the slim-bake differential audit). |
 | `--probe-file <file>` | — | The Lean file to compile after the load. **Required, unless `--probe` is given.** |
 | `--probe <source>` | — | The probe text inline. Read only when `--probe-file` is absent. |
-| `--lib <tree>` | `$QED64_LIB_TREE`, else (deprecated) `work/lib-tree` under the repo root when it exists, else exit 2 | The tree mounted at `/lib/lean`. |
-| `--artifact <dir>` | `$QED64_LEAN_ARTIFACT`, else (deprecated) `pipeline/toolchain/work/build/stage1` under the repo root when it has `bin/lean.js`, else exit 2 | The dir holding `bin/lean.js` and `bin/lean.wasm`. |
+| `--lib <tree>` | `$QED64_LIB_TREE`, else exit 2 | The tree mounted at `/lib/lean`. |
+| `--artifact <dir>` | `$QED64_LEAN_ARTIFACT`, else exit 2 | The dir holding `bin/lean.js` and `bin/lean.wasm`. |
 | `--budget-ms <ms>` | `90000` | The compile budget. A slower compile means the load seeded the wrong env-cache key. |
 | `--via-mem` | off | Streams the snapshot into a wasm-malloc'd buffer and loads it with `lean_wasm_load_snapshot_mem`: the browser's path. **Pass it**: without it the probe loads through the deprecated path loader (one WARNING, below). |
 | `--via-memfs` | off | **Deprecated** (one WARNING, below): copies the snapshot into MEMFS in 64 MiB chunks first, then loads it with the path loader `lean_wasm_load_snapshot`. |
@@ -727,14 +724,13 @@ a larger one.
 | lean-stdout | stdout | `^\[lean:stdout\] (.*)$` (with `--dump-messages`; Lean's JSON messages) |
 | abort | stderr | `^ABORT: (.*)$` |
 | deprecated-loader | stderr | `^snapshot-probe: WARNING — (.+) is deprecated; pass --via-mem \(lean_wasm_load_snapshot_mem, the browser's path\) \(docs\/CLI-CONTRACT\.md\)$` (without `--via-mem`, or with `--via-memfs`; group 1 names the loader) |
-| deprecated-default | stderr | `^(\S+): WARNING — the default --(\S+) (.+) \((.+)\) is deprecated; use --\S+ \S+ or set (\w+) \(docs\/CLI-CONTRACT\.md\)$` (`--artifact`, `--lib`) |
-| no-path | stderr | `^(\S+): no --(\S+) given and (\w+) is unset(; the deprecated default (.+) (has no \S+\|is absent))? — pass --\S+ \S+ or set \w+$` |
+| no-path | stderr | `^(\S+): no --(\S+) given and (\w+) is unset(; the deprecated default (.+) (has no \S+\|is absent))? — pass --\S+ \S+ or set \w+$` (`--artifact`, `--lib`) |
 
 | Exit | Meaning |
 |---|---|
 | 0 | `SNAPSHOT PROBE PASS`. |
 | 1 | `SNAPSHOT PROBE FAIL`: the load failed, the probe has errors, or it blew the budget. Also a crash before the runtime started, such as an unreadable `--probe-file` or a missing `lean.js`. |
-| 2 | Usage: no snapshot source, or no probe; a `--watchdog-ms` that is not a whole number; or no `--artifact` / `--lib`, its variable unset and no deprecated default (`no-path`). |
+| 2 | Usage: no snapshot source, or no probe; a `--watchdog-ms` that is not a whole number; or no `--artifact` / `--lib` and its variable unset (`no-path`). |
 | 3 | The wasm runtime aborted (the legacy overload). |
 | killed by SIGKILL | The watchdog fired (after its one `watchdog` line), or the caller killed the probe. |
 
@@ -1077,8 +1073,8 @@ usage: node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--] <lea
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--artifact <dir>` | `$QED64_LEAN_ARTIFACT`, else (deprecated) `pipeline/toolchain/work/build/stage1` under the repo root when it has `bin/lean.js`, else exit 2 (the sibling-checkout fallback is deleted) | The dir holding `bin/lean.js`, `bin/lean.wasm` and `lib/lean`. |
-| `--work <dir>` | `$QED64_WORK`, else (deprecated) `work/runner` under the repo root | Mounted read-write at `/work`, which is Lean's cwd. Created if absent. |
+| `--artifact <dir>` | `$QED64_LEAN_ARTIFACT`, else exit 2 (the sibling-checkout fallback is deleted) | The dir holding `bin/lean.js`, `bin/lean.wasm` and `lib/lean`. |
+| `--work <dir>` | `$QED64_WORK`, else exit 2 | Mounted read-write at `/work`, which is Lean's cwd. Created if absent. |
 | `--lib <dir>` | `<artifact>/lib/lean` | Mounted at `/lib/lean`. |
 | `[--] <lean args…>` | — | Lean's own arguments (see "Passthrough"). |
 
@@ -1095,14 +1091,13 @@ usage: node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--] <lea
 | abort | stderr | `^ABORT: (.*)$` |
 | no-lean-js | stderr | `^error: (.+) not found — pass --artifact or set QED64_LEAN_ARTIFACT$` |
 | no-lib | stderr | `^error: (.+) not found$` |
-| deprecated-default | stderr | `^(\S+): WARNING — the default --(\S+) (.+) \((.+)\) is deprecated; use --\S+ \S+ or set (\w+) \(docs\/CLI-CONTRACT\.md\)$` (`--artifact`, `--work`) |
-| no-path | stderr | `^(\S+): no --(\S+) given and (\w+) is unset(; the deprecated default (.+) (has no \S+\|is absent))? — pass --\S+ \S+ or set \w+$` |
+| no-path | stderr | `^(\S+): no --(\S+) given and (\w+) is unset(; the deprecated default (.+) (has no \S+\|is absent))? — pass --\S+ \S+ or set \w+$` (`--artifact`, `--work`) |
 
 | Exit | Meaning |
 |---|---|
 | 0 | Lean exited 0. This is rare: since patch 0031 the process normally stays alive after `main` returns. |
 | 1 | Lean's own non-zero exit code, passed through when the process does exit. |
-| 2 | `lean.js` or the library tree was not found, or no `--artifact`, `QED64_LEAN_ARTIFACT` or deprecated default (`no-path`). |
+| 2 | `lean.js` or the library tree was not found, or no `--artifact` and no `QED64_LEAN_ARTIFACT`, or no `--work` and no `QED64_WORK` (`no-path`; `--work` since contract 5). |
 | 3 | The wasm runtime aborted (the legacy overload). |
 
 **Side effects:**
@@ -1110,7 +1105,8 @@ usage: node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--] <lea
 0. Without `--stack-size`, re-execs itself with `--stack-size=8192` (same
    PID; "Runtime").
 1. Checks the artifact and the library tree first.
-2. Resolves `--work` and creates it (`mkdir -p`) only once both exist.
+2. Resolves `--work` (else `QED64_WORK`, else exit 2, nothing created) and
+   creates it (`mkdir -p`) only once both exist.
 3. Boots wasm with NODEFS mounts. The artifact dir is also mirrored at its own
    host path inside the VFS.
 4. Does not exit after `main` returns.
@@ -1136,7 +1132,7 @@ usage: persistent-probe.mjs [--artifact <dir>]
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--artifact <dir>` | `$QED64_LEAN_ARTIFACT`, else (deprecated) `pipeline/toolchain/work/build/stage1` under the repo root when it has `bin/lean.js`, else exit 2 | The stage1 dir. Its `lib/lean` is mounted at `/lib/lean`. |
+| `--artifact <dir>` | `$QED64_LEAN_ARTIFACT`, else exit 2 | The stage1 dir. Its `lib/lean` is mounted at `/lib/lean`. |
 
 - **Environment:** `QED64_LEAN_ARTIFACT` (the path rule).
 - **Inputs:** the artifact.
@@ -1149,14 +1145,13 @@ usage: persistent-probe.mjs [--artifact <dir>]
 | parse-swallowed | stdout | `^PARSE-ERROR-SWALLOWED ` |
 | parse-fixed | stdout | `runtime defect is FIXED` |
 | abort | stderr | `^ABORT: (.*)$` |
-| deprecated-default | stderr | `^(\S+): WARNING — the default --(\S+) (.+) \((.+)\) is deprecated; use --\S+ \S+ or set (\w+) \(docs\/CLI-CONTRACT\.md\)$` |
 | no-path | stderr | `^(\S+): no --(\S+) given and (\w+) is unset(; the deprecated default (.+) (has no \S+\|is absent))? — pass --\S+ \S+ or set \w+$` |
 
 | Exit | Meaning |
 |---|---|
 | 0 | `PERSISTENT PROBE PASS`. |
 | 1 | `PERSISTENT PROBE FAIL`, or the artifact is unreadable (an unhandled ENOENT before the runtime starts). |
-| 2 | No `--artifact`, `QED64_LEAN_ARTIFACT` unset and no deprecated default (`no-path`); nothing booted. New in contract 2: that case used to fall through to the sibling-checkout path and crash with 1. |
+| 2 | No `--artifact` and `QED64_LEAN_ARTIFACT` unset (`no-path`); nothing booted. New in contract 2: that case used to fall through to the sibling-checkout path and crash with 1. |
 | 3 | The wasm runtime aborted (the legacy overload). |
 
 **Side effects:** boots wasm. It writes no files.
@@ -1177,9 +1172,9 @@ usage: resident-probe.mjs [--artifact <stage1>] [--lib <tree>] [--budget-ms 1800
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--artifact <dir>` | `$QED64_LEAN_ARTIFACT`, else (deprecated) `pipeline/toolchain/work/build/stage1` under the repo root when it has `bin/lean.js`, else exit 2 | The stage1 dir. Its `lib/lean` is mounted at `/lib/lean` unless `--lib` names a tree. |
+| `--artifact <dir>` | `$QED64_LEAN_ARTIFACT`, else exit 2 | The stage1 dir. Its `lib/lean` is mounted at `/lib/lean` unless `--lib` names a tree. |
 | `--lib <tree>` | `<artifact>/lib/lean` | The olean tree mounted at `/lib/lean`, which is `LEAN_PATH`. A runtime-only artifact has none, so it needs this flag. Not checked before the run: an absent tree, the default included, is an exit-1 crash with no verdict line and no path named (the exits, below). A present tree's contents are not checked: a header a snapshot covers runs even on an empty one. |
-| `--snap-dir <dir>` | `$QED64_SNAP_DIR` (tier 3), else (deprecated) `work/snapshot` under the repo root when it exists, else exit 2 | The directory holding `<name>.snap`. |
+| `--snap-dir <dir>` | `$QED64_SNAP_DIR` (tier 3), else exit 2 | The directory holding `<name>.snap`. |
 | `--snapshots <a,b>` | `init`; `init,mathlib` with `--mathlib` or `--probe-file` | Any comma-separated list of names (each trimmed, empty ones dropped): the `<name>.snap` files under `--snap-dir` seeded into the env cache, in load order. Nothing adds `init` (the page loads it first). A missing one is no refusal (below). |
 | `--budget-ms <ms>` | `180000` | The run's budget; past it, a FAIL verdict. |
 | `--mathlib` | off | The built-in Mathlib probe instead of the Init one: PASS when progress drains with no error diagnostic. |
@@ -1208,7 +1203,6 @@ usage: resident-probe.mjs [--artifact <stage1>] [--lib <tree>] [--budget-ms 1800
 | message | stdout | `^\{"caption":"","severity":"[^"]+","pos":\{"line":\d+,"column":\d+\},"endPos":\{"line":\d+,"column":\d+\},"data":".*"\}$` |
 | compile | stdout | `^compile: tag=0 elapsed=(\d+)ms errors=(\d+)$` |
 | verdict | stdout | `^RESIDENT PROBE (PASS\|FAIL) (\{.*\})$` |
-| deprecated-default | stderr | `^(\S+): WARNING — the default --(\S+) (.+) \((.+)\) is deprecated; use --\S+ \S+ or set (\w+) \(docs\/CLI-CONTRACT\.md\)$` |
 | no-path | stderr | `^(\S+): no --(\S+) given and (\w+) is unset(; the deprecated default (.+) (has no \S+\|is absent))? — pass --\S+ \S+ or set \w+$` |
 
 | Exit | Meaning |
@@ -1446,23 +1440,28 @@ output, as QED64's own gate did.
 | 4 | 2026-11-15 | Recorded for consumers, **no tool changed** (architecture review R10, decided 2026-11-01): QED64's `pipeline/release/adopt-release.sh --gate` runs the lean4-wasm64 gate BELOW the bakes, once, with `--mathlib-lib $W/lib-tree-slim`, `--resident-probe pipeline/snapshot/resident-probe.mjs` and `--resident-snap-dir $W/snapshot`, so the gate's covered cell runs on the raw snapshots just baked. The flags first ship in the tools of lean-v4.35.0-0bf1fb2 (the kernel moved block 7 into that cut, ahead of the v4.36 one); an older gate ignores them and would pass without those cells, so `--gate` first reads the gate's usage for them and refuses without, saying how to run the release's own tools. | ops, no tool change |
 | 4 | 2026-11-20 | Recorded for consumers (kernel patch 0045, architecture review R11a, first in lean-v4.36.0-e4ef493): **no flag, default, marker, exit or forwarded variable changed**. `bake-snapshot --allow-legacy-imports` and an inherited `QED64_ALLOW_LEGACY_IMPORTS` still reach the runner as `1`, and node-runner still forwards the variable, but no wasm runtime ever acted on it (patch 0030 tolerates legacy oleans on wasm unconditionally), and from 0045 on, the runtime does not read it. With `--via-mem`, `snapshot-probe --init-flags <n>` is still passed as `lean_wasm_load_snapshot_mem`'s `flags`; runtimes from 0045 on ignore it and every load runs the `[init]` replay, while earlier ones, lean-v4.35.0-0bf1fb2 included, replay only when bit 0 is set, so the default stays `1`. All three stay frozen and accepted; retiring them follows the stability policy. No consumer needs to change anything: the proof sheets pass the flag, the showcase's bake sets the variable, and the compiler battery passes `--init-flags 1`. The environment table, bake-snapshot's and snapshot-probe's flag rows and node-runner's Environment line say so, as do the SPEC docs in `cli.mjs` that every `--help` text is generated from. | docs and help text, no flag or output change |
 | 4 | 2026-11-21 | **The inline cli-contract preludes become imports of `cli.mjs`** (architecture review R9a, plan B3; batched with the lean-v4.36.0-e4ef493 adoption because an edit of `node-runner.mjs` rebakes the proof sheets). bake-snapshot, snapshot-probe, node-runner, persistent-probe, pack and olean-imports import `parseCli` instead of carrying a generated copy of `cliContract`, their spec and their help; olean-imports calls it inside its main-module check, so importing the module stays side-effect-free. Flags, help texts, WARNINGs, usage lines and exits are byte-identical. `cli.mjs --check-preludes` and `--write-preludes` are removed (no consumer ran them; G0 drops the step), and SPECS lose `binding` (`--print-specs` too; no consumer reads it). A tool copied without `cli.mjs` beside it no longer runs (`ERR_MODULE_NOT_FOUND`); no consumer copies one (lean4game and the proof sheets run the installed package or a checkout, the showcase its submodule or pin worktree). `node-runner.mjs`'s bytes change: the proof sheets rebake every entry at their next re-pin, which the v4.36 runtime forces anyway; their fingerprint hashes only that file, not `cli.mjs`. | no flag, output or exit change; tooling removed |
+| 5 | 2026-11-21 | **Breaking, so contract 5: the path rule's step 3 is removed** (architecture review R9a; deprecated since contract 2, 0cbe735, 2026-10-06). With neither the flag nor its variable, bake-snapshot (`--artifact`, `--out`, `--work`), node-runner (`--artifact`, `--work`), snapshot-probe (`--artifact`, `--lib`), persistent-probe (`--artifact`) and resident-probe (`--artifact`, `--snap-dir`; its tier-1 surface, so the kernel session is told before this lands) exit 2 before any side effect with `no-path` and the usage line, even where the old repo-relative default exists: no tool under the path rule reads `pipeline/toolchain/work/build/stage1`, `work/snapshot`, `work/runner`, `work/lib-tree` or `work/staging/<buildId>/snapshots` by default any more. New exit-2 causes: a bake without `--out`/`QED64_STAGING` or `--work`/`QED64_WORK`, node-runner without `--work`/`QED64_WORK` (those output defaults always resolved). The `deprecated-default` marker leaves SPECS; `no-path` prints no `; the deprecated default …` part and its regex is unchanged. bake-snapshot's `--runner` default stays. QED64's lanes take the variables: the compiler battery (`--snap/--artifact/--lib` or `QED64_MATHLIB_SNAP`/`QED64_LEAN_ARTIFACT`/`QED64_LIB_TREE`), `resident-gate.sh` (`QED64_BATTERY_ARGS` or those) and the integration tests (they skip, naming the variable). Consumers (read 2026-11-21): every pin carries the contract-2 WARNING (lean4game 73d7f3b; the proof sheets f2b623a and 37ff491; the showcase 521cf3f and 58ebbad), and every call passes its paths (lean4game's bake `--artifact --lib --work --out` and snapshot-probe `--artifact --snap --lib`; the proof sheets' bake `--artifact --lib --work --out` and resident-probe `--artifact --lib --snap-dir`; the showcase's `bake.sh`, `run-e2.sh` and `exact-header.mjs`, absolute paths; the lean4-wasm64 gate's resident-probe `--artifact --snap-dir`); none parses either line. Not in contract 5: D6's flip (the 2026-11-01 notice row named it contract 5) and R11a's loader removal; lean4game 73d7f3b and the showcase 521cf3f carry neither 439a57c nor cbf02af. | breaking (defaults removed after their window) |
 
 ## Open decisions
 
 These are recorded here, not decided:
 
 1. **Make unknown flags fatal** (exit 2) after one re-pin cycle of WARNINGs.
-   A typo such as `--wrok` currently falls back to the default, and for
-   bake-snapshot the default `--work` is the paired set.
+   A mistyped path flag such as `--wrok` is a WARNING (an unknown flag,
+   ignored); the tool then takes the variable, else refuses with `no-path`
+   (since contract 5 there is no default to fall back to).
 2. **Give a wasm ABORT its own exit code** in node-runner, snapshot-probe and
    persistent-probe, so that 3 means only "infrastructure refusal". The
    compiler battery and the showcase's exact-header read the text, not the
    code, but it is still a breaking change.
 3. **Decided 2026-11-01 (D6): bake-snapshot exits 1 when the runner printed
    a Lean failure line**, using its own classifier (supervised-run's rule
-   scoped to probe.lean). A notice now (the `notice` and `verdict` lines),
-   exit 1 after one re-pin cycle, at the next runtime release; see
-   bake-snapshot, "Lean failure lines". The showcase's `judge-bake.mjs`
+   scoped to probe.lean). A notice now (the `notice` and `verdict` lines,
+   since contract 4), exit 1 after one re-pin cycle, at the first runtime
+   release after every consumer has re-pinned past the notice (a later
+   contract, the flip; not contract 5: lean4game's pin 73d7f3b and the
+   showcase's 521cf3f predate the notice); see bake-snapshot, "Lean failure
+   lines". The showcase's `judge-bake.mjs`
    exists because it does not yet (its J1 regex and J3's exit half can go at
    the flip).
 4. **Done 2026-11-21 (architecture review R9a).** lean4game runs the
@@ -1477,7 +1476,7 @@ These are recorded here, not decided:
 6. **Unify path resolution.** bake-snapshot's `--work`/`--out` resolve a
    relative flag value against the repo root, and everything else (variables
    included) against the cwd. Unifying
-   them is breaking. Once the deprecated defaults are gone (next cycle), the
+   them is breaking. Since contract 5 (the deprecated defaults are gone) the
    repo root matters only for these relative values.
 7. **Switch to last-wins for repeated flags,** the common convention.
    First-wins is the legacy behaviour.

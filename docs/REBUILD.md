@@ -354,9 +354,9 @@ cd <qed64-wt-a3> && QED64_BATTERY_ARGS="--artifact $W/artifact --snap $W/snapsho
 ```
 
 (or `QED64_LEAN_ARTIFACT`, `QED64_MATHLIB_SNAP`, `QED64_LIB_TREE`). Without
-them the battery falls back to the deprecated stage1 + `work/snapshot`,
-the runtime being replaced, and passes against it. Then the two crash
-gauntlets against `tests/adversarial/resident-url.sh` in that checkout. One gate at a time:
+them the battery refuses (exit 2) and the gate prints its REFUSED line.
+Then the two crash gauntlets against `tests/adversarial/resident-url.sh` in
+that checkout. One gate at a time:
 two concurrent runs kill each other's browsers. The kernel commit must be on
 `origin/qed64-wasm64` first.
 
@@ -426,21 +426,11 @@ touches, in this order:
    is adopted with `pipeline/release/adopt-release.sh --rebuild-umbrella`
    (§3): it stages the new packs with the runtime and snapshots, bakes from
    `$W` trees, and writes the raw `.snap` files to `$W/snapshot`, never
-   `work/snapshot` (the set the compiler battery and the Node probes load
-   against the SERVED binary). After landing, either point the battery and
-   the Node probes at the served pairing explicitly (`--artifact/--snap/--lib`, or
+   `work/snapshot`. After landing, point the battery and the Node probes at
+   the served pairing explicitly (`--artifact/--snap/--lib`, or
    `QED64_LEAN_ARTIFACT`, `QED64_MATHLIB_SNAP`, `QED64_LIB_TREE`: docs/TESTING.md
-   "Environment"), or make the toolchain working directory mirror what is
-   served, so their deprecated defaults (`pipeline/toolchain/work/build/stage1`,
-   `work/snapshot`, `work/lib-tree-slim`; one WARNING each, gone next cycle)
-   test the served pairing: install `$W/artifact`'s `bin/` and `lib/lean`
-   into `pipeline/toolchain/work/build/stage1` **with `bin/package.json` =
-   `{ "type": "commonjs" }`** (the fetch writes it into `$W/artifact/bin`; the
-   glue's pthread workers `require` it, and under this repo's `"type":
-   "module"` a bare `.js` is ESM and every probe dies with "require is not
-   defined"), and move `$W/{lib-tree,lib-tree-slim,core-lib-slim}` and
-   `$W/snapshot/{init,mathlib}.snap` into `work/` (keep the previous sets
-   aside as `*-<old version>`).
+   "Environment"); since contract 5 none of them reads
+   `pipeline/toolchain/work/build/stage1` or `work/` by default.
 6. lean4game installs qed64 at its own pin (a git dependency in
    `client/package.json`) and has its own kernel pin and build lane
    (`wasm/build-from-source.sh` there); it is a separate bump.

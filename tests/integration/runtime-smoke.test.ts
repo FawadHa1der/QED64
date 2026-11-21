@@ -13,14 +13,13 @@
 // kept-alive runner once the target is written and the output has gone quiet.
 // `status` below is that verdict: 0 done, 1 failed.
 //
-// The artifact tree is QED64_LEAN_ARTIFACT, else (deprecated, with a WARNING)
-// this checkout's pipeline/toolchain/work/build/stage1 (docs/CLI-CONTRACT.md
-// "Path resolution"); skip everything gracefully, naming the variable, when
-// neither holds a runtime (e.g. CI without the toolchain volume), or when it
-// predates 0020: such a runtime exits on its own, is not the one the browser
-// runs, and once let these tests pass while the served one timed out. From a
-// worktree without build outputs, point QED64_LEAN_ARTIFACT at the main
-// checkout's pipeline/toolchain/work/build/stage1.
+// The artifact tree is QED64_LEAN_ARTIFACT, with no default since contract 5
+// (docs/CLI-CONTRACT.md "Path resolution"); skip everything gracefully, naming
+// the variable, when it is unset or holds no runtime (e.g. CI without the
+// toolchain volume), or when it predates 0020: such a runtime exits on its
+// own, is not the one the browser runs, and once let these tests pass while
+// the served one timed out. Point QED64_LEAN_ARTIFACT at an adoption's
+// work/adopt/<id>/artifact.
 //
 // Each run is one heavy wasm process; run this suite under the host's browser
 // lock, one file at a time (`--no-file-parallelism`).
@@ -36,12 +35,7 @@ import { toolPath } from "../../pipeline/toolchain/artifact-paths.mjs";
 
 const root = path.resolve(__dirname, "../..");
 const supervisor = path.join(root, "pipeline/snapshot/supervised-run.mjs");
-const found = toolPath({
-  env: "QED64_LEAN_ARTIFACT",
-  legacy: path.join(root, "pipeline/toolchain/work/build/stage1"),
-  holds: (dir) => existsSync(path.join(dir, "bin/lean.js")),
-});
-if (found?.source === "default") console.warn(`runtime-smoke: WARNING — the default artifact ${found.path} is deprecated; set QED64_LEAN_ARTIFACT (docs/CLI-CONTRACT.md)`);
+const found = toolPath({ env: "QED64_LEAN_ARTIFACT" });
 const artifact = found?.path ?? "";
 const haveArtifact = !!found && existsSync(path.join(artifact, "bin/lean.js"));
 // Patch 0020 makes the glue's checkMailbox hold a runtime keepalive across the
@@ -54,11 +48,11 @@ const keptAlive =
 const slow = process.env.QED64_SLOW === "1";
 
 const skipReason = !haveArtifact
-  ? `no wasm64 runtime ${found ? `at ${artifact}` : "(QED64_LEAN_ARTIFACT is unset and this checkout has no pipeline/toolchain/work/build/stage1)"}: set QED64_LEAN_ARTIFACT to a stage1 dir`
+  ? `no wasm64 runtime ${found ? `at ${artifact}` : "(QED64_LEAN_ARTIFACT is unset)"}: set QED64_LEAN_ARTIFACT to a stage1 dir`
   : !keptAlive
     ? `${artifact} predates toolchain patch 0020 (its CLI exits after main), so it is not ` +
       "the runtime the browser runs; set QED64_LEAN_ARTIFACT to the paired stage1 " +
-      "(pipeline/toolchain/work/build/stage1 in the main checkout)"
+      "(an adoption's work/adopt/<id>/artifact)"
     : null;
 if (skipReason) console.warn(`runtime-smoke: skipped — ${skipReason}`);
 

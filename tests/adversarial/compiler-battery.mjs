@@ -27,10 +27,9 @@
 // budget); COMPILE_ONLY items are skipped, --probe is refused, and so is
 // --settle-ms under --transport compile or with a value that is not a number >= 0.
 // The pairing under test: each flag, else QED64_MATHLIB_SNAP / QED64_LEAN_ARTIFACT /
-// QED64_LIB_TREE, else (deprecated, one WARNING each) this checkout's
-// work/snapshot/mathlib.snap, pipeline/toolchain/work/build/stage1 and
-// work/lib-tree-slim; a deprecated default that is absent exits 2 with the usage
-// line (docs/CLI-CONTRACT.md "Path resolution"). That refusal still leaves a
+// QED64_LIB_TREE; with neither it exits 2 with the no-path line and the usage
+// line (docs/CLI-CONTRACT.md "Path resolution"; since contract 5 there is no
+// default pairing in this checkout). That refusal still leaves a
 // record: compiler.log in --run-dir and a fresh all-infra compiler-report.json
 // (work/adversarial/ and the run dir) whose rows carry the no-path line, so no
 // reader sees an older run's tally as this one's. An explicit input that is
@@ -57,15 +56,12 @@ const messageData = (line) => {
 };
 
 /** The battery's pairing (snapshot, runtime, olean tree) by the one path
- * rule; `io` and `base` are the tests' (a scratch checkout root). */
-export function batteryInputs(get = arg, base = root, io = undefined) {
-  const one = (flag, placeholder, env, rel, holds) => resolveToolPath({
-    tool: "compiler-battery", flag, placeholder, value: get(flag, null), env,
-    legacy: path.join(base, rel), legacyLabel: `${rel} under the repo root`, holds, usage: USAGE,
-  }, io)?.path;
-  const snap = one("snap", "<file>", "QED64_MATHLIB_SNAP", "work/snapshot/mathlib.snap", fs.existsSync);
-  const artifact = snap && one("artifact", "<dir>", "QED64_LEAN_ARTIFACT", "pipeline/toolchain/work/build/stage1", (d) => fs.existsSync(path.join(d, "bin/lean.wasm")));
-  const lib = artifact && one("lib", "<tree>", "QED64_LIB_TREE", "work/lib-tree-slim", fs.existsSync);
+ * rule: each flag, else its variable, else exit 2; `io` is the tests'. */
+export function batteryInputs(get = arg, io = undefined) {
+  const one = (flag, placeholder, env) => resolveToolPath({ tool: "compiler-battery", flag, placeholder, value: get(flag, null), env, usage: USAGE }, io)?.path;
+  const snap = one("snap", "<file>", "QED64_MATHLIB_SNAP");
+  const artifact = snap && one("artifact", "<dir>", "QED64_LEAN_ARTIFACT");
+  const lib = artifact && one("lib", "<tree>", "QED64_LIB_TREE");
   return lib ? { snap, artifact, lib } : null;
 }
 
@@ -189,7 +185,7 @@ async function main() {
   // No pairing resolved: the rule's exit 2, after a fresh all-infra report naming why.
   const said = [];
   let refusal = null;
-  const inputs = batteryInputs(arg, root, { err: (l) => { said.push(l); console.error(l); }, exit: (c) => { refusal = c; }, environment: process.env });
+  const inputs = batteryInputs(arg, { err: (l) => { said.push(l); console.error(l); }, exit: (c) => { refusal = c; }, environment: process.env });
   if (!inputs) {
     const why = said.find((l) => / no --\S+ given /.test(l)) ?? "no pairing resolved";
     writeReport(dir, infraRows(corpus, `infra: ${why}`), { refused: why });

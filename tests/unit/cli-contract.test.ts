@@ -203,7 +203,7 @@ describe("SPECS", () => {
     const r = spawnSync("node", [cliScript, "--print-specs"], { encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL" });
     expect(r.status).toBe(0);
     const json = JSON.parse(r.stdout) as { contractVersion: number; specs: Record<string, { synopsis: string; markers: { regex: string; example: string; examples?: string[] }[] }>; env: object; exitClasses: object };
-    expect(json.contractVersion).toBe(4); // 4: bake-snapshot's reaped marker became completed (R5a), and the forwards and the gen-exports stub were removed (R9a, 2026-11); 3: unpack forwards to lean4-wasm64 (plan B1a); 2: the path rule of 2026-10-06
+    expect(json.contractVersion).toBe(5); // 5: the path rule's step 3 removed (R9a, v4.36 adoption); 4: bake-snapshot's reaped marker became completed (R5a), and the forwards and the gen-exports stub were removed (R9a, 2026-11); 3: unpack forwards to lean4-wasm64 (plan B1a); 2: the path rule of 2026-10-06
     expect(Object.keys(json.specs).sort()).toEqual([...TOOLS].sort());
     expect(Object.keys(json.exitClasses)).toEqual(["0", "1", "2", "3"]);
     for (const tool of TOOLS) {

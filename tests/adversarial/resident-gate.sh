@@ -32,10 +32,10 @@ print(f\"e2e: {r['total']-r['failed']}/{r['total']} (infra {r.get('infra',0)}, a
 cool
 echo "=== editing latency ==="; node tests/adversarial/editing-latency.mjs --url "$URL" --label resident --rounds 3 --run-dir "$RUN" 2>&1 | grep -E "SUMMARY|round|alive|REFUSED"
 # The pairing: QED64_BATTERY_ARGS (--snap/--artifact/--lib), else QED64_MATHLIB_SNAP /
-# QED64_LEAN_ARTIFACT / QED64_LIB_TREE, else the deprecated work/snapshot + stage1 +
-# work/lib-tree-slim. The old report is removed first, so a battery that wrote none
+# QED64_LEAN_ARTIFACT / QED64_LIB_TREE; with neither the battery refuses (exit 2) and
+# its report says REFUSED. The old report is removed first, so a battery that wrote none
 # can never be read back as this run's tally.
-echo "=== compiler battery (${QED64_BATTERY_ARGS:-pairing: QED64_MATHLIB_SNAP / QED64_LEAN_ARTIFACT / QED64_LIB_TREE, else the deprecated work/snapshot + stage1 + work/lib-tree-slim}) ==="
+echo "=== compiler battery (${QED64_BATTERY_ARGS:-pairing: QED64_MATHLIB_SNAP / QED64_LEAN_ARTIFACT / QED64_LIB_TREE}) ==="
 rm -f work/adversarial/compiler-report.json
 node tests/adversarial/compiler-battery.mjs --run-dir "$RUN" ${QED64_BATTERY_ARGS:-} > work/adversarial/battery-0031h.log 2>&1; BATTERY=$?; echo "battery-exit=$BATTERY"
 if [ -f work/adversarial/compiler-report.json ]; then python3 -c "

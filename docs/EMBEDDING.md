@@ -576,9 +576,9 @@ Notes for consumers:
   `--work` or `--out` against the **package root**, which is inside
   `node_modules`. Run them from a copy, or pass absolute paths. Every path a
   tool needs comes from its flag, else its variable (`QED64_LEAN_ARTIFACT`,
-  `QED64_WORK`, `QED64_STAGING`, `QED64_LIB_TREE`), else a deprecated default
-  under that root with one WARNING, else exit 2 (docs/CLI-CONTRACT.md "Path
-  resolution"); pass them all and nothing lands in the package.
+  `QED64_WORK`, `QED64_STAGING`, `QED64_LIB_TREE`), else exit 2
+  (docs/CLI-CONTRACT.md "Path resolution"); pass them all and nothing lands in
+  the package.
 - `pipeline/release/fetch-artifacts.mjs` (tier 1) ships, but the tracked
   manifests it reads do not (the profile manifests are 12 MB): run it with
   `--manifests <a QED64 checkout's public/ at your pin> --out <your
