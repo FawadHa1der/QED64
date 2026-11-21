@@ -23,8 +23,10 @@
 // then such a bake exits 1 without indexing.
 //
 // Stop it with SIGTERM, SIGINT or SIGHUP: it forwards the signal to its runner,
-// writes no index and exits 128+n. The runner gets only PATH, HOME, TMPDIR and
-// the bake's own variables (runnerEnv below).
+// writes no index and exits 128+n. A SIGKILLed bake runs no handler: QED64's own
+// runner, started with --exit-with-parent --parent-pid <the bake's pid>, then
+// exits by itself within about 500 ms (a custom --runner gets neither flag). The
+// runner gets only PATH, HOME, TMPDIR and the bake's own variables (runnerEnv below).
 //
 // One bake per --work at a time: <work>/.bake.lock holds the bake's pid and then
 // its runner's, is never taken over, and is released when the bake exits (kept
@@ -502,8 +504,16 @@ async function main() {
   }
   fs.writeFileSync(path.join(work, "probe.lean"), `${probe}\n`);
 
+  // QED64's own runner (compared by realpath: a symlinked install, a relative --runner) also exits by itself
+  // once this bake is gone (--exit-with-parent, HARDENING #83): a SIGKILLed bake runs no handler, and the
+  // one-shot CLI never exits. A custom runner gets nothing new: an older node-runner.mjs (QED64's before
+  // contract 5) hands a flag it does not know to Lean, and another runner need not know these two.
+  const realOrNull = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+  const runnerReal = realOrNull(runner);
+  const ownRunner = runnerReal !== null && runnerReal === realOrNull(path.join(root, "pipeline/snapshot/node-runner.mjs"));
   const runnerArgs = [
     runner,
+    ...(ownRunner ? ["--exit-with-parent", "--parent-pid", String(process.pid)] : []),
     "--work", work,
   ];
   // Always the RESOLVED artifact: the `runtime` stamped below (from

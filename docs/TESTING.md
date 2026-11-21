@@ -754,7 +754,13 @@ product, and a run that cannot boot must refuse rather than fail scenarios.
   and still exits 0, while another file's error or a probe.lean warning prints
   nothing).
   `tests/unit/cli-contract.test.ts` pins the bake's failure classifier against
-  supervised-run's.
+  supervised-run's. `tests/unit/runner-parent.test.ts` pins node-runner's
+  `--exit-with-parent` and `--parent-pid` (the kernel runner's cases: a parent
+  SIGKILLed while the fake runtime runs, one SIGKILLed before the runner's
+  Node has started, and the exit-2 refusals, which create nothing), a
+  SIGKILLed bake whose runner (QED64's real one, over a fake `lean.js` that
+  never exits) is gone within 1.5 s, and the three `LEAN_WASM_*` knobs the
+  runner copies into the runtime's environment at preRun (HARDENING #83).
 - `infra/worker.js` serves `runtime-manifest*.json` and every `index.json`
   with `must-revalidate`; only digest-named chunks/`.snapz`/`.part-*` files
   are `immutable` (the per-build manifest's NAME is sha256(lean.wasm) but

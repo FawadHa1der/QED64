@@ -12,13 +12,16 @@
 // Lean sysroot from the virtual executable path.
 //
 // Usage:
-//   node pipeline/snapshot/node-runner.mjs [--artifact <dir>] [--work <dir>] [--] <lean args...>
+//   node pipeline/snapshot/node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--exit-with-parent [--parent-pid <pid>]] [--] <lean args...>
 //
 //   <dir> must contain bin/lean.js + bin/lean.wasm and lib/lean (the olean tree):
 //   --artifact, else $QED64_LEAN_ARTIFACT, else exit 2.
 //   The work dir (--work, else $QED64_WORK, else exit 2) is mounted at /work
 //   (read-write); the artifact library tree is mounted read-only in practice
 //   (Lean only reads it) at /lib/lean.
+//   --exit-with-parent: exit 1 once the process that started this one is gone
+//   (--parent-pid, else the parent at start); bake-snapshot passes both to this
+//   runner, since the CLI never exits by itself.
 //   Started without --stack-size, it re-execs itself with --stack-size=8192
 //   (same PID; docs/CLI-CONTRACT.md "Runtime").
 //   --help/-h among the runner's own flags prints the runner's help; Lean's
@@ -35,43 +38,52 @@ import { parseCli } from "./cli.mjs";
 // started without --stack-size, so every line below is printed once.
 ensureStackSize("node-runner");
 
-// The contract's grammar (cli.mjs; docs/CLI-CONTRACT.md "How the tools bind"), before any side effect:
-// --help/-h prints the help and exits 0, a missing required flag prints the usage line and exits 2, an
-// unknown flag is a WARNING, and --flag=value and a repeated value flag are written back into
-// process.argv in the first value's two-token form, which this script's own parser reads.
-{
-  const args = process.argv.slice(2);
-  const normalized = parseCli("node-runner", args)?.args ?? args;
-  if (normalized.join("\0") !== args.join("\0")) process.argv.splice(2, args.length, ...normalized);
-}
+// The contract's grammar (cli.mjs; docs/CLI-CONTRACT.md "Argument grammar"), before any side effect, read
+// from parseCli's result as the kernel's runner reads its own: the runner's flags are --artifact, --work,
+// --lib and --parent-pid, each taking a value (--flag=value too), and --exit-with-parent, which takes none.
+// --help/-h among them prints the help and exits 0; a repeated flag keeps its first value and a flag
+// without a value is ignored, one WARNING each. Lean's arguments are everything after `--` (which is not
+// passed on) or, with no warning, from the first other token on (an unknown --x, a positional, a
+// single-dash flag), verbatim.
+const cli = parseCli("node-runner", process.argv.slice(2));
+const args = { artifact: cli.values.artifact ?? null, work: cli.values.work ?? null, lib: cli.values.lib ?? null, leanArgs: cli.passthrough };
+const USAGE = "node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--exit-with-parent [--parent-pid <pid>]] [--] <lean args...>";
 
-function parseArgs(argv) {
-  const out = { artifact: null, work: null, lib: null, leanArgs: [] };
-  let i = 0;
-  while (i < argv.length) {
-    const a = argv[i];
-    if (a === "--artifact") {
-      out.artifact = argv[i + 1];
-      i += 2;
-    } else if (a === "--lib") {
-      out.lib = argv[i + 1];
-      i += 2;
-    } else if (a === "--work") {
-      out.work = argv[i + 1];
-      i += 2;
-    } else if (a === "--") {
-      out.leanArgs = argv.slice(i + 1);
-      break;
-    } else {
-      out.leanArgs = argv.slice(i);
-      break;
-    }
+// --exit-with-parent (the kernel runner's watcher, ported as behaviour; HARDENING #83): the one-shot CLI
+// never exits by itself (patches 0020/0031), so a runner whose supervisor died without passing a signal on
+// (a SIGKILLed bake runs no handler) would run on, writing into --work. Installed first, before any check:
+// the parent is --parent-pid when given (a supervisor passes its own pid, so one that died while this Node
+// was still starting is seen at once: the ppid is then another process's), else the ppid now. At once, and
+// then every 500 ms: when this process's ppid is no longer the parent, or the parent no longer runs, exit 1.
+// The runtime runs on pthreads (Workers); this thread only serves their proxied calls, so the check keeps
+// running. The refusals say `node-runner:`, not `error:`, a reserved line start (cli.mjs RESERVED_OUTPUT).
+if (cli.values["exit-with-parent"]) {
+  const given = cli.values["parent-pid"];
+  if (given !== undefined && !(/^[1-9]\d*$/.test(given) && Number(given) <= 0x7fffffff)) {
+    console.error(`node-runner: --parent-pid ${JSON.stringify(given)} is not a pid`);
+    process.exit(2);
   }
-  return out;
+  const parent = given !== undefined ? Number(given) : process.ppid;
+  // A live --parent-pid that is not this process's parent is a caller's mistake, not a parent gone.
+  if (process.ppid !== parent && process.ppid !== 1 && (() => { try { process.kill(parent, 0); return true; } catch (e) { return e?.code === "EPERM"; } })()) {
+    console.error(`node-runner: --parent-pid ${parent} is not this runner's parent (its parent is ${process.ppid})`);
+    process.exit(2);
+  }
+  const gone = () => {
+    if (process.ppid !== parent) return true;
+    try { process.kill(parent, 0); return false; } catch (e) { return e?.code !== "EPERM"; }
+  };
+  const check = () => {
+    if (!gone()) return;
+    console.error(`node-runner: the parent process ${parent} is gone (--exit-with-parent); exiting`);
+    process.exit(1);
+  };
+  check();
+  setInterval(check, 500).unref();
+} else if (cli.values["parent-pid"] !== undefined) {
+  console.error("node-runner: WARNING — --parent-pid without --exit-with-parent is ignored");
 }
 
-const args = parseArgs(process.argv.slice(2));
-const USAGE = "node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--] <lean args...>";
 const artifactDir = resolveToolPath({ tool: "node-runner", flag: "artifact", placeholder: "<dir>", value: args.artifact, env: "QED64_LEAN_ARTIFACT", usage: USAGE }).path;
 
 const leanJs = path.join(artifactDir, "bin/lean.js");
@@ -98,6 +110,12 @@ process.chdir("/");
 // Emscripten forwards process.argv[1] as argv[0]; present the virtual install
 // layout so Lean derives /lib/lean as its sysroot.
 process.argv[1] = "/bin/lean";
+
+// The runtime's own knobs, the list the kernel's runner forwards (its runtime-knobs.mjs FORWARDED_WASM_ENV;
+// ported, not imported): idle dedicated threads kept for reuse (kernel 0035, default 0), the engine-stack
+// probe's headroom (0036, for calibration; 0 disables it) and the native-symbol trace (0039). The runtime
+// reads each once with getenv, so they are copied at preRun (HARDENING #66). bake-snapshot passes none.
+const FORWARDED_WASM_ENV = ["LEAN_WASM_PARKED_DEDICATED", "LEAN_WASM_STACK_PROBE_SLOTS", "LEAN_WASM_SYMTAB_TRACE"];
 
 globalThis.Module = {
   arguments: args.leanArgs,
@@ -143,6 +161,8 @@ globalThis.Module = {
       if (process.env.QED64_PROFILE_INIT) {
         globalThis.Module.ENV.QED64_PROFILE_INIT = process.env.QED64_PROFILE_INIT;
       }
+      // Each non-empty one (FORWARDED_WASM_ENV above).
+      for (const name of FORWARDED_WASM_ENV) if (process.env[name]) globalThis.Module.ENV[name] = process.env[name];
       FS.chdir("/work");
     },
   ],

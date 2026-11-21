@@ -423,7 +423,7 @@ describe("the real scripts", () => {
     expect(tree(d)).toEqual(before);
   });
 
-  test("node-runner: a repeated flag uses the first value, as the WARNING says (its own parser keeps the last)", () => {
+  test("node-runner: a repeated flag uses the first value, as the WARNING says (it reads parseCli's values; its old parser kept the last)", () => {
     const d = sandbox("runner-repeated");
     const before = tree(d);
     const [first, second] = [path.join(missing, "first"), path.join(missing, "second")];

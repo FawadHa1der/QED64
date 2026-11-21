@@ -68,7 +68,7 @@ function run(s: string, rel: string, args: string[], env: Record<string, string>
   const r = spawnSync(process.execPath, [path.join(s, rel), ...args], {
     cwd, encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL", env: { ...base, ...env },
   });
-  return { status: r.status, signal: r.signal, stdout: r.stdout ?? "", stderr: r.stderr ?? "", lines: (r.stderr ?? "").split("\n").filter(Boolean) };
+  return { pid: r.pid, status: r.status, signal: r.signal, stdout: r.stdout ?? "", stderr: r.stderr ?? "", lines: (r.stderr ?? "").split("\n").filter(Boolean) };
 }
 
 /** Every path under `dir`, so a refusal that touched the filesystem shows. */
@@ -740,7 +740,7 @@ const a = process.argv.slice(2);
 const work = a[a.indexOf("--work") + 1];
 const save = a.find((x) => x.startsWith("--incr-header-save=")).split("=")[1].replace(/^\\/work\\//, "");
 fs.writeFileSync(path.join(work, save), "a raw region");
-fs.writeFileSync(path.join(work, "runner.json"), JSON.stringify({ argv: a, execArgv: process.execArgv, execPath: process.execPath, allow: process.env.QED64_ALLOW_LEGACY_IMPORTS ?? null }));
+fs.writeFileSync(path.join(work, "runner.json"), JSON.stringify({ argv: a, ppid: process.ppid, execArgv: process.execArgv, execPath: process.execPath, allow: process.env.QED64_ALLOW_LEGACY_IMPORTS ?? null }));
 `;
   function bakeCheckout() {
     const s = toolCheckout("bake-snapshot");
@@ -748,7 +748,7 @@ fs.writeFileSync(path.join(work, "runner.json"), JSON.stringify({ argv: a, execA
     const art = fakeStage1(path.join(s, "art/stage1"), { wasm: true });
     return { s, art };
   }
-  const recorded = (work: string) => JSON.parse(fs.readFileSync(path.join(work, "runner.json"), "utf8")) as { argv: string[]; execArgv: string[]; execPath: string; allow: string | null };
+  const recorded = (work: string, file = "runner.json") => JSON.parse(fs.readFileSync(path.join(work, file), "utf8")) as { argv: string[]; ppid: number; execArgv: string[]; execPath: string; allow: string | null };
 
   // No --work and no QED64_WORK is exit 2 since contract 5 ("nothing resolves" above).
   test("QED64_WORK is honoured (no WARNING): the bake completes there and the runner starts with --stack-size=8192; --allow-legacy-imports and an inherited QED64_ALLOW_LEGACY_IMPORTS both reach the runner as 1, and neither means no legacy-imports gate", () => {
@@ -759,7 +759,9 @@ fs.writeFileSync(path.join(work, "runner.json"), JSON.stringify({ argv: a, execA
     expect(a.stderr).toBe("");
     expect(a.stdout.split("\n").filter((l) => marker("bake-snapshot", "baked").test(l))).toHaveLength(1);
     expect(recorded(w1).execArgv).toEqual(["--stack-size=8192"]);
-    expect(recorded(w1).argv.slice(0, 4)).toEqual(["--work", w1, "--artifact", art]);
+    // The default runner (QED64's own) is told to exit with the bake (--exit-with-parent, contract 5), which is its parent.
+    expect(recorded(w1).argv.slice(0, 7)).toEqual(["--exit-with-parent", "--parent-pid", String(a.pid), "--work", w1, "--artifact", art]);
+    expect(recorded(w1).ppid).toBe(a.pid);
     expect(recorded(w1).allow).toBe("1");
     expect(fs.existsSync(path.join(w1, "init.snap"))).toBe(true);
     const w2 = path.join(s, "w2");
@@ -774,7 +776,7 @@ fs.writeFileSync(path.join(work, "runner.json"), JSON.stringify({ argv: a, execA
     expect(fs.existsSync(path.join(s, "work"))).toBe(false);
   });
 
-  test("--runner <script>, else QED64_RUNNER, else the checkout's own node-runner (no WARNING); a missing one refuses before any side effect", () => {
+  test("--runner <script>, else QED64_RUNNER, else the checkout's own node-runner (no WARNING), and only that one (by realpath) gets --exit-with-parent; a missing one refuses before any side effect", () => {
     const { s, art } = bakeCheckout();
     const other = path.join(s, "other-runner.mjs");
     fs.writeFileSync(other, FAKE_RUNNER.replace('"runner.json"', '"other.json"'));
@@ -783,10 +785,20 @@ fs.writeFileSync(path.join(work, "runner.json"), JSON.stringify({ argv: a, execA
     expect([a.status, a.stderr]).toEqual([0, ""]);
     expect(fs.existsSync(path.join(w1, "other.json"))).toBe(true);
     expect(fs.existsSync(path.join(w1, "runner.json"))).toBe(false);
+    // A custom runner gets nothing new: no --exit-with-parent, which a runner that does not know it would hand to Lean.
+    expect(recorded(w1, "other.json").argv.slice(0, 4)).toEqual(["--work", w1, "--artifact", art]);
     const w2 = path.join(s, "w2");
     const b = run(s, "pipeline/snapshot/bake-snapshot.mjs", ["--artifact", art, "--out", path.join(s, "out2"), "--work", w2], { QED64_RUNNER: other });
     expect([b.status, b.stderr]).toEqual([0, ""]);
-    expect(JSON.parse(fs.readFileSync(path.join(w2, "other.json"), "utf8")).execArgv).toEqual(["--stack-size=8192"]);
+    expect(recorded(w2, "other.json").execArgv).toEqual(["--stack-size=8192"]);
+    expect(recorded(w2, "other.json").argv[0]).toBe("--work");
+    // A --runner that resolves to QED64's own node-runner.mjs (a symbolic link, as in a linked install) is that runner: compared by realpath.
+    const link = path.join(s, "linked-runner.mjs");
+    fs.symlinkSync(path.join(s, "pipeline/snapshot/node-runner.mjs"), link);
+    const w5 = path.join(s, "w5");
+    const e = run(s, "pipeline/snapshot/bake-snapshot.mjs", ["--artifact", art, "--out", path.join(s, "out5"), "--work", w5, "--runner", link]);
+    expect([e.status, e.stderr]).toEqual([0, ""]);
+    expect(recorded(w5).argv.slice(0, 4)).toEqual(["--exit-with-parent", "--parent-pid", String(e.pid), "--work"]);
     // The runner is spawned with the bake's own Node, not PATH's: with a PATH whose `node` exits 99
     // (and nothing else on it), the bake still completes and the runner ran under process.execPath.
     const fakeBin = path.join(s, "fake-bin");

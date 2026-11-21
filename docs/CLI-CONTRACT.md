@@ -175,7 +175,10 @@ battery's FileWorker lane passes it.
   and then **never exits** (HARDENING #47). Whatever runs node-runner judges
   the job by its output and stops the process: bake-snapshot once its `.snap`
   is complete (two polls), supervised-run once its target is stable with the
-  runner quiet; the package's gate uses a timeout.
+  runner quiet; the package's gate uses a timeout. With `--exit-with-parent`
+  (since contract 5; bake-snapshot passes it to QED64's own runner) the runner
+  also exits by itself once the process that started it is gone, so a
+  SIGKILLed supervisor leaves no runtime behind.
 
 ### Argument grammar
 
@@ -190,7 +193,9 @@ There is one implementation of the grammar, `cliContract` in
 - **The first occurrence of a repeated flag wins.** This is the legacy
   `process.argv.indexOf` behaviour. Each later occurrence of a value flag is
   ignored, with a WARNING, and dropped from the normalized arguments. That
-  holds for node-runner too, whose own parser keeps the last value it sees.
+  holds for node-runner too, which reads `parseCli`'s values since contract 5
+  (before, its own parser, which kept the last value it saw, read the
+  normalized arguments).
 - **An empty value counts as absent.** `--out ""` or `--out=` means the
   default applies, with a WARNING. (Every legacy `arg()` already treated a
   falsy value that way.)
@@ -247,13 +252,15 @@ module stays side-effect-free.
 
 The path rule and the stack-size re-exec live in
 `pipeline/toolchain/artifact-paths.mjs` (Node built-ins only), which every
-tool under the path rule imports. The six tools with a legacy parser of their
-own (bake-snapshot, snapshot-probe, node-runner, persistent-probe, pack and
-olean-imports) write `parseCli`'s normalized arguments back into
-`process.argv`: `--flag=value` in the two-token form, without the later
-occurrences of a repeated value flag, so the script's own parser reads them
-unchanged and sees only the first value. supervised-run, preflight and
-fetch-artifacts read `parseCli`'s result.
+tool under the path rule imports. The five tools with a legacy parser of their
+own (bake-snapshot, snapshot-probe, persistent-probe, pack and olean-imports)
+write `parseCli`'s normalized arguments back into `process.argv`:
+`--flag=value` in the two-token form, without the later occurrences of a
+repeated value flag, so the script's own parser reads them unchanged and sees
+only the first value. node-runner, supervised-run, preflight and
+fetch-artifacts read `parseCli`'s result (node-runner since contract 5, when
+its parser would otherwise have had to learn `--exit-with-parent`; the
+arguments it reads are the same).
 
 resident-probe also imports `parseCli`, for `--help`/`-h` only, with the
 grammar's WARNINGs off, and reads its flags with its own parser, as before:
@@ -340,6 +347,9 @@ decisions".
 | `QED64_ALLOW_LEGACY_IMPORTS` | node-runner (forwarded as `1` when non-empty) | **No effect.** The wasm target tolerates legacy non-module packages unconditionally (patch 0030), so the variable never changed a wasm run, and a runtime from kernel patch 0045 (lean-v4.36.0-e4ef493, architecture review R11a) on does not read it at all. New callers need neither it nor `bake-snapshot --allow-legacy-imports`. Both stay accepted, as the "Frozen" table requires: the flag sets the variable to `1` for the runner, and an inherited non-empty value is its equivalent (the showcase's bake sets the variable; the proof sheets pass the flag). |
 | `QED64_PROFILE_INIT` | node-runner, snapshot-probe (forwarded) | Forwarded into the wasm environment; no runtime reads it at lean-v4.35.0-0bf1fb2 or lean-v4.36.0-e4ef493 (kept for profiling builds). |
 | `QED64_RUNNER` | bake-snapshot | The runner script when `--runner` is absent. Unset: QED64's own `pipeline/snapshot/node-runner.mjs` (the default, not deprecated). Resolves against the cwd. |
+| `LEAN_WASM_PARKED_DEDICATED` | node-runner (copied into the wasm env when non-empty, since contract 5) | The idle dedicated threads the runtime keeps for reuse (kernel patch 0035; default 0, none). This and the next two are the runtime's own knobs, the list the package's runner forwards too; bake-snapshot passes none of them to its runner ("bake-snapshot", Environment). QED64's page and resident-probe set this one themselves (HARDENING #69). |
+| `LEAN_WASM_STACK_PROBE_SLOTS` | node-runner (likewise) | The engine-stack probe's headroom in 8-byte slots (kernel patch 0036), for calibration; `0` disables the probe. QED64's page never sets it (HARDENING #71). |
+| `LEAN_WASM_SYMTAB_TRACE` | node-runner (likewise) | Makes the runtime print its native-symbol lookups on stderr (kernel patch 0039): `miss`, `hit` or `all`, optionally `:<prefix>,…`, clauses joined by `;`. |
 
 The QED64 lanes outside SPECS use the same rule with their own variables:
 
@@ -417,7 +427,7 @@ usage: bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <di
 | `--initial-bytes <bytes>` | none | The initial Memory64 commit when the entry is loaded (else 2 GiB with any non-base entry). |
 | `--entry-fields <json object>` | none | More entry keys, written after the core keys and `roots`/`label`/`initialBytes`, in the object's order; the page ignores them ([SNAPSHOT-INDEX.md](SNAPSHOT-INDEX.md), "Rules"). Refused (exit 2, before any side effect): text that is not a JSON object, a core key (`name`, `url`, `digest`, `bytes`, `transfer`, `imports`, `runtime`), `roots`, `label` or `initialBytes` (their flags validate them) and the reserved `raw`, `lib` and `bakedBy`. Since 2026-11-01. |
 | `--allow-legacy-imports` | off | Sets `QED64_ALLOW_LEGACY_IMPORTS=1` for the runner. This changes nothing in the bake: the wasm runtime loads legacy non-module packages (the lean4game games) without it (patch 0030), and a runtime from kernel patch 0045 (lean-v4.36.0-e4ef493) on does not read the variable. The flag stays accepted and frozen because the proof sheets pass it. An inherited `QED64_ALLOW_LEGACY_IMPORTS` does the same and stays accepted. |
-| `--runner <script>` | `$QED64_RUNNER`, else QED64's own `pipeline/snapshot/node-runner.mjs` (not deprecated, no WARNING) | The runner script (contract 3, additive). It is spawned as `<this node> --stack-size=8192 <script> --work … --artifact … [--lib …] -- …`, so it must take node-runner's flags. Resolves against the cwd; a script that does not exist refuses (`no-runner`, exit 2) before `<work>` is created. The default stays QED64's runner: a bake through the package's `node-runner.mjs` (which pins `LEAN_PATH=/lib/lean`, mirrors only `bin/` and shadows `<artifact>/lib/lean` with `--lib`) was shown byte-identical on Lean 4.34 (2026-10-08) and has not been re-checked since (not on 4.35 or 4.36). |
+| `--runner <script>` | `$QED64_RUNNER`, else QED64's own `pipeline/snapshot/node-runner.mjs` (not deprecated, no WARNING) | The runner script (contract 3, additive). It is spawned as `<this node> --stack-size=8192 <script> --work … --artifact … [--lib …] -- …`, so it must take node-runner's flags. QED64's own runner, compared by realpath (a symbolic link to it, a relative path), gets `--exit-with-parent --parent-pid <the bake's pid>` first, since contract 5 (side effect 5); a custom runner gets neither flag (an older node-runner would pass them to Lean). Resolves against the cwd; a script that does not exist refuses (`no-runner`, exit 2) before `<work>` is created. The default stays QED64's runner: a bake through the package's `node-runner.mjs` (which pins `LEAN_PATH=/lib/lean`, mirrors only `bin/` and shadows `<artifact>/lib/lean` with `--lib`) was shown byte-identical on Lean 4.34 (2026-10-08) and has not been re-checked since (not on 4.35 or 4.36). |
 | `--stable-ms <ms>` | `5000` | The poll interval. The bake is done once `<work>/<name>.snap` has the same nonzero size at two polls this far apart; the runner is then stopped (side effect 6). Since 2026-11-01 (architecture review R5a). |
 | `--quiet-ms <ms>` | `120000` | After a failure line in the runner's output (the classifier below): this long without output, with no `<name>.snap` and no save in progress, ends the bake (`failed-quiet`, exit 1). Since 2026-11-01. |
 | `--give-up-ms <ms>` | `21600000` (6 h) | No complete `<name>.snap` by then ends the bake (`gave-up`, exit 1). A backstop only. Since 2026-11-01. |
@@ -556,10 +566,14 @@ The runner's output (node-runner and Lean) is interleaved on both streams.
    The lock is released when the bake exits, and kept when its runner is
    still running then.
 4. **Unlinks `<work>/<name>.snap`.**
-5. Spawns `<process.execPath> --stack-size=8192 <runner> --work <work> --artifact <artifact> [--lib <lib>] -- --incr-header-save=/work/<name>.snap /work/probe.lean`
+5. Spawns `<process.execPath> --stack-size=8192 <runner> [--exit-with-parent --parent-pid <bake pid>] --work <work> --artifact <artifact> [--lib <lib>] -- --incr-header-save=/work/<name>.snap /work/probe.lean`
    (the Node running the bake, not PATH's `node`, since contract 3; `<runner>` is `--runner`, `QED64_RUNNER` or `pipeline/snapshot/node-runner.mjs`)
    with the environment above (`spawn`, no output buffer: execFile's 64 MiB
    `maxBuffer` killed a runner that printed more, before 2026-11-01).
+   The two flags in brackets go to QED64's own runner only (by realpath),
+   since contract 5: it then exits 1 once the bake is gone, at its next
+   500 ms check, so a SIGKILLed bake, which runs no handler, no longer
+   leaves a runtime of up to 11 GB running (HARDENING #83).
    For the Mathlib umbrella this runs about 20 minutes and needs about 11 GB.
 6. Polls every `--stable-ms` (default 5 s). Once `<work>/<name>.snap` has
    the same nonzero size at two consecutive polls, prints `completed`,
@@ -611,6 +625,9 @@ The runner's output (node-runner and Lean) is interleaved on both streams.
    in place. A signal after the index is written changes nothing. An exit
    with the runner still running (a crash, or a second signal) SIGKILLs it
    and keeps `<work>/.bake.lock`, which names it (SIGKILL is not instant).
+   A SIGKILL of the bake runs none of this: QED64's own runner exits by
+   itself (side effect 5), a custom runner runs on, and `<work>/.bake.lock`
+   stays in both cases.
    A closed stdout or stderr (`bake | head`) never ends a bake: the runner's
    output is drained instead.
 
@@ -1068,7 +1085,7 @@ usage: olean-imports.mjs (--audit <olean tree> | --entries <olean file>)
 **Tier 2.** `node --stack-size=8192 pipeline/snapshot/node-runner.mjs …` or `npm run runner -- …`
 
 ```
-usage: node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--] <lean args...>
+usage: node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--exit-with-parent [--parent-pid <pid>]] [--] <lean args...>
 ```
 
 | Flag | Default | Meaning |
@@ -1076,12 +1093,20 @@ usage: node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--] <lea
 | `--artifact <dir>` | `$QED64_LEAN_ARTIFACT`, else exit 2 (the sibling-checkout fallback is deleted) | The dir holding `bin/lean.js`, `bin/lean.wasm` and `lib/lean`. |
 | `--work <dir>` | `$QED64_WORK`, else exit 2 | Mounted read-write at `/work`, which is Lean's cwd. Created if absent. |
 | `--lib <dir>` | `<artifact>/lib/lean` | Mounted at `/lib/lean`. |
+| `--exit-with-parent` | off | Exit 1 once the process that started this one is gone: the one-shot CLI never exits by itself, so a runner whose supervisor was SIGKILLed would run on. Checked at start, before any other check, and then every 500 ms: the parent is gone when this process's ppid is no longer it, or it no longer runs. bake-snapshot passes it to QED64's own runner. Since contract 5 (2026-11-21), the kernel runner's behaviour, ported. |
+| `--parent-pid <pid>` | the parent pid when the runner starts | The pid `--exit-with-parent` watches: the process that started `node-runner.mjs` itself (`npm run runner` puts npm between a caller and the runner). A supervisor passes its own pid, so one that died while the runner's Node was still starting is seen at once. A value that is not a pid (`^[1-9]\d*$`, at most 2147483647), or a live process that is not this runner's parent, is exit 2. Without `--exit-with-parent` it is ignored, with one WARNING. Since contract 5. |
 | `[--] <lean args…>` | — | Lean's own arguments (see "Passthrough"). |
 
 - **Environment:** `QED64_LEAN_ARTIFACT`, `QED64_WORK` (the path rule).
   `LEAN_COMPACTOR_RESERVE`, `QED64_ALLOW_LEGACY_IMPORTS` (no effect on the
   runtime; see "Environment variables") and `QED64_PROFILE_INIT` are
-  forwarded into the wasm environment.
+  forwarded into the wasm environment, and since contract 5 so is each
+  non-empty one of the runtime's knobs `LEAN_WASM_PARKED_DEDICATED`,
+  `LEAN_WASM_STACK_PROBE_SLOTS` and `LEAN_WASM_SYMTAB_TRACE` (the package's
+  runner forwards the same three; no other `LEAN_WASM_*` variable).
+- **Parsing:** the flags come from `parseCli`'s result ("How the tools
+  bind"), since contract 5; before, its own parser read the normalized
+  arguments. Every case of "Argument grammar" gives the same values.
 - **Inputs:** the artifact, `--lib`, and whatever Lean reads under `/work`.
 - **Outputs:** whatever Lean writes under `/work`, such as `-o` oleans and
   `--incr-header-save` snapshots, plus Lean's own output.
@@ -1096,26 +1121,31 @@ usage: node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--] <lea
 | Exit | Meaning |
 |---|---|
 | 0 | Lean exited 0. This is rare: since patch 0031 the process normally stays alive after `main` returns. |
-| 1 | Lean's own non-zero exit code, passed through when the process does exit. |
-| 2 | `lean.js` or the library tree was not found, or no `--artifact` and no `QED64_LEAN_ARTIFACT`, or no `--work` and no `QED64_WORK` (`no-path`; `--work` since contract 5). |
+| 1 | Lean's own non-zero exit code, passed through when the process does exit. With `--exit-with-parent`, also the parent gone, after one stderr line `node-runner: the parent process <pid> is gone (--exit-with-parent); exiting` (since contract 5). |
+| 2 | `lean.js` or the library tree was not found, or no `--artifact` and no `QED64_LEAN_ARTIFACT`, or no `--work` and no `QED64_WORK` (`no-path`; `--work` since contract 5). With `--exit-with-parent`, also a `--parent-pid` that is not a pid (`node-runner: --parent-pid "<value>" is not a pid`) or names a live process that is not this runner's parent (`node-runner: --parent-pid <pid> is not this runner's parent (its parent is <ppid>)`), before anything else is checked (since contract 5). Nothing is created. |
 | 3 | The wasm runtime aborted (the legacy overload). |
 
 **Side effects:**
 
 0. Without `--stack-size`, re-execs itself with `--stack-size=8192` (same
    PID; "Runtime").
-1. Checks the artifact and the library tree first.
-2. Resolves `--work` (else `QED64_WORK`, else exit 2, nothing created) and
+1. With `--exit-with-parent`: checks `--parent-pid` and whether the parent
+   is gone (exit 2 or exit 1, nothing created), then keeps checking every
+   500 ms while it runs (since contract 5).
+2. Checks the artifact and the library tree.
+3. Resolves `--work` (else `QED64_WORK`, else exit 2, nothing created) and
    creates it (`mkdir -p`) only once both exist.
-3. Boots wasm with NODEFS mounts. The artifact dir is also mirrored at its own
+4. Boots wasm with NODEFS mounts. The artifact dir is also mirrored at its own
    host path inside the VFS.
-4. Does not exit after `main` returns.
+5. Does not exit after `main` returns.
 
 **Consumers:**
 
 - bake-snapshot: QED64's, lean4game's, the proof sheets' and the showcase's
   bakes all run this file as the default runner, and the proof sheets hash
-  its bytes into their bake fingerprint.
+  its bytes into their bake fingerprint. Since contract 5 the bake starts it
+  with `--exit-with-parent --parent-pid <the bake's pid>` (bake-snapshot,
+  side effect 5).
 - supervised-run.
 - `tests/integration/runtime-smoke.test.ts`, through supervised-run with
   node-runner's own flags after `--`.
@@ -1441,6 +1471,7 @@ output, as QED64's own gate did.
 | 4 | 2026-11-20 | Recorded for consumers (kernel patch 0045, architecture review R11a, first in lean-v4.36.0-e4ef493): **no flag, default, marker, exit or forwarded variable changed**. `bake-snapshot --allow-legacy-imports` and an inherited `QED64_ALLOW_LEGACY_IMPORTS` still reach the runner as `1`, and node-runner still forwards the variable, but no wasm runtime ever acted on it (patch 0030 tolerates legacy oleans on wasm unconditionally), and from 0045 on, the runtime does not read it. With `--via-mem`, `snapshot-probe --init-flags <n>` is still passed as `lean_wasm_load_snapshot_mem`'s `flags`; runtimes from 0045 on ignore it and every load runs the `[init]` replay, while earlier ones, lean-v4.35.0-0bf1fb2 included, replay only when bit 0 is set, so the default stays `1`. All three stay frozen and accepted; retiring them follows the stability policy. No consumer needs to change anything: the proof sheets pass the flag, the showcase's bake sets the variable, and the compiler battery passes `--init-flags 1`. The environment table, bake-snapshot's and snapshot-probe's flag rows and node-runner's Environment line say so, as do the SPEC docs in `cli.mjs` that every `--help` text is generated from. | docs and help text, no flag or output change |
 | 4 | 2026-11-21 | **The inline cli-contract preludes become imports of `cli.mjs`** (architecture review R9a, plan B3; batched with the lean-v4.36.0-e4ef493 adoption because an edit of `node-runner.mjs` rebakes the proof sheets). bake-snapshot, snapshot-probe, node-runner, persistent-probe, pack and olean-imports import `parseCli` instead of carrying a generated copy of `cliContract`, their spec and their help; olean-imports calls it inside its main-module check, so importing the module stays side-effect-free. Flags, help texts, WARNINGs, usage lines and exits are byte-identical. `cli.mjs --check-preludes` and `--write-preludes` are removed (no consumer ran them; G0 drops the step), and SPECS lose `binding` (`--print-specs` too; no consumer reads it). A tool copied without `cli.mjs` beside it no longer runs (`ERR_MODULE_NOT_FOUND`); no consumer copies one (lean4game and the proof sheets run the installed package or a checkout, the showcase its submodule or pin worktree). `node-runner.mjs`'s bytes change: the proof sheets rebake every entry at their next re-pin, which the v4.36 runtime forces anyway; their fingerprint hashes only that file, not `cli.mjs`. | no flag, output or exit change; tooling removed |
 | 5 | 2026-11-21 | **Breaking, so contract 5: the path rule's step 3 is removed** (architecture review R9a; deprecated since contract 2, 0cbe735, 2026-10-06). With neither the flag nor its variable, bake-snapshot (`--artifact`, `--out`, `--work`), node-runner (`--artifact`, `--work`), snapshot-probe (`--artifact`, `--lib`), persistent-probe (`--artifact`) and resident-probe (`--artifact`, `--snap-dir`; its tier-1 surface, so the kernel session is told before this lands) exit 2 before any side effect with `no-path` and the usage line, even where the old repo-relative default exists: no tool under the path rule reads `pipeline/toolchain/work/build/stage1`, `work/snapshot`, `work/runner`, `work/lib-tree` or `work/staging/<buildId>/snapshots` by default any more. New exit-2 causes: a bake without `--out`/`QED64_STAGING` or `--work`/`QED64_WORK`, node-runner without `--work`/`QED64_WORK` (those output defaults always resolved). The `deprecated-default` marker leaves SPECS; `no-path` prints no `; the deprecated default …` part and its regex is unchanged. bake-snapshot's `--runner` default stays. QED64's lanes take the variables: the compiler battery (`--snap/--artifact/--lib` or `QED64_MATHLIB_SNAP`/`QED64_LEAN_ARTIFACT`/`QED64_LIB_TREE`), `resident-gate.sh` (`QED64_BATTERY_ARGS` or those) and the integration tests (they skip, naming the variable). Consumers (read 2026-11-21): every pin carries the contract-2 WARNING (lean4game 73d7f3b; the proof sheets f2b623a and 37ff491; the showcase 521cf3f and 58ebbad), and every call passes its paths (lean4game's bake `--artifact --lib --work --out` and snapshot-probe `--artifact --snap --lib`; the proof sheets' bake `--artifact --lib --work --out` and resident-probe `--artifact --lib --snap-dir`; the showcase's `bake.sh`, `run-e2.sh` and `exact-header.mjs`, absolute paths; the lean4-wasm64 gate's resident-probe `--artifact --snap-dir`); none parses either line. Not in contract 5: D6's flip (the 2026-11-01 notice row named it contract 5) and R11a's loader removal; lean4game 73d7f3b and the showcase 521cf3f carry neither 439a57c nor cbf02af. | breaking (defaults removed after their window) |
+| 5 | 2026-11-21 | **node-runner `--exit-with-parent [--parent-pid <pid>]`** (architecture review D4 a, P4 deferred A, HARDENING #83's residual; R9a's node-runner batch, with the lean-v4.36.0-e4ef493 adoption), the kernel runner's behaviour ported: exit 1 with `node-runner: the parent process <pid> is gone (--exit-with-parent); exiting` once that process is gone (checked at start and every 500 ms); a malformed `--parent-pid`, or a live one that is not its parent, is exit 2 before anything else is checked, with one `node-runner: --parent-pid …` line (not the kernel's reserved `error:` line start), nothing created; `--parent-pid` without `--exit-with-parent` is one WARNING and ignored. bake-snapshot passes `--exit-with-parent --parent-pid <its pid>` to QED64's own runner only (by realpath), so a SIGKILLed bake no longer orphans its runner; a custom `--runner` gets nothing new. node-runner also copies `LEAN_WASM_PARKED_DEDICATED`, `LEAN_WASM_STACK_PROBE_SLOTS` and `LEAN_WASM_SYMTAB_TRACE` into the runtime's environment when non-empty (the package's runner's list; bake-snapshot passes none). node-runner reads `parseCli`'s values instead of its own parser, which would have had to learn the new flags; every grammar case gives the same arguments. A bake's Lean arguments, mounts and runtime environment are unchanged, so no snapshot changes; `node-runner.mjs`'s bytes change again, inside the proof sheets' one rebake at their v4.36 re-pin. | additive (flags, forwarded variables) |
 
 ## Open decisions
 

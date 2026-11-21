@@ -388,7 +388,8 @@ describe("bake-snapshot refuses a bad --name, --lib or --entry-fields before any
     fs.mkdirSync(path.join(s, "tree"));
     const ok = run(s, [...args, "--lib", path.join(s, "tree")]);
     expect([ok.status, ok.stderr]).toEqual([0, ""]);
-    expect(recorded(work).argv.slice(4, 6)).toEqual(["--lib", path.join(s, "tree")]);
+    // after --exit-with-parent --parent-pid <pid> (the fake stands at QED64's own runner's path), --work and --artifact
+    expect(recorded(work).argv.slice(7, 9)).toEqual(["--lib", path.join(s, "tree")]);
   }, 30_000);
 
   test("--entry-fields: written after the core keys and the page fields, in the object's order; a non-object, a core key, a page field or a reserved key refuses (exit 2)", () => {

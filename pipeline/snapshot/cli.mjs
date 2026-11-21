@@ -11,9 +11,9 @@
 //
 // How the tools bind to it (docs/CLI-CONTRACT.md "How the tools bind"): every
 // tool imports parseCli from this module, which ships beside each of them.
-// bake-snapshot, node-runner, snapshot-probe, persistent-probe, pack and
-// olean-imports write its normalized arguments back into process.argv for
-// their own parsers; supervised-run, preflight and fetch-artifacts read its
+// bake-snapshot, snapshot-probe, persistent-probe, pack and olean-imports
+// write its normalized arguments back into process.argv for their own
+// parsers; node-runner, supervised-run, preflight and fetch-artifacts read its
 // result; resident-probe takes only --help/-h from it.
 //
 // CLI:
@@ -99,6 +99,19 @@ export const ENV = {
     doc: "the runner script bake-snapshot spawns when --runner is absent (default: QED64's own pipeline/snapshot/node-runner.mjs)",
     readBy: ["bake-snapshot"],
   },
+  // The runtime's own knobs, forwarded as the kernel's runner forwards them (its FORWARDED_WASM_ENV); bake-snapshot passes none.
+  LEAN_WASM_PARKED_DEDICATED: {
+    doc: "when non-empty, copied into the wasm environment: the idle dedicated threads the runtime keeps for reuse (kernel patch 0035; default 0, none)",
+    readBy: ["node-runner"],
+  },
+  LEAN_WASM_STACK_PROBE_SLOTS: {
+    doc: "when non-empty, copied into the wasm environment: the engine-stack probe's headroom in 8-byte slots (kernel patch 0036, for calibration; 0 disables the probe)",
+    readBy: ["node-runner"],
+  },
+  LEAN_WASM_SYMTAB_TRACE: {
+    doc: "when non-empty, copied into the wasm environment: the runtime prints native-symbol lookups on stderr (kernel patch 0039; miss, hit or all, then optionally :<prefix>,…; clauses joined by ';')",
+    readBy: ["node-runner"],
+  },
 };
 
 /** "flag, else variable, else exit 2" (docs/CLI-CONTRACT.md "Path resolution"). */
@@ -150,7 +163,7 @@ export const SPECS = {
       { name: "initial-bytes", value: "<bytes>", default: "none (2 GiB with a non-base entry)", doc: "initial Memory64 commit when the entry is loaded" },
       { name: "entry-fields", value: "<json object>", default: "none", doc: "more entry fields after the core keys and roots/label/initialBytes, in the object's order; refused: not a JSON object, a core key, roots/label/initialBytes (their flags validate them), and the reserved raw, lib and bakedBy (docs/SNAPSHOT-INDEX.md)" },
       { name: "allow-legacy-imports", doc: "sets QED64_ALLOW_LEGACY_IMPORTS=1 for the runner (an inherited QED64_ALLOW_LEGACY_IMPORTS does the same); no effect: wasm runtimes load legacy non-module packages without it (patch 0030), and from kernel 0045 on no runtime reads the variable; kept for callers that pass it" },
-      { name: "runner", value: "<script>", default: "$QED64_RUNNER, else QED64's own pipeline/snapshot/node-runner.mjs (not deprecated)", doc: "the runner script, spawned as <this node> --stack-size=8192 <script> --work <dir> --artifact <dir> [--lib <tree>] -- …; a relative path resolves against the cwd" },
+      { name: "runner", value: "<script>", default: "$QED64_RUNNER, else QED64's own pipeline/snapshot/node-runner.mjs (not deprecated)", doc: "the runner script, spawned as <this node> --stack-size=8192 <script> --work <dir> --artifact <dir> [--lib <tree>] -- …, and QED64's own node-runner.mjs (by realpath) only with --exit-with-parent --parent-pid <this bake's pid> first; a relative path resolves against the cwd" },
       { name: "stable-ms", value: "<ms>", default: "5000", doc: "the poll interval: the bake is done once <work>/<name>.snap has the same size at two polls this far apart; the runner is then stopped" },
       { name: "quiet-ms", value: "<ms>", default: "120000", doc: "after a failure line in the runner's output: this long without output, with no <name>.snap and no save in progress, ends the bake (exit 1)" },
       { name: "give-up-ms", value: "<ms>", default: "21600000 (6 h)", doc: "no complete <name>.snap by then ends the bake (exit 1)" },
@@ -256,19 +269,21 @@ export const SPECS = {
     npm: "runner",
     tier: 2,
     node: "node --stack-size=8192",
-    synopsis: "node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--] <lean args...>",
+    synopsis: "node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--exit-with-parent [--parent-pid <pid>]] [--] <lean args...>",
     summary: "Run the wasm64 Lean CLI under Node with the host filesystem mounted (NODEFS): --work at /work (the cwd), the library tree at /lib/lean. Since patches 0020/0031 the CLI does its work and then never exits: callers judge it by output (supervised-run) or reap it.",
     flags: [
       { name: "artifact", value: "<dir>", default: ARTIFACT_DEFAULT, doc: "stage1 dir holding bin/lean.js, bin/lean.wasm and lib/lean" },
       { name: "work", value: "<dir>", default: viaEnv("QED64_WORK"), doc: "host dir mounted read-write at /work, Lean's cwd; created when absent" },
       { name: "lib", value: "<dir>", default: "<artifact>/lib/lean", doc: "olean tree mounted at /lib/lean, e.g. an unpacked profile pack for bakes" },
+      { name: "exit-with-parent", doc: "exit 1 once the process that started this one is gone (bake-snapshot passes it): the one-shot CLI never exits by itself" },
+      { name: "parent-pid", value: "<pid>", default: "the parent pid when the runner starts", doc: "the pid --exit-with-parent watches; a live process that is not this runner's parent is exit 2" },
     ],
     passthrough: { mode: "implicit", required: false, doc: "Lean's own arguments: everything after --, or from the first token that is not a runner flag (`-- --help` asks Lean, whose process then never exits)" },
-    env: ["QED64_LEAN_ARTIFACT", "QED64_WORK", "LEAN_COMPACTOR_RESERVE", "QED64_ALLOW_LEGACY_IMPORTS", "QED64_PROFILE_INIT"],
+    env: ["QED64_LEAN_ARTIFACT", "QED64_WORK", "LEAN_COMPACTOR_RESERVE", "QED64_ALLOW_LEGACY_IMPORTS", "QED64_PROFILE_INIT", "LEAN_WASM_PARKED_DEDICATED", "LEAN_WASM_STACK_PROBE_SLOTS", "LEAN_WASM_SYMTAB_TRACE"],
     exits: {
       0: "Lean exited 0 (rare since patch 0031: the process normally stays alive after main returns)",
-      1: "Lean's own non-zero exit code, passed through when the process does exit",
-      2: "lean.js or the library tree not found, or no --artifact or --work and its variable unset",
+      1: "Lean's own non-zero exit code, passed through when the process does exit; or, with --exit-with-parent, the parent process is gone (checked at start and every 500 ms)",
+      2: "lean.js or the library tree not found, or no --artifact or --work and its variable unset; or, with --exit-with-parent, a --parent-pid that is not a pid or names a live process that is not this runner's parent (nothing created)",
       3: "the wasm runtime aborted (legacy overload of class 3)",
     },
     markers: [
@@ -615,7 +630,7 @@ export const DIAGNOSTIC = [
  * treated it), and `args` normalized to the two-token form (--flag value)
  * with each later occurrence of a repeated value flag dropped, so a script's
  * own parser reads the first value whether it keeps the first (`indexOf`) or
- * the last (node-runner's loop).
+ * the last (node-runner's loop did, until it read `values` in contract 5).
  */
 export function cliContract(spec, args, io = { out: (s) => console.log(s), err: (s) => console.error(s), exit: (c) => process.exit(c) }) {
   const values = {};
