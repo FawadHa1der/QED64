@@ -49,8 +49,8 @@ Object.assign(M, {
 M.onRuntimeInitialized();
 `;
 
-/** The files the probe loads from the repository: itself and its one relative import. */
-const PROBE_FILES = ["pipeline/snapshot/snapshot-probe.mjs", "pipeline/toolchain/artifact-paths.mjs"];
+/** The files the probe loads from the repository: itself and its two relative imports. */
+const PROBE_FILES = ["pipeline/snapshot/snapshot-probe.mjs", "pipeline/toolchain/artifact-paths.mjs", "pipeline/snapshot/cli.mjs"];
 
 let tmp: string;
 let art: string;

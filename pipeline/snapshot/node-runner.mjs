@@ -31,90 +31,21 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { ensureStackSize, resolveToolPath } from "../toolchain/artifact-paths.mjs";
+import { parseCli } from "./cli.mjs";
 
 // First, before the contract prints anything: replaces this process (same PID) when
 // started without --stack-size, so every line below is printed once.
 ensureStackSize("node-runner");
 
-// <cli-contract> generated from SPECS["node-runner"] in pipeline/snapshot/cli.mjs. Do not edit:
-// `node pipeline/snapshot/cli.mjs --write-preludes` rewrites it and tests/unit/cli-contract.test.ts
-// fails on drift. Inline, not imported, because downstream vendors this file without cli.mjs.
-// It runs before any side effect: --help/-h prints the help and exits 0, a missing required
-// flag prints the usage line and exits 2, an unknown flag is a WARNING on stderr, and
-// --flag=value is rewritten to the two-token form this script reads, with the later values
-// of a repeated flag dropped so the first wins here too (docs/CLI-CONTRACT.md).
+// The contract's grammar (cli.mjs; docs/CLI-CONTRACT.md "How the tools bind"), before any side effect:
+// --help/-h prints the help and exits 0, a missing required flag prints the usage line and exits 2, an
+// unknown flag is a WARNING, and --flag=value and a repeated value flag are written back into
+// process.argv in the first value's two-token form, which this script's own parser reads.
 {
-  const spec = {"tool":"node-runner","usage":"node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--] <lean args...>","flags":{"artifact":1,"work":1,"lib":1},"required":[],"passthrough":"implicit","passthroughRequired":false};
-  spec.help = [
-    "usage: node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--] <lean args...>",
-    "Run the wasm64 Lean CLI under Node with the host filesystem mounted (NODEFS): --work at /work (the cwd), the library tree at /lib/lean. Since patches 0020/0031 the CLI does its work and then never exits: callers judge it by output (supervised-run) or reap it.",
-    "run as: node --stack-size=8192 pipeline/snapshot/node-runner.mjs (or npm run runner -- …)",
-    "",
-    "flags:",
-    "  --artifact <dir>  stage1 dir holding bin/lean.js, bin/lean.wasm and lib/lean (default: $QED64_LEAN_ARTIFACT, else (deprecated, one WARNING) pipeline/toolchain/work/build/stage1 under the repo root when it has bin/lean.js; nothing else: exit 2)",
-    "  --work <dir>      host dir mounted read-write at /work, Lean's cwd; created when absent (default: $QED64_WORK, else (deprecated, one WARNING) work/runner under the repo root)",
-    "  --lib <dir>       olean tree mounted at /lib/lean, e.g. an unpacked profile pack for bakes (default: <artifact>/lib/lean)",
-    "  -h, --help        print this help and exit 0, before any side effect",
-    "",
-    "arguments: Lean's own arguments: everything after --, or from the first token that is not a runner flag (`-- --help` asks Lean, whose process then never exits)",
-    "",
-    "environment:",
-    "  QED64_LEAN_ARTIFACT       stage1 artifact dir (bin/lean.js, bin/lean.wasm, lib/lean) used when --artifact is absent (empty = unset)",
-    "  QED64_WORK                the dir mounted at /work (bake-snapshot: where <name>.snap lands) used when --work is absent",
-    "  LEAN_COMPACTOR_RESERVE    bytes the compactor reserves up front for a whole-environment save (toolchain patch 0011)",
-    "  QED64_ALLOW_LEGACY_IMPORTS",
-    "                            when set (non-empty), forwarded into the wasm environment as 1; no wasm runtime acts on it (patch 0030 always tolerates legacy non-module packages on wasm) and none reads it from kernel 0045 on; bake-snapshot --allow-legacy-imports sets it to 1 for its runner",
-    "  QED64_PROFILE_INIT        when set, forwarded into the wasm environment (no runtime reads it at lean-v4.35.0-0bf1fb2 or lean-v4.36.0-e4ef493; kept for profiling builds)",
-    "",
-    "exit codes:",
-    "  0  Lean exited 0 (rare since patch 0031: the process normally stays alive after main returns)",
-    "  1  Lean's own non-zero exit code, passed through when the process does exit",
-    "  2  lean.js or the library tree not found, or no --artifact, QED64_LEAN_ARTIFACT or deprecated default",
-    "  3  the wasm runtime aborted (legacy overload of class 3)",
-    "",
-    "tier 2 (internal-stable). Contract: docs/CLI-CONTRACT.md",
-  ].join("\n");
   const args = process.argv.slice(2);
-  const normalized = (function cliContract(spec, args, io = { out: (s) => console.log(s), err: (s) => console.error(s), exit: (c) => process.exit(c) }) {
-    const values = {};
-    const warnings = [];
-    const normalized = [];
-    let passthrough = [];
-    let help = false;
-    for (let i = 0; i < args.length; i += 1) {
-      const token = args[i];
-      if (token === "--help" || token === "-h") { help = true; continue; }
-      if (token === "--" && spec.passthrough) { passthrough = args.slice(i + 1); normalized.push(...args.slice(i)); break; }
-      const m = /^--([^=]+)(=[\s\S]*)?$/.exec(token);
-      const arity = m && Object.hasOwn(spec.flags, m[1]) ? spec.flags[m[1]] : -1;
-      if (arity < 0 || (arity === 0 && m[2] !== undefined)) {
-        if (spec.passthrough === "implicit") { passthrough = args.slice(i); normalized.push(...passthrough); break; }
-        warnings.push(token.startsWith("-") ? `unknown flag ${token} ignored` : `unexpected argument ${token} ignored`);
-        normalized.push(token);
-        continue;
-      }
-      const name = m[1];
-      const repeated = Object.hasOwn(values, name);
-      let value = true;
-      if (arity === 1) {
-        value = m[2] !== undefined ? m[2].slice(1) : i + 1 < args.length ? args[(i += 1)] : undefined;
-        if (value === "--help" || value === "-h") help = true;
-        if (!repeated) normalized.push(`--${name}`, ...(value === undefined ? [] : [value]));
-        if (!value) warnings.push(`flag --${name} has no value; ignored`);
-      } else normalized.push(token);
-      if (!repeated) values[name] = value ?? "";
-      else if (arity === 1) warnings.push(`flag --${name} repeated; the first value wins`);
-    }
-    if (help) { io.out(spec.help); io.exit(0); return null; }
-    for (const w of warnings) io.err(`${spec.tool}: WARNING — ${w}`);
-    for (const name of Object.keys(values)) if (values[name] === "") delete values[name];
-    const missing = (spec.required || []).some((group) => !group.some((name) => Object.hasOwn(values, name)));
-    if (missing || (spec.passthroughRequired && passthrough.length === 0)) { io.err(`usage: ${spec.usage}`); io.exit(2); return null; }
-    return { values, passthrough, args: normalized };
-  })(spec, args)?.args ?? args;
+  const normalized = parseCli("node-runner", args)?.args ?? args;
   if (normalized.join("\0") !== args.join("\0")) process.argv.splice(2, args.length, ...normalized);
 }
-// </cli-contract>
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../..");

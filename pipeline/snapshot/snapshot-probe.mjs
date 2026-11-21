@@ -28,95 +28,21 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { ensureStackSize, resolveToolPath } from "../toolchain/artifact-paths.mjs";
+import { parseCli } from "./cli.mjs";
 
 // First, before the contract prints anything: replaces this process (same PID) when
 // started without --stack-size, so every line below is printed once.
 ensureStackSize("snapshot-probe");
 
-// <cli-contract> generated from SPECS["snapshot-probe"] in pipeline/snapshot/cli.mjs. Do not edit:
-// `node pipeline/snapshot/cli.mjs --write-preludes` rewrites it and tests/unit/cli-contract.test.ts
-// fails on drift. Inline, not imported, because downstream vendors this file without cli.mjs.
-// It runs before any side effect: --help/-h prints the help and exits 0, a missing required
-// flag prints the usage line and exits 2, an unknown flag is a WARNING on stderr, and
-// --flag=value is rewritten to the two-token form this script reads, with the later values
-// of a repeated flag dropped so the first wins here too (docs/CLI-CONTRACT.md).
+// The contract's grammar (cli.mjs; docs/CLI-CONTRACT.md "How the tools bind"), before any side effect:
+// --help/-h prints the help and exits 0, a missing required flag prints the usage line and exits 2, an
+// unknown flag is a WARNING, and --flag=value and a repeated value flag are written back into
+// process.argv in the first value's two-token form, which this script's own parser reads.
 {
-  const spec = {"tool":"snapshot-probe","usage":"snapshot-probe.mjs (--snap <file> | --fresh-import --lib <tree>) (--probe-file <file> | --probe <source>)","flags":{"snap":1,"fresh-import":0,"probe-file":1,"probe":1,"lib":1,"artifact":1,"budget-ms":1,"via-mem":0,"via-memfs":0,"init-flags":1,"workspace":1,"dump-messages":0,"watchdog-ms":1},"required":[["snap","fresh-import"],["probe-file","probe"]],"passthrough":null,"passthroughRequired":false};
-  spec.help = [
-    "usage: snapshot-probe.mjs (--snap <file> | --fresh-import --lib <tree>) (--probe-file <file> | --probe <source>)",
-    "Load a baked snapshot through the browser worker's export lean_wasm_load_snapshot_mem (--via-mem; without it the deprecated path loader lean_wasm_load_snapshot), then compile a probe whose header matches it: it must be error-free and within the budget (an env-cache hit).",
-    "run as: node --stack-size=8192 pipeline/snapshot/snapshot-probe.mjs",
-    "",
-    "flags:",
-    "  --snap <file>        raw .snap to load (hard-linked into a scratch dir under the OS tmpdir) [one of --snap, --fresh-import is required]",
-    "  --fresh-import       no snapshot: import the probe's header from --lib (the slim-bake differential audit) [one of --snap, --fresh-import is required]",
-    "  --probe-file <file>  the Lean file to compile after the load [one of --probe-file, --probe is required]",
-    "  --probe <source>     the probe text inline (read only when --probe-file is absent) [one of --probe-file, --probe is required]",
-    "  --lib <tree>         olean tree mounted at /lib/lean (default: $QED64_LIB_TREE, else (deprecated, one WARNING) work/lib-tree under the repo root when it exists; nothing else: exit 2)",
-    "  --artifact <dir>     stage1 dir holding bin/lean.js + bin/lean.wasm (default: $QED64_LEAN_ARTIFACT, else (deprecated, one WARNING) pipeline/toolchain/work/build/stage1 under the repo root when it has bin/lean.js; nothing else: exit 2)",
-    "  --budget-ms <ms>     compile budget; slower means the load seeded the wrong env-cache key (default: 90000)",
-    "  --via-mem            stream the snapshot into a wasm-malloc'd buffer (lean_wasm_load_snapshot_mem, the browser's path); pass it: without it the deprecated path loader runs, with one WARNING",
-    "  --via-memfs          deprecated (one WARNING): copy the snapshot into MEMFS in 64 MiB chunks, then load it with the path loader",
-    "  --init-flags <n>     flags passed to lean_wasm_load_snapshot_mem with --via-mem: before kernel 0045, bit 0 runs the [init] replay (patch 0016); runtimes from 0045 on ignore them and always replay (default: 1)",
-    "  --workspace <dir>    host dir mounted at /workspace, the compile's cwd (game probes need .lake/gamedata)",
-    "  --dump-messages      echo every line Lean prints on stdout as `[lean:stdout] <line>`",
-    "  --watchdog-ms <ms>   wall-clock limit of the run, kept by a worker thread: past it one watchdog FAIL line and the probe SIGKILLs itself (a hung lean_wasm_compile, kernel 0037 on); 0 for no watchdog (default: --budget-ms + 120000)",
-    "  -h, --help           print this help and exit 0, before any side effect",
-    "",
-    "environment:",
-    "  QED64_LEAN_ARTIFACT  stage1 artifact dir (bin/lean.js, bin/lean.wasm, lib/lean) used when --artifact is absent (empty = unset)",
-    "  QED64_LIB_TREE       the olean tree mounted at /lib/lean (the tree the probed snapshot was baked from) used when --lib is absent",
-    "  QED64_PROFILE_INIT   when set, forwarded into the wasm environment (no runtime reads it at lean-v4.35.0-0bf1fb2 or lean-v4.36.0-e4ef493; kept for profiling builds)",
-    "",
-    "exit codes:",
-    "  0  SNAPSHOT PROBE PASS",
-    "  1  SNAPSHOT PROBE FAIL (load failed, the probe has errors or blew the budget), or a crash before the runtime started (an unreadable --probe-file, a missing lean.js)",
-    "  2  usage: no snapshot source or no probe; a --watchdog-ms that is not a whole number; or no --artifact / --lib, its variable unset and no deprecated default",
-    "  3  the wasm runtime aborted (legacy overload of class 3)",
-    "",
-    "tier 1 (downstream-stable). Contract: docs/CLI-CONTRACT.md",
-  ].join("\n");
   const args = process.argv.slice(2);
-  const normalized = (function cliContract(spec, args, io = { out: (s) => console.log(s), err: (s) => console.error(s), exit: (c) => process.exit(c) }) {
-    const values = {};
-    const warnings = [];
-    const normalized = [];
-    let passthrough = [];
-    let help = false;
-    for (let i = 0; i < args.length; i += 1) {
-      const token = args[i];
-      if (token === "--help" || token === "-h") { help = true; continue; }
-      if (token === "--" && spec.passthrough) { passthrough = args.slice(i + 1); normalized.push(...args.slice(i)); break; }
-      const m = /^--([^=]+)(=[\s\S]*)?$/.exec(token);
-      const arity = m && Object.hasOwn(spec.flags, m[1]) ? spec.flags[m[1]] : -1;
-      if (arity < 0 || (arity === 0 && m[2] !== undefined)) {
-        if (spec.passthrough === "implicit") { passthrough = args.slice(i); normalized.push(...passthrough); break; }
-        warnings.push(token.startsWith("-") ? `unknown flag ${token} ignored` : `unexpected argument ${token} ignored`);
-        normalized.push(token);
-        continue;
-      }
-      const name = m[1];
-      const repeated = Object.hasOwn(values, name);
-      let value = true;
-      if (arity === 1) {
-        value = m[2] !== undefined ? m[2].slice(1) : i + 1 < args.length ? args[(i += 1)] : undefined;
-        if (value === "--help" || value === "-h") help = true;
-        if (!repeated) normalized.push(`--${name}`, ...(value === undefined ? [] : [value]));
-        if (!value) warnings.push(`flag --${name} has no value; ignored`);
-      } else normalized.push(token);
-      if (!repeated) values[name] = value ?? "";
-      else if (arity === 1) warnings.push(`flag --${name} repeated; the first value wins`);
-    }
-    if (help) { io.out(spec.help); io.exit(0); return null; }
-    for (const w of warnings) io.err(`${spec.tool}: WARNING — ${w}`);
-    for (const name of Object.keys(values)) if (values[name] === "") delete values[name];
-    const missing = (spec.required || []).some((group) => !group.some((name) => Object.hasOwn(values, name)));
-    if (missing || (spec.passthroughRequired && passthrough.length === 0)) { io.err(`usage: ${spec.usage}`); io.exit(2); return null; }
-    return { values, passthrough, args: normalized };
-  })(spec, args)?.args ?? args;
+  const normalized = parseCli("snapshot-probe", args)?.args ?? args;
   if (normalized.join("\0") !== args.join("\0")) process.argv.splice(2, args.length, ...normalized);
 }
-// </cli-contract>
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../..");

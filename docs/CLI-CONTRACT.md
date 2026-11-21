@@ -34,8 +34,6 @@ markers as regexes). Every `--help` text is generated from it, and
 ```sh
 node pipeline/snapshot/cli.mjs --print-specs     # the whole contract as JSON
 node pipeline/snapshot/cli.mjs --help <tool>     # one tool's help text
-node pipeline/snapshot/cli.mjs --check-preludes  # exit 1 when an inline prelude drifted from SPECS
-node pipeline/snapshot/cli.mjs --write-preludes  # regenerate the inline preludes after editing SPECS
 ```
 
 ## Tiers
@@ -48,16 +46,16 @@ node pipeline/snapshot/cli.mjs --write-preludes  # regenerate the inline prelude
 
 | Tool | Script | npm alias | Tier | `--help` wiring |
 |---|---|---|---|---|
-| [bake-snapshot](#bake-snapshot) | `pipeline/snapshot/bake-snapshot.mjs` | `bake:snapshot` | 1 | inline prelude |
-| [snapshot-probe](#snapshot-probe) | `pipeline/snapshot/snapshot-probe.mjs` | — | 1 | inline prelude |
+| [bake-snapshot](#bake-snapshot) | `pipeline/snapshot/bake-snapshot.mjs` | `bake:snapshot` | 1 | imports `cli.mjs` |
+| [snapshot-probe](#snapshot-probe) | `pipeline/snapshot/snapshot-probe.mjs` | — | 1 | imports `cli.mjs` |
 | [supervised-run](#supervised-run) | `pipeline/snapshot/supervised-run.mjs` | — | 1 | imports `cli.mjs` |
 | [preflight](#preflight) | `pipeline/release/preflight.mjs` | — | 1 | imports `cli.mjs` |
 | [fetch-artifacts](#fetch-artifacts) | `pipeline/release/fetch-artifacts.mjs` | `fetch:artifacts` | 1 | imports `cli.mjs` |
-| [olean-imports](#olean-imports---audit----entries) | `pipeline/artifacts/olean-imports.mjs` | — | 1 | inline prelude (inside the main-module check) |
+| [olean-imports](#olean-imports---audit----entries) | `pipeline/artifacts/olean-imports.mjs` | — | 1 | imports `cli.mjs` (parses inside the main-module check) |
 | [resident-probe](#resident-probe) | `pipeline/snapshot/resident-probe.mjs` | — | 1, its surface below; the rest is tier 3 | imports `cli.mjs`, for `--help` only |
-| [node-runner](#node-runner) | `pipeline/snapshot/node-runner.mjs` | `runner` | 2 | inline prelude |
-| [persistent-probe](#persistent-probe) | `pipeline/snapshot/persistent-probe.mjs` | — | 2 | inline prelude |
-| [pack](#pack) | `pipeline/artifacts/pack.mjs` (leaving for the fork: `lean4-wasm64 pack`, later) | `pack` | 2 | inline prelude |
+| [node-runner](#node-runner) | `pipeline/snapshot/node-runner.mjs` | `runner` | 2 | imports `cli.mjs` |
+| [persistent-probe](#persistent-probe) | `pipeline/snapshot/persistent-probe.mjs` | — | 2 | imports `cli.mjs` |
+| [pack](#pack) | `pipeline/artifacts/pack.mjs` (leaving for the fork: `lean4-wasm64 pack`, later) | `pack` | 2 | imports `cli.mjs` |
 
 Tier 3 tools: `pipeline/snapshot/{thread-storm-probe,fileworker-exit-probe}.mjs`,
 resident-probe outside its surface below (`--help` labels those flags; the
@@ -229,35 +227,33 @@ There is one implementation of the grammar, `cliContract` in
 ### How the tools bind to the contract
 
 `cli.mjs` lives in `pipeline/snapshot/` because the showcase once vendored
-that directory whole. The tools SPECS marks `binding: "inline"` carry a
-**generated inline prelude** between `// <cli-contract>` and
-`// </cli-contract>`: the verbatim source of `cliContract`, the tool's
-compact spec and its help text. The prelude's reason is gone. It existed
-because a downstream copied the scripts one file at a time (lean4game's
-`scripts/sync-qed64.sh`, retired 2026-10-05); every consumer now runs them in
-place. The preludes become imports of `cli.mjs` with the next runtime
-adoption, batched because an edit of `node-runner.mjs` rebakes the proof
-sheets.
+that directory whole. Every tool imports `parseCli` from it (`./cli.mjs`, or
+`../snapshot/cli.mjs` from `pipeline/artifacts/`), so its help text, usage
+line and WARNINGs come from SPECS at run time, and an edit of SPECS needs no
+regeneration step. There have been no inline preludes since 2026-11-21
+(architecture review R9a, see the changelog): six tools used to carry a
+generated copy of `cliContract`, their compact spec and their help text, for
+a downstream that copied the scripts one file at a time (lean4game's
+`scripts/sync-qed64.sh`, retired 2026-10-05). `cli.mjs` ships beside every
+tool (in `files` and in closure.json's `pipeline` list, with every Tier 1/2
+tool; `tests/unit/package-contract.test.ts` checks it). A tool copied without
+it fails with `ERR_MODULE_NOT_FOUND`.
 
-The prelude runs right after the imports (in node-runner, snapshot-probe and
-persistent-probe right after `ensureStackSize`, which prints nothing; see
-"Runtime"). For olean-imports it runs inside the main-module check, so
-importing the module stays side-effect-free.
+The parse runs right after the imports, before any side effect. node-runner,
+snapshot-probe and persistent-probe parse right after `ensureStackSize`, which
+prints nothing (see "Runtime"), and `cli.mjs` prints nothing when it is
+imported. olean-imports parses inside its main-module check, so importing the
+module stays side-effect-free.
 
 The path rule and the stack-size re-exec live in
 `pipeline/toolchain/artifact-paths.mjs` (Node built-ins only), which every
-tool under the path rule imports. The prelude rewrites `--flag=value` into
-`process.argv` as the two-token form, and drops the later occurrences of a
-repeated value flag, so the script's own legacy parser reads it unchanged and
-sees only the first value.
-
-Only supervised-run, preflight and fetch-artifacts (and resident-probe, below)
-import `parseCli` at run time. No downstream copies any of them without `cli.mjs`: the showcase runs
-them from its submodule beside `cli.mjs`, and preflight and fetch-artifacts
-run in place from the QED64 checkout or the installed package (`cli.mjs`,
-`supervised-run.mjs`, `preflight.mjs` and `fetch-artifacts.mjs` are in `files`
-and in closure.json's `pipeline` list, with every Tier 1/2 tool;
-`tests/unit/package-contract.test.ts` checks it).
+tool under the path rule imports. The six tools with a legacy parser of their
+own (bake-snapshot, snapshot-probe, node-runner, persistent-probe, pack and
+olean-imports) write `parseCli`'s normalized arguments back into
+`process.argv`: `--flag=value` in the two-token form, without the later
+occurrences of a repeated value flag, so the script's own parser reads them
+unchanged and sees only the first value. supervised-run, preflight and
+fetch-artifacts read `parseCli`'s result.
 
 resident-probe also imports `parseCli`, for `--help`/`-h` only, with the
 grammar's WARNINGs off, and reads its flags with its own parser, as before:
@@ -265,9 +261,6 @@ grammar's WARNINGs off, and reads its flags with its own parser, as before:
 silent (the first value wins), and `--lean-option` repeats. Promoting it
 (R4) changed none of that. It runs from a QED64 checkout or the package, never
 without `cli.mjs` beside it.
-
-After you edit SPECS, run `node pipeline/snapshot/cli.mjs --write-preludes`.
-The unit test fails on drift.
 
 ### Path resolution
 
@@ -1452,6 +1445,7 @@ output, as QED64's own gate did.
 | 4 | 2026-11-03 | **The old-path preflight shim is removed** (the user's decision of 2026-11-03; deprecated since contract 1, 2026-10-06, b4ff462). `tests/adversarial/preflight.mjs` leaves the repository; it was never in `files`, closure.json or `exports`, so no installed package held it. Instead, run `node pipeline/release/preflight.mjs`, with the same flags, output and exit codes; that script and its `main()` export stay. Consumers (read 2026-11-03): lean4game `wasm64-port` and the proof sheets do not run this tool, and they pin 73d7f3b and 37ff491 (`website-v4.34`) or c512c21 (`website-v4.35`), which carry the WARNING. The showcase differs by branch. On `port-lean-4.35` and `release-routing` (not pushed; active locally, pin O 521cf3f, which has this path), `scripts/preflight-overlays.sh` and `tests/experiments/x1-preflight.mjs` take this path from each pin's own tree, and fall back to the old path only for pins before 385a1ac, each of which holds the real script there. Its pushed `main` (d60b15e, live pin H bf9d947) hard-codes the old path, and that pin's tree holds the real script. So this removal cannot reach either. The showcase carries the WARNING only on those unpushed branches (pin H does not), and a re-pin on `main` past this commit needs their lookup, because the old path will hold nothing. | breaking (a shim removed after its window; no new bump: fd95a2a is contract 4 with the shim, this commit contract 4 without) |
 | 4 | 2026-11-15 | Recorded for consumers, **no tool changed** (architecture review R10, decided 2026-11-01): QED64's `pipeline/release/adopt-release.sh --gate` runs the lean4-wasm64 gate BELOW the bakes, once, with `--mathlib-lib $W/lib-tree-slim`, `--resident-probe pipeline/snapshot/resident-probe.mjs` and `--resident-snap-dir $W/snapshot`, so the gate's covered cell runs on the raw snapshots just baked. The flags first ship in the tools of lean-v4.35.0-0bf1fb2 (the kernel moved block 7 into that cut, ahead of the v4.36 one); an older gate ignores them and would pass without those cells, so `--gate` first reads the gate's usage for them and refuses without, saying how to run the release's own tools. | ops, no tool change |
 | 4 | 2026-11-20 | Recorded for consumers (kernel patch 0045, architecture review R11a, first in lean-v4.36.0-e4ef493): **no flag, default, marker, exit or forwarded variable changed**. `bake-snapshot --allow-legacy-imports` and an inherited `QED64_ALLOW_LEGACY_IMPORTS` still reach the runner as `1`, and node-runner still forwards the variable, but no wasm runtime ever acted on it (patch 0030 tolerates legacy oleans on wasm unconditionally), and from 0045 on, the runtime does not read it. With `--via-mem`, `snapshot-probe --init-flags <n>` is still passed as `lean_wasm_load_snapshot_mem`'s `flags`; runtimes from 0045 on ignore it and every load runs the `[init]` replay, while earlier ones, lean-v4.35.0-0bf1fb2 included, replay only when bit 0 is set, so the default stays `1`. All three stay frozen and accepted; retiring them follows the stability policy. No consumer needs to change anything: the proof sheets pass the flag, the showcase's bake sets the variable, and the compiler battery passes `--init-flags 1`. The environment table, bake-snapshot's and snapshot-probe's flag rows and node-runner's Environment line say so, as do the SPEC docs in `cli.mjs` that every `--help` text is generated from. | docs and help text, no flag or output change |
+| 4 | 2026-11-21 | **The inline cli-contract preludes become imports of `cli.mjs`** (architecture review R9a, plan B3; batched with the lean-v4.36.0-e4ef493 adoption because an edit of `node-runner.mjs` rebakes the proof sheets). bake-snapshot, snapshot-probe, node-runner, persistent-probe, pack and olean-imports import `parseCli` instead of carrying a generated copy of `cliContract`, their spec and their help; olean-imports calls it inside its main-module check, so importing the module stays side-effect-free. Flags, help texts, WARNINGs, usage lines and exits are byte-identical. `cli.mjs --check-preludes` and `--write-preludes` are removed (no consumer ran them; G0 drops the step), and SPECS lose `binding` (`--print-specs` too; no consumer reads it). A tool copied without `cli.mjs` beside it no longer runs (`ERR_MODULE_NOT_FOUND`); no consumer copies one (lean4game and the proof sheets run the installed package or a checkout, the showcase its submodule or pin worktree). `node-runner.mjs`'s bytes change: the proof sheets rebake every entry at their next re-pin, which the v4.36 runtime forces anyway; their fingerprint hashes only that file, not `cli.mjs`. | no flag, output or exit change; tooling removed |
 
 ## Open decisions
 
@@ -1471,10 +1465,10 @@ These are recorded here, not decided:
    bake-snapshot, "Lean failure lines". The showcase's `judge-bake.mjs`
    exists because it does not yet (its J1 regex and J3's exit half can go at
    the flip).
-4. **Moot since 2026-10-05.** lean4game runs the installed package instead
-   of vendoring the tools, so the inline preludes can become imports of
-   `cli.mjs`; that is batched with the next runtime adoption ("How the tools
-   bind").
+4. **Done 2026-11-21 (architecture review R9a).** lean4game runs the
+   installed package instead of vendoring the tools (since 2026-10-05), so
+   the inline preludes became imports of `cli.mjs`, batched with the
+   lean-v4.36.0-e4ef493 adoption ("How the tools bind").
 5. **Turn crashes on unreadable inputs into class-2 refusals.**
    persistent-probe crashes on an explicit artifact that is missing, and
    snapshot-probe on a missing or cross-device `--snap` (it no longer leaks

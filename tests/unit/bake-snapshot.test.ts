@@ -12,11 +12,12 @@
 // line, and the bake still indexes and exits 0 (until the flip).
 //
 // Safety: no test here loads a lean.js or a lean.wasm. Each bake runs from a SCRATCH CHECKOUT
-// (bake-snapshot.mjs and pipeline/toolchain/artifact-paths.mjs copied into a temp dir) with a
-// fake stage1 and ONE configurable FAKE runner at pipeline/snapshot/node-runner.mjs. The bake
-// strips its runner's environment, so the fake is configured by <work>/fake.json, written
-// before the bake. Every child has a SIGKILL timeout (spawnSync's, or a timer and a finally for
-// the async spawns), and the fake's hang mode exits by itself after 25 s whatever the test did.
+// (bake-snapshot.mjs, pipeline/toolchain/artifact-paths.mjs and pipeline/snapshot/cli.mjs copied
+// into a temp dir) with a fake stage1 and ONE configurable FAKE runner at
+// pipeline/snapshot/node-runner.mjs. The bake strips its runner's environment, so the fake is
+// configured by <work>/fake.json, written before the bake. Every child has a SIGKILL timeout
+// (spawnSync's, or a timer and a finally for the async spawns), and the fake's hang mode exits
+// by itself after 25 s whatever the test did.
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -85,10 +86,10 @@ let tmp: string;
 beforeAll(() => { tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "qed64-bake-snapshot-"))); });
 afterAll(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
 
-/** A scratch checkout: the bake, the path rule, the fake runner, a fake stage1; the fake configured by `fake`. */
+/** A scratch checkout: the bake, the path rule, the contract (cli.mjs), the fake runner, a fake stage1; the fake configured by `fake`. */
 function bakeCheckout(fake: Fake = {}) {
   const s = fs.mkdtempSync(path.join(tmp, "checkout-"));
-  for (const f of [SCRIPT, "pipeline/toolchain/artifact-paths.mjs"]) {
+  for (const f of [SCRIPT, "pipeline/toolchain/artifact-paths.mjs", "pipeline/snapshot/cli.mjs"]) {
     fs.mkdirSync(path.dirname(path.join(s, f)), { recursive: true });
     fs.copyFileSync(path.join(root, f), path.join(s, f));
   }

@@ -3,17 +3,17 @@
 // pinned without booting a runtime.
 //
 // Safety: no test here loads a real lean.js or any lean.wasm. The tools run
-// from a SCRATCH CHECKOUT (the script, the files it needs and
-// pipeline/toolchain/artifact-paths.mjs copied into a temp dir, so "the repo
-// root" and its deprecated defaults are the test's) with every environment
-// variable of the rule cleared. Most of the cases that run a tool stop at a
-// cheap check: a missing lib tree, a foreign index, a missing --snap, a
-// bin/lean.js that is a directory, a bad flag. The rest run on against a FAKE:
-// the bakes run a node-runner that writes the .snap and exits, the R10 block
-// runs the real resident-probe over a glue at bin/lean.js, the battery runs a
-// probe or a resident-probe that prints canned lines. The ensureStackSize
-// block runs a scratch tool of its own instead, once under the repo's
-// supervised-run.
+// from a SCRATCH CHECKOUT (the script, the files it needs,
+// pipeline/toolchain/artifact-paths.mjs and pipeline/snapshot/cli.mjs copied
+// into a temp dir, so "the repo root" and its deprecated defaults are the
+// test's) with every environment variable of the rule cleared. Most of the
+// cases that run a tool stop at a cheap check: a missing lib tree, a foreign
+// index, a missing --snap, a bin/lean.js that is a directory, a bad flag. The
+// rest run on against a FAKE: the bakes run a node-runner that writes the
+// .snap and exits, the R10 block runs the real resident-probe over a glue at
+// bin/lean.js, the battery runs a probe or a resident-probe that prints canned
+// lines. The ensureStackSize block runs a scratch tool of its own instead,
+// once under the repo's supervised-run.
 //
 // Every child that runs a tool has a SIGKILL timeout: spawnSync's, or (the two
 // async spawns) a timer and a finally that kill it, and the scratch tool's
@@ -56,9 +56,10 @@ const TOOLS: Record<string, string[]> = {
   "snapshot-probe": ["pipeline/snapshot/snapshot-probe.mjs"],
   "persistent-probe": ["pipeline/snapshot/persistent-probe.mjs"],
   "bake-snapshot": ["pipeline/snapshot/bake-snapshot.mjs"],
-  "resident-probe": ["pipeline/snapshot/resident-probe.mjs", "pipeline/snapshot/cli.mjs", "public/workers/lsp-frames.js", "public/workers/worker-constants.js", "public/workers/lean.worker.js"],
+  "resident-probe": ["pipeline/snapshot/resident-probe.mjs", "public/workers/lsp-frames.js", "public/workers/worker-constants.js", "public/workers/lean.worker.js"],
 };
-const toolCheckout = (tool: string) => checkout([...TOOLS[tool]!, "pipeline/toolchain/artifact-paths.mjs"]);
+// Every tool imports parseCli from cli.mjs, and every tool under the path rule imports artifact-paths.mjs.
+const toolCheckout = (tool: string) => checkout([...TOOLS[tool]!, "pipeline/toolchain/artifact-paths.mjs", "pipeline/snapshot/cli.mjs"]);
 
 /** Run `rel` inside checkout `s` (cwd `s`, TMPDIR inside it) with the rule's variables cleared, then `env`. */
 function run(s: string, rel: string, args: string[], env: Record<string, string> = {}, cwd = s) {

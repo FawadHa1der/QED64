@@ -47,102 +47,17 @@ import { StringDecoder } from "node:string_decoder";
 import { createGzip } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { buildIdOfArtifact, refuseInsidePublic, resolveToolPath, stagingDir, toolPath } from "../toolchain/artifact-paths.mjs";
+import { parseCli } from "./cli.mjs";
 
-// <cli-contract> generated from SPECS["bake-snapshot"] in pipeline/snapshot/cli.mjs. Do not edit:
-// `node pipeline/snapshot/cli.mjs --write-preludes` rewrites it and tests/unit/cli-contract.test.ts
-// fails on drift. Inline, not imported, because downstream vendors this file without cli.mjs.
-// It runs before any side effect: --help/-h prints the help and exits 0, a missing required
-// flag prints the usage line and exits 2, an unknown flag is a WARNING on stderr, and
-// --flag=value is rewritten to the two-token form this script reads, with the later values
-// of a repeated flag dropped so the first wins here too (docs/CLI-CONTRACT.md).
+// The contract's grammar (cli.mjs; docs/CLI-CONTRACT.md "How the tools bind"), before any side effect:
+// --help/-h prints the help and exits 0, a missing required flag prints the usage line and exits 2, an
+// unknown flag is a WARNING, and --flag=value and a repeated value flag are written back into
+// process.argv in the first value's two-token form, which this script's own parser reads.
 {
-  const spec = {"tool":"bake-snapshot","usage":"bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <dir>] [--lib <olean tree>] [--reserve <bytes>] [--work <dir>] [--out <dir>] [--roots <A,B,…>] [--label <text>] [--initial-bytes <bytes>] [--entry-fields <json object>] [--allow-legacy-imports] [--runner <script>] [--stable-ms <ms>] [--quiet-ms <ms>] [--give-up-ms <ms>]","flags":{"name":1,"probe":1,"artifact":1,"lib":1,"reserve":1,"work":1,"out":1,"roots":1,"label":1,"initial-bytes":1,"entry-fields":1,"allow-legacy-imports":0,"runner":1,"stable-ms":1,"quiet-ms":1,"give-up-ms":1},"required":[],"passthrough":null,"passthroughRequired":false};
-  spec.help = [
-    "usage: bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <dir>] [--lib <olean tree>] [--reserve <bytes>] [--work <dir>] [--out <dir>] [--roots <A,B,…>] [--label <text>] [--initial-bytes <bytes>] [--entry-fields <json object>] [--allow-legacy-imports] [--runner <script>] [--stable-ms <ms>] [--quiet-ms <ms>] [--give-up-ms <ms>]",
-    "Bake an environment snapshot with the exact wasm64 runtime under Node: the runner, which never exits by itself, is stopped once <work>/<name>.snap is complete; gzip it content-addressed into the staging dir and upsert its index entry (docs/SNAPSHOT-INDEX.md); the index's per-build copy index.<buildId>.json is written beside it with the same bytes.",
-    "run as: node pipeline/snapshot/bake-snapshot.mjs (or npm run bake:snapshot -- …)",
-    "",
-    "flags:",
-    "  --name <name>             snapshot name, a letter or digit then letters, digits, '.', '_' or '-': <work>/<name>.snap, <name>.<digest16>.snapz and the index entry (default: init)",
-    "  --probe <lean source>     the baked file; its import lines become the entry's imports (the env-cache key) (default: #check (2 + 2 : Nat))",
-    "  --artifact <dir>          stage1 dir whose bin/lean.wasm bakes and is stamped as `runtime`; always passed to the runner (default: $QED64_LEAN_ARTIFACT, else (deprecated, one WARNING) pipeline/toolchain/work/build/stage1 under the repo root when it has bin/lean.wasm; nothing else: exit 2)",
-    "  --lib <olean tree>        olean tree mounted at /lib/lean; a --lib that is not a directory refuses (exit 2) before anything is touched (default: the runner's <artifact>/lib/lean)",
-    "  --reserve <bytes>         compactor buffer reserved up front (LEAN_COMPACTOR_RESERVE for the runner) (default: 3758096384 (3.5 GiB))",
-    "  --work <dir>              raw .snap + probe.lean; <work>/<name>.snap is deleted when the bake starts; a relative --work resolves against the repo root; one bake per --work at a time (<work>/.bake.lock: the bake's and its runner's pids; never taken over) (default: $QED64_WORK, else (deprecated, one WARNING) work/snapshot under the repo root: the PAIRED set the probes load)",
-    "  --out <dir>               staged .snapz, index.json and its per-build copy index.<buildId>.json (same bytes, copy first; another runtime's copy is never touched); refused inside public/; a relative --out resolves against the repo root (default: $QED64_STAGING, else (deprecated, one WARNING) work/staging/<buildId>/snapshots under the repo root; with QED64_STAGING, <QED64_STAGING>/<buildId>/snapshots)",
-    "  --roots <A,B,…>           module roots the entry serves (docs/EMBEDDING.md §8): the page boots and widens to it for a header naming one (default: none (the legacy rule: an entry named mathlib serves the umbrella roots))",
-    "  --label <text>            the entry's human name for the page's pill and boot card (default: none)",
-    "  --initial-bytes <bytes>   initial Memory64 commit when the entry is loaded (default: none (2 GiB with a non-base entry))",
-    "  --entry-fields <json object>",
-    "                            more entry fields after the core keys and roots/label/initialBytes, in the object's order; refused: not a JSON object, a core key, roots/label/initialBytes (their flags validate them), and the reserved raw, lib and bakedBy (docs/SNAPSHOT-INDEX.md) (default: none)",
-    "  --allow-legacy-imports    sets QED64_ALLOW_LEGACY_IMPORTS=1 for the runner (an inherited QED64_ALLOW_LEGACY_IMPORTS does the same); no effect: wasm runtimes load legacy non-module packages without it (patch 0030), and from kernel 0045 on no runtime reads the variable; kept for callers that pass it",
-    "  --runner <script>         the runner script, spawned as <this node> --stack-size=8192 <script> --work <dir> --artifact <dir> [--lib <tree>] -- …; a relative path resolves against the cwd (default: $QED64_RUNNER, else QED64's own pipeline/snapshot/node-runner.mjs (not deprecated))",
-    "  --stable-ms <ms>          the poll interval: the bake is done once <work>/<name>.snap has the same size at two polls this far apart; the runner is then stopped (default: 5000)",
-    "  --quiet-ms <ms>           after a failure line in the runner's output: this long without output, with no <name>.snap and no save in progress, ends the bake (exit 1) (default: 120000)",
-    "  --give-up-ms <ms>         no complete <name>.snap by then ends the bake (exit 1) (default: 21600000 (6 h))",
-    "  -h, --help                print this help and exit 0, before any side effect",
-    "",
-    "environment:",
-    "  QED64_LEAN_ARTIFACT       stage1 artifact dir (bin/lean.js, bin/lean.wasm, lib/lean) used when --artifact is absent (empty = unset)",
-    "  QED64_WORK                the dir mounted at /work (bake-snapshot: where <name>.snap lands) used when --work is absent",
-    "  QED64_STAGING             the staging root used when --out is absent: --out is <QED64_STAGING>/<buildId>/snapshots",
-    "  QED64_RUNNER              the runner script bake-snapshot spawns when --runner is absent (default: QED64's own pipeline/snapshot/node-runner.mjs)",
-    "  LEAN_COMPACTOR_RESERVE    bytes the compactor reserves up front for a whole-environment save (toolchain patch 0011)",
-    "  QED64_ALLOW_LEGACY_IMPORTS",
-    "                            when set (non-empty), forwarded into the wasm environment as 1; no wasm runtime acts on it (patch 0030 always tolerates legacy non-module packages on wasm) and none reads it from kernel 0045 on; bake-snapshot --allow-legacy-imports sets it to 1 for its runner",
-    "  QED64_PROFILE_INIT        when set, forwarded into the wasm environment (no runtime reads it at lean-v4.35.0-0bf1fb2 or lean-v4.36.0-e4ef493; kept for profiling builds)",
-    "",
-    "exit codes:",
-    "  0    baked: the .snap complete, compressed, and the index upserted (the runner is stopped once its .snap is complete); NOT yet a verdict on Lean messages: a failure line adds the notice WARNING and a verdict line, and exits 1 after one downstream re-pin (D6)",
-    "  1    after the bake started: the runner exited non-zero, was killed by a signal this bake did not send or could not start; no .snap was produced (a failure line and then --quiet-ms of quiet, or nothing complete within --give-up-ms); compressing failed; or the index could not be written (unreadable, corrupt, foreign or unpaired under the lock, its lock held past the wait, or a failed write): a written .snapz is kept and its entry printed (unindexed entry <json>)",
-    "  2    refused before the runner: no --artifact, QED64_LEAN_ARTIFACT or deprecated default; no lean.wasm under the artifact, --out inside public/, an index paired with another runtime or with none, a malformed --roots, --initial-bytes, --stable-ms, --quiet-ms or --give-up-ms, a --runner (or QED64_RUNNER) script that does not exist, an unreadable or corrupt index.json (only a missing one is a new index), a bad --name or --entry-fields, a --lib that is not a directory, or a <work>/.bake.lock that is held or cannot be created",
-    "  129  SIGHUP received before the index was written: forwarded to the runner (SIGKILL 10 s later), no index write",
-    "  130  SIGINT, likewise",
-    "  143  SIGTERM, likewise",
-    "",
-    "tier 1 (downstream-stable). Contract: docs/CLI-CONTRACT.md",
-  ].join("\n");
   const args = process.argv.slice(2);
-  const normalized = (function cliContract(spec, args, io = { out: (s) => console.log(s), err: (s) => console.error(s), exit: (c) => process.exit(c) }) {
-    const values = {};
-    const warnings = [];
-    const normalized = [];
-    let passthrough = [];
-    let help = false;
-    for (let i = 0; i < args.length; i += 1) {
-      const token = args[i];
-      if (token === "--help" || token === "-h") { help = true; continue; }
-      if (token === "--" && spec.passthrough) { passthrough = args.slice(i + 1); normalized.push(...args.slice(i)); break; }
-      const m = /^--([^=]+)(=[\s\S]*)?$/.exec(token);
-      const arity = m && Object.hasOwn(spec.flags, m[1]) ? spec.flags[m[1]] : -1;
-      if (arity < 0 || (arity === 0 && m[2] !== undefined)) {
-        if (spec.passthrough === "implicit") { passthrough = args.slice(i); normalized.push(...passthrough); break; }
-        warnings.push(token.startsWith("-") ? `unknown flag ${token} ignored` : `unexpected argument ${token} ignored`);
-        normalized.push(token);
-        continue;
-      }
-      const name = m[1];
-      const repeated = Object.hasOwn(values, name);
-      let value = true;
-      if (arity === 1) {
-        value = m[2] !== undefined ? m[2].slice(1) : i + 1 < args.length ? args[(i += 1)] : undefined;
-        if (value === "--help" || value === "-h") help = true;
-        if (!repeated) normalized.push(`--${name}`, ...(value === undefined ? [] : [value]));
-        if (!value) warnings.push(`flag --${name} has no value; ignored`);
-      } else normalized.push(token);
-      if (!repeated) values[name] = value ?? "";
-      else if (arity === 1) warnings.push(`flag --${name} repeated; the first value wins`);
-    }
-    if (help) { io.out(spec.help); io.exit(0); return null; }
-    for (const w of warnings) io.err(`${spec.tool}: WARNING — ${w}`);
-    for (const name of Object.keys(values)) if (values[name] === "") delete values[name];
-    const missing = (spec.required || []).some((group) => !group.some((name) => Object.hasOwn(values, name)));
-    if (missing || (spec.passthroughRequired && passthrough.length === 0)) { io.err(`usage: ${spec.usage}`); io.exit(2); return null; }
-    return { values, passthrough, args: normalized };
-  })(spec, args)?.args ?? args;
+  const normalized = parseCli("bake-snapshot", args)?.args ?? args;
   if (normalized.join("\0") !== args.join("\0")) process.argv.splice(2, args.length, ...normalized);
 }
-// </cli-contract>
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");

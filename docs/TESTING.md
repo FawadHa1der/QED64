@@ -4,9 +4,8 @@
 
 Three gates:
 - **G0** (every change; no artifacts, no browser): `npx tsc --noEmit && npm
-  test && npm run -s typecheck:site && npm run -s build:site && node
-  pipeline/snapshot/cli.mjs --check-preludes && npm pack --dry-run --json >
-  /dev/null`.
+  test && npm run -s typecheck:site && npm run -s build:site && npm pack
+  --dry-run --json > /dev/null`.
 - **G1** (end to end; the fetched artifacts, a real browser): `npm run
   test:adversarial`, the page lanes, and the integration tier, from the
   table below.
@@ -702,8 +701,9 @@ product, and a run that cannot boot must refuse rather than fail scenarios.
 - Every stable marker's template is grepped verbatim from the script source,
   and its regex must match a line that template prints. The doc must name
   every flag, exit code and marker regex.
-- `node pipeline/snapshot/cli.mjs --check-preludes` must pass: the inline
-  preludes are the current rendering of SPECS.
+- Every tool imports `parseCli` from `pipeline/snapshot/cli.mjs` and carries
+  no inline prelude; its `--help` prints `formatHelp(<tool>)` byte for byte
+  (tests/unit/cli-contract.test.ts).
 - The path rule (tests/unit/tool-paths.test.ts): each tool, run from a scratch
   copy of the checkout with the rule's variables cleared, exits 2 with the
   `no-path` line and its usage line when nothing resolves, honours its

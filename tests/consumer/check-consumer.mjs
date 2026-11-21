@@ -14,8 +14,8 @@
 //      globalThis.Qed64LspFrames, memory64-probe.js → globalThis.Qed64Memory64,
 //      worker-constants.js → globalThis.Qed64WorkerConstants) are loaded for
 //      real; every path closure.json lists is in the tarball;
-//      the shipped CLIs (preflight, olean-imports, fetch-artifacts, cli.mjs, resident-probe) run --help
-//      through the symlink and print their usage line, release-manifest --repo <this
+//      cli.mjs and every SPECS tool (the list from the packed cli.mjs) run --help
+//      through the symlink and print their help text, release-manifest --repo <this
 //      checkout> prints the repo's own manifest bytes, and fetch-artifacts
 //      without --manifests refuses (the package ships no tracked manifests);
 //   4. tests/consumer/fixture/ (index.html + main.ts on qed64/embed,
@@ -200,13 +200,22 @@ const wcWant = { keys: ["LEAN_WORKERS_MAX", "PARKED_DEDICATED", "RESIDENT_ARGV",
 if (JSON.stringify(loaded.workerConstants) !== JSON.stringify(wcWant)) fail(`qed64/workers/worker-constants.js published globalThis.Qed64WorkerConstants = ${JSON.stringify(loaded.workerConstants)}`);
 ok(`loaded from the tarball: qed64/edge (${loaded.edge.length} exports, a worker answered 302 with COEP), olean-imports, artifact-paths (buildIdOfArtifact → ${loaded.buildId}), closure.json, lsp-frames.js (globalThis.Qed64LspFrames), memory64-probe.js (globalThis.Qed64Memory64, frozen, validates on this Node) and worker-constants.js (globalThis.Qed64WorkerConstants, frozen, the default argv), revision ${revision}`);
 // The shipped CLIs run through the symlink (Node loads the main module by its realpath while
-// argv[1] keeps the symlink path; a main guard that compares plain paths prints nothing, exit 0).
-for (const cli of ["pipeline/release/preflight.mjs", "pipeline/artifacts/olean-imports.mjs", "pipeline/release/fetch-artifacts.mjs", "pipeline/snapshot/cli.mjs", "pipeline/snapshot/resident-probe.mjs"]) {
-  const via = `node_modules/qed64/${cli}`;
-  const help = sh(process.execPath, [via, "--help"], { cwd: consumer });
-  if (!help.startsWith(`usage: ${path.basename(cli)} `)) fail(`node ${via} --help (through the symlink) printed ${JSON.stringify(help.slice(0, 120))}, not its usage line`);
+// argv[1] keeps the symlink path; a main guard that compares plain paths prints nothing, exit 0):
+// cli.mjs and every SPECS tool, listed by the packed cli.mjs. Each tool imports parseCli from it
+// by a relative path, so its --help must be the packed contract's help text for it, byte for byte.
+{
+  const cliVia = "node_modules/qed64/pipeline/snapshot/cli.mjs";
+  const cliHelp = sh(process.execPath, [cliVia, "--help"], { cwd: consumer });
+  if (!cliHelp.startsWith("usage: cli.mjs ")) fail(`node ${cliVia} --help (through the symlink) printed ${JSON.stringify(cliHelp.slice(0, 120))}, not its usage line`);
+  const specs = JSON.parse(sh(process.execPath, [cliVia, "--print-specs"], { cwd: consumer })).specs;
+  for (const [tool, s] of Object.entries(specs)) {
+    const via = `node_modules/qed64/${s.script}`;
+    const help = sh(process.execPath, [via, "--help"], { cwd: consumer });
+    if (!help.startsWith(`usage: ${path.basename(s.script)} `)) fail(`node ${via} --help (through the symlink) printed ${JSON.stringify(help.slice(0, 120))}, not its usage line`);
+    if (help !== sh(process.execPath, [cliVia, "--help", tool], { cwd: consumer })) fail(`node ${via} --help (through the symlink) is not the packed cli.mjs --help ${tool}`);
+  }
+  ok(`the shipped CLIs run through the node_modules/qed64 symlink: cli.mjs and every SPECS tool (${Object.keys(specs).join(", ")}) --help print their help text (the packed cli.mjs --help <tool>), exit 0`);
 }
-ok("the shipped CLIs run through the node_modules/qed64 symlink: preflight, olean-imports, fetch-artifacts, cli.mjs, resident-probe --help print their usage, exit 0");
 // release-manifest (plan B2c) ships too: the package holds no git objects, so it reads a QED64 clone named by --repo
 // (this checkout, read only) and must print the same qed64.release/v1 bytes as the repo's own copy.
 {

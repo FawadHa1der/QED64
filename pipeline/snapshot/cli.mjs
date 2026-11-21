@@ -9,27 +9,18 @@
 // directory whole. It is side-effect-free on import: nothing below the
 // main-module check at the end runs unless this file is the entry point.
 //
-// Two ways a script binds to it (SPEC.binding):
-//   "import" — the script imports parseCli from this module (supervised-run,
-//              preflight, fetch-artifacts, and resident-probe for --help only: they
-//              ship in the package beside this file);
-//   "inline" — the script carries a generated prelude (renderPrelude) between
-//              `// <cli-contract>` and `// </cli-contract>`: the same
-//              cliContract source, the compact spec and the help text, so it
-//              stays self-contained. That was for lean4game's one-by-one
-//              copy (scripts/sync-qed64.sh, retired 2026-10-05); the preludes
-//              become imports with the next runtime adoption, batched because
-//              an edit of node-runner.mjs rebakes the proof sheets
-//              (docs/CLI-CONTRACT.md "How the tools bind").
+// How the tools bind to it (docs/CLI-CONTRACT.md "How the tools bind"): every
+// tool imports parseCli from this module, which ships beside each of them.
+// bake-snapshot, node-runner, snapshot-probe, persistent-probe, pack and
+// olean-imports write its normalized arguments back into process.argv for
+// their own parsers; supervised-run, preflight and fetch-artifacts read its
+// result; resident-probe takes only --help/-h from it.
 //
 // CLI:
 //   node pipeline/snapshot/cli.mjs --print-specs        the contract as JSON
 //   node pipeline/snapshot/cli.mjs --help [<tool>]      a tool's help text
-//   node pipeline/snapshot/cli.mjs --check-preludes     exit 1 when an inline prelude drifted from SPECS
-//   node pipeline/snapshot/cli.mjs --write-preludes     regenerate every inline prelude in place
 
 import fs from "node:fs";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** Bumped on a breaking change to the contract (docs/CLI-CONTRACT.md "Stability").
@@ -145,7 +136,6 @@ export const SPECS = {
     script: "pipeline/snapshot/bake-snapshot.mjs",
     npm: "bake:snapshot",
     tier: 1,
-    binding: "inline",
     node: "node",
     synopsis: "bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <dir>] [--lib <olean tree>] [--reserve <bytes>] [--work <dir>] [--out <dir>] [--roots <A,B,…>] [--label <text>] [--initial-bytes <bytes>] [--entry-fields <json object>] [--allow-legacy-imports] [--runner <script>] [--stable-ms <ms>] [--quiet-ms <ms>] [--give-up-ms <ms>]",
     summary: "Bake an environment snapshot with the exact wasm64 runtime under Node: the runner, which never exits by itself, is stopped once <work>/<name>.snap is complete; gzip it content-addressed into the staging dir and upsert its index entry (docs/SNAPSHOT-INDEX.md); the index's per-build copy index.<buildId>.json is written beside it with the same bytes.",
@@ -267,7 +257,6 @@ export const SPECS = {
     script: "pipeline/snapshot/node-runner.mjs",
     npm: "runner",
     tier: 2,
-    binding: "inline",
     node: "node --stack-size=8192",
     synopsis: "node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--] <lean args...>",
     summary: "Run the wasm64 Lean CLI under Node with the host filesystem mounted (NODEFS): --work at /work (the cwd), the library tree at /lib/lean. Since patches 0020/0031 the CLI does its work and then never exits: callers judge it by output (supervised-run) or reap it.",
@@ -298,7 +287,6 @@ export const SPECS = {
     script: "pipeline/snapshot/supervised-run.mjs",
     npm: null,
     tier: 1,
-    binding: "import",
     node: "node",
     synopsis: "supervised-run.mjs --target <file> [--quiet-ms n] [--stable-ms n] [--give-up-ms n] -- <node-runner arguments…>",
     summary: "Run node-runner for a job that writes ONE output file and judge it by that output: done when the target is stable and the runner quiet (the kept-alive CLI is reaped), failed on a failure line in the runner's output, a bad exit, or the give-up deadline.",
@@ -337,7 +325,6 @@ export const SPECS = {
     script: "pipeline/snapshot/snapshot-probe.mjs",
     npm: null,
     tier: 1,
-    binding: "inline",
     node: "node --stack-size=8192",
     synopsis: "snapshot-probe.mjs (--snap <file> | --fresh-import --lib <tree>) (--probe-file <file> | --probe <source>)",
     summary: "Load a baked snapshot through the browser worker's export lean_wasm_load_snapshot_mem (--via-mem; without it the deprecated path loader lean_wasm_load_snapshot), then compile a probe whose header matches it: it must be error-free and within the budget (an env-cache hit).",
@@ -392,7 +379,6 @@ export const SPECS = {
     script: "pipeline/snapshot/persistent-probe.mjs",
     npm: null,
     tier: 2,
-    binding: "inline",
     node: "node --stack-size=8192",
     synopsis: "persistent-probe.mjs [--artifact <dir>]",
     summary: "Drive the persistent runtime path under Node (noInitialRun, manual init, repeated lean_wasm_compile): a good compile, a resident recompile, an error that does not kill the runtime, and survival after it.",
@@ -422,7 +408,7 @@ export const SPECS = {
     script: "pipeline/snapshot/resident-probe.mjs",
     npm: null,
     tier: 1, // its surface: a flag whose doc starts "tier 3" and everything outside this SPEC carry no promise
-    binding: "import", // --help only: it keeps its own parser and prints no grammar WARNINGs (docs/CLI-CONTRACT.md "How the tools bind")
+    // It takes --help only from parseCli: it keeps its own parser and prints no grammar WARNINGs (docs/CLI-CONTRACT.md "How the tools bind").
     node: "node --stack-size=8192",
     synopsis: "resident-probe.mjs [--artifact <stage1>] [--lib <tree>] [--budget-ms 180000] [--snap-dir <dir>] [--snapshots init,mathlib] [--mathlib] [--act2 | --act4 [--act4-ms 500]] [--lean-option <name=value> ...] [--option-check] [--probe-file <file> [--dump-messages] [--settle-ms 5000]]",
     summary: "Drive the real resident FileWorker (--worker) under Node, on the page's command line and thread setup, through the stdin ring: one document (--probe-file), judged by the caller, or a built-in Init or Mathlib probe, judged here. Tier 1 is the flags not marked tier 3.",
@@ -467,7 +453,6 @@ export const SPECS = {
     script: "pipeline/release/preflight.mjs",
     npm: null,
     tier: 1,
-    binding: "import",
     node: "node",
     synopsis: "preflight.mjs [--url <page url>] [--no-boot] [--boot-budget-ms 180000] [--run-dir <dir>]",
     summary: "Refuse a browser lane that cannot boot: for the pairing the page URL will boot, check the runtime manifest and every chunk, the snapshot index and files with their runtime pairing, the profile index, and (unless --no-boot) one headless boot smoke.",
@@ -499,7 +484,6 @@ export const SPECS = {
     script: "pipeline/release/fetch-artifacts.mjs",
     npm: "fetch:artifacts",
     tier: 1,
-    binding: "import",
     node: "node",
     synopsis: "fetch-artifacts.mjs [--out <dir>] [--manifests <dir>] [--release <dir|url>] [--origin <url|dir>] [--only runtime,profiles,snapshots] [--with-manifests]",
     summary: "Fill a public/-shaped tree with every binary the tracked manifests name (runtime chunks, profile pack parts, snapshot .snapz), each verified by sha256 and size and written by temp file + rename; files already present with the pinned digest are skipped. Runtime and profiles come from --release when given, everything else from --origin; snapshots are site-owned and never come from a release.",
@@ -549,7 +533,6 @@ export const SPECS = {
     script: "pipeline/artifacts/olean-imports.mjs",
     npm: null,
     tier: 1,
-    binding: "inline",
     node: "node",
     synopsis: "olean-imports.mjs (--audit <olean tree> | --entries <olean file>)",
     summary: "--audit: the `import all` edges of an olean tree, by importing library: the static half of the slim-bake audit (`import all M` needs M.olean.private, which a slim tree lacks). --entries: one .olean's ModuleData entry counts (constant names; entries per environment extension) as one line of JSON. As a module it exports oleanImportEntries / oleanImports / oleanExtEntryCounts.",
@@ -582,7 +565,6 @@ export const SPECS = {
     script: "pipeline/artifacts/pack.mjs",
     npm: "pack",
     tier: 2,
-    binding: "inline",
     node: "node",
     synopsis: "pack.mjs --lib <dir> --id <name> --out <dir> [...]",
     summary: "Pack every olean/ir facet under --lib into a raw pack + browser64.artifact-manifest: 8-byte-aligned bytes, an index, gzip transport cut into 16 MiB content-addressed parts, a WORKERFS byte-range table; each module's imports read from its .olean.",
@@ -617,7 +599,7 @@ export const SPECS = {
   },
 };
 
-/** Tier 3 — diagnostic tools with no stability promise (no SPEC, no prelude). resident-probe's
+/** Tier 3 — diagnostic tools with no stability promise (no SPEC). resident-probe's
  * flags marked tier 3 in its SPEC are the same (--act4 absorbed header-switch-probe.mjs, 2026-10). */
 export const DIAGNOSTIC = [
   "pipeline/snapshot/thread-storm-probe.mjs",
@@ -636,10 +618,6 @@ export const DIAGNOSTIC = [
  * with each later occurrence of a repeated value flag dropped, so a script's
  * own parser reads the first value whether it keeps the first (`indexOf`) or
  * the last (node-runner's loop).
- *
- * Self-contained on purpose: renderPrelude() inlines this function's SOURCE
- * into the inline-prelude scripts, which do not import this module, so it
- * may use nothing but its parameters and Node globals.
  */
 export function cliContract(spec, args, io = { out: (s) => console.log(s), err: (s) => console.error(s), exit: (c) => process.exit(c) }) {
   const values = {};
@@ -679,7 +657,7 @@ export function cliContract(spec, args, io = { out: (s) => console.log(s), err: 
   return { values, passthrough, args: normalized };
 }
 
-/** What cliContract needs of a SPEC (and all an inline prelude carries). */
+/** What cliContract needs of a SPEC. */
 export function compactSpec(tool) {
   const s = SPECS[tool];
   if (!s) throw new Error(`no CLI spec named ${tool}`);
@@ -727,53 +705,6 @@ export function formatHelp(tool) {
   return lines.join("\n");
 }
 
-export const PRELUDE_BEGIN = "// <cli-contract>";
-export const PRELUDE_END = "// </cli-contract>";
-
-/** The generated block an "inline" script carries (unindented). */
-export function renderPrelude(tool) {
-  const spec = compactSpec(tool);
-  const { help, ...rest } = spec;
-  const fn = cliContract.toString().split("\n").map((line, i) => (i === 0 ? line : `  ${line}`)).join("\n");
-  return [
-    `${PRELUDE_BEGIN} generated from SPECS[${JSON.stringify(tool)}] in pipeline/snapshot/cli.mjs. Do not edit:`,
-    "// `node pipeline/snapshot/cli.mjs --write-preludes` rewrites it and tests/unit/cli-contract.test.ts",
-    "// fails on drift. Inline, not imported, because downstream vendors this file without cli.mjs.",
-    "// It runs before any side effect: --help/-h prints the help and exits 0, a missing required",
-    "// flag prints the usage line and exits 2, an unknown flag is a WARNING on stderr, and",
-    "// --flag=value is rewritten to the two-token form this script reads, with the later values",
-    "// of a repeated flag dropped so the first wins here too (docs/CLI-CONTRACT.md).",
-    "{",
-    `  const spec = ${JSON.stringify(rest)};`,
-    "  spec.help = [",
-    ...help.split("\n").map((line) => `    ${JSON.stringify(line)},`),
-    '  ].join("\\n");',
-    "  const args = process.argv.slice(2);",
-    `  const normalized = (${fn})(spec, args)?.args ?? args;`,
-    '  if (normalized.join("\\0") !== args.join("\\0")) process.argv.splice(2, args.length, ...normalized);',
-    "}",
-    PRELUDE_END,
-  ].join("\n");
-}
-
-/** Locate the prelude region of a script's source: { start, end, indent } (line indices, inclusive) or null. */
-export function findPrelude(source) {
-  const lines = source.split("\n");
-  const start = lines.findIndex((l) => l.trimStart().startsWith(PRELUDE_BEGIN));
-  if (start < 0) return null;
-  const end = lines.findIndex((l, i) => i > start && l.trim() === PRELUDE_END);
-  if (end < 0) return null;
-  return { start, end, indent: /^\s*/.exec(lines[start])[0], lines };
-}
-
-/** The source with its prelude region replaced by the current rendering. */
-export function withPrelude(source, tool) {
-  const at = findPrelude(source);
-  if (!at) throw new Error(`${SPECS[tool].script}: no ${PRELUDE_BEGIN} … ${PRELUDE_END} region`);
-  const block = renderPrelude(tool).split("\n").map((l) => (l ? at.indent + l : l));
-  return [...at.lines.slice(0, at.start), ...block, ...at.lines.slice(at.end + 1)].join("\n");
-}
-
 /** SPECS as plain JSON (regexes as their source text). */
 export function specsJson() {
   const specs = {};
@@ -791,9 +722,8 @@ const invokedDirectly = (() => {
   catch { return false; }
 })();
 if (invokedDirectly) {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   const [cmd, tool] = process.argv.slice(2);
-  const usage = "usage: cli.mjs (--print-specs | --help [<tool>] | --check-preludes | --write-preludes)";
+  const usage = "usage: cli.mjs (--print-specs | --help [<tool>])";
   if (cmd === "--print-specs") {
     console.log(JSON.stringify(specsJson(), null, 2));
   } else if ((cmd === "--help" || cmd === "-h") && tool) {
@@ -801,18 +731,6 @@ if (invokedDirectly) {
     console.log(formatHelp(tool));
   } else if (cmd === "--help" || cmd === "-h") {
     console.log(`${usage}\nThe pipeline CLI contract (docs/CLI-CONTRACT.md). Tools: ${Object.keys(SPECS).join(", ")}.`);
-  } else if (cmd === "--check-preludes" || cmd === "--write-preludes") {
-    let drift = 0;
-    for (const [name, s] of Object.entries(SPECS)) {
-      if (s.binding !== "inline") continue;
-      const file = path.join(root, s.script);
-      const source = fs.readFileSync(file, "utf8");
-      const next = withPrelude(source, name);
-      if (next === source) continue;
-      if (cmd === "--write-preludes") { fs.writeFileSync(file, next); console.log(`rewrote the prelude of ${s.script}`); } else { console.log(`DRIFT ${s.script}`); drift += 1; }
-    }
-    if (drift) { console.log(`${drift} prelude(s) differ from SPECS: run node pipeline/snapshot/cli.mjs --write-preludes`); process.exit(1); }
-    if (cmd === "--check-preludes") console.log("preludes match SPECS");
   } else {
     console.error(usage);
     process.exit(2);

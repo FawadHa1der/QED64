@@ -31,6 +31,7 @@ import { Buffer } from "node:buffer";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseCli } from "../snapshot/cli.mjs";
 
 const TAG_ARRAY = 246;
 const TAG_STRING = 249;
@@ -151,73 +152,15 @@ const invokedDirectly = (() => {
   catch { return false; }
 })();
 if (invokedDirectly) {
-  // <cli-contract> generated from SPECS["olean-imports"] in pipeline/snapshot/cli.mjs. Do not edit:
-  // `node pipeline/snapshot/cli.mjs --write-preludes` rewrites it and tests/unit/cli-contract.test.ts
-  // fails on drift. Inline, not imported, because downstream vendors this file without cli.mjs.
-  // It runs before any side effect: --help/-h prints the help and exits 0, a missing required
-  // flag prints the usage line and exits 2, an unknown flag is a WARNING on stderr, and
-  // --flag=value is rewritten to the two-token form this script reads, with the later values
-  // of a repeated flag dropped so the first wins here too (docs/CLI-CONTRACT.md).
+  // The contract's grammar (cli.mjs; docs/CLI-CONTRACT.md "How the tools bind"), before any side effect:
+  // --help/-h prints the help and exits 0, a missing required flag prints the usage line and exits 2, an
+  // unknown flag is a WARNING, and --flag=value and a repeated value flag are written back into
+  // process.argv in the first value's two-token form, which this script's own parser reads.
   {
-    const spec = {"tool":"olean-imports","usage":"olean-imports.mjs (--audit <olean tree> | --entries <olean file>)","flags":{"audit":1,"entries":1},"required":[["audit","entries"]],"passthrough":null,"passthroughRequired":false};
-    spec.help = [
-      "usage: olean-imports.mjs (--audit <olean tree> | --entries <olean file>)",
-      "--audit: the `import all` edges of an olean tree, by importing library: the static half of the slim-bake audit (`import all M` needs M.olean.private, which a slim tree lacks). --entries: one .olean's ModuleData entry counts (constant names; entries per environment extension) as one line of JSON. As a module it exports oleanImportEntries / oleanImports / oleanExtEntryCounts.",
-      "run as: node pipeline/artifacts/olean-imports.mjs",
-      "",
-      "flags:",
-      "  --audit <olean tree>    the tree to audit (every *.olean under it) [one of --audit, --entries is required]",
-      "  --entries <olean file>  print the file's ModuleData entry counts instead (one JSON line) [one of --audit, --entries is required]",
-      "  -h, --help              print this help and exit 0, before any side effect",
-      "",
-      "exit codes:",
-      "  0  audited, or the entry counts printed",
-      "  1  audited, but some .olean files had no readable import table; or the --entries file has no readable ModuleData",
-      "  2  usage: neither --audit nor --entries, both, or the tree or file does not exist",
-      "",
-      "tier 1 (downstream-stable). Contract: docs/CLI-CONTRACT.md",
-    ].join("\n");
     const args = process.argv.slice(2);
-    const normalized = (function cliContract(spec, args, io = { out: (s) => console.log(s), err: (s) => console.error(s), exit: (c) => process.exit(c) }) {
-      const values = {};
-      const warnings = [];
-      const normalized = [];
-      let passthrough = [];
-      let help = false;
-      for (let i = 0; i < args.length; i += 1) {
-        const token = args[i];
-        if (token === "--help" || token === "-h") { help = true; continue; }
-        if (token === "--" && spec.passthrough) { passthrough = args.slice(i + 1); normalized.push(...args.slice(i)); break; }
-        const m = /^--([^=]+)(=[\s\S]*)?$/.exec(token);
-        const arity = m && Object.hasOwn(spec.flags, m[1]) ? spec.flags[m[1]] : -1;
-        if (arity < 0 || (arity === 0 && m[2] !== undefined)) {
-          if (spec.passthrough === "implicit") { passthrough = args.slice(i); normalized.push(...passthrough); break; }
-          warnings.push(token.startsWith("-") ? `unknown flag ${token} ignored` : `unexpected argument ${token} ignored`);
-          normalized.push(token);
-          continue;
-        }
-        const name = m[1];
-        const repeated = Object.hasOwn(values, name);
-        let value = true;
-        if (arity === 1) {
-          value = m[2] !== undefined ? m[2].slice(1) : i + 1 < args.length ? args[(i += 1)] : undefined;
-          if (value === "--help" || value === "-h") help = true;
-          if (!repeated) normalized.push(`--${name}`, ...(value === undefined ? [] : [value]));
-          if (!value) warnings.push(`flag --${name} has no value; ignored`);
-        } else normalized.push(token);
-        if (!repeated) values[name] = value ?? "";
-        else if (arity === 1) warnings.push(`flag --${name} repeated; the first value wins`);
-      }
-      if (help) { io.out(spec.help); io.exit(0); return null; }
-      for (const w of warnings) io.err(`${spec.tool}: WARNING — ${w}`);
-      for (const name of Object.keys(values)) if (values[name] === "") delete values[name];
-      const missing = (spec.required || []).some((group) => !group.some((name) => Object.hasOwn(values, name)));
-      if (missing || (spec.passthroughRequired && passthrough.length === 0)) { io.err(`usage: ${spec.usage}`); io.exit(2); return null; }
-      return { values, passthrough, args: normalized };
-    })(spec, args)?.args ?? args;
+    const normalized = parseCli("olean-imports", args)?.args ?? args;
     if (normalized.join("\0") !== args.join("\0")) process.argv.splice(2, args.length, ...normalized);
   }
-  // </cli-contract>
   const valueOf = (name) => {
     const i = process.argv.indexOf(`--${name}`);
     return i >= 0 && process.argv[i + 1] ? path.resolve(process.argv[i + 1]) : null;

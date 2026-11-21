@@ -13,8 +13,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-  SPECS, ENV, RESERVED_OUTPUT, compactSpec, cliContract, formatHelp, parseCli, reservedHit,
-  PRELUDE_BEGIN, PRELUDE_END, type CliIo,
+  SPECS, ENV, RESERVED_OUTPUT, compactSpec, formatHelp, parseCli, reservedHit, type CliIo,
 } from "../../pipeline/snapshot/cli.mjs";
 
 const root = path.resolve(__dirname, "../..");
@@ -213,22 +212,19 @@ describe("SPECS", () => {
     }
   });
 
-  test("every inline prelude is the current rendering of its SPEC; import-bound scripts use parseCli", () => {
-    const r = spawnSync("node", [cliScript, "--check-preludes"], { encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL" });
-    expect(r.stdout).toMatch(/preludes match SPECS/);
-    expect(r.status).toBe(0);
+  test("every tool imports parseCli from cli.mjs and has no prelude", () => {
     for (const tool of TOOLS) {
-      const s = SPECS[tool]!;
-      const source = fs.readFileSync(path.join(root, s.script), "utf8");
-      const begins = source.split("\n").filter((l) => l.trimStart().startsWith(PRELUDE_BEGIN)).length;
-      if (s.binding === "inline") {
-        expect(begins, tool).toBe(1);
-        expect(source.split("\n").filter((l) => l.trim() === PRELUDE_END).length, tool).toBe(1);
-        expect(source).not.toMatch(/cli\.mjs["']/);
-      } else {
-        expect(begins, tool).toBe(0);
-        expect(source).toMatch(/import \{ parseCli \} from "(\.\/|(\.\.\/)+(pipeline\/)?snapshot\/)cli\.mjs";/);
-        expect(source).toMatch(new RegExp(`parseCli\\(${JSON.stringify(tool)}[,)]`));
+      const source = fs.readFileSync(path.join(root, SPECS[tool]!.script), "utf8");
+      expect(source, tool).not.toMatch(/\/\/ <\/?cli-contract>/);
+      expect(source, tool).toMatch(/import \{ parseCli \} from "(\.\/|(\.\.\/)+(pipeline\/)?snapshot\/)cli\.mjs";/);
+      const call = new RegExp(`parseCli\\(${JSON.stringify(tool)}[,)]`).exec(source);
+      expect(call, tool).not.toBeNull();
+      // olean-imports is also a module (pack.mjs, the proof sheets' and the showcase's scripts import it):
+      // it parses only inside its main-module check, so an importer's own argv is never read as its flags.
+      if (tool === "olean-imports") {
+        const guard = source.indexOf("if (invokedDirectly) {");
+        expect(guard, tool).toBeGreaterThan(-1);
+        expect(call!.index, tool).toBeGreaterThan(guard);
       }
     }
   });
@@ -334,13 +330,6 @@ describe("the argument grammar (cliContract, the one implementation)", () => {
     const u = captured("node-runner", ["--bogus", "x"]);
     expect(u.err).toEqual([]);
     expect(u.result!.passthrough).toEqual(["--bogus", "x"]);
-  });
-
-  test("cliContract uses nothing but its parameters and Node globals (it is inlined into the preludes)", () => {
-    const fresh = new Function(`return (${cliContract.toString()})`)() as typeof cliContract;
-    const io = { out: [] as string[], err: [] as string[], code: null as number | null };
-    const r = fresh({ ...compactSpec("pack") }, ["--lib=l", "--id", "x"], { out: (s) => io.out.push(s), err: (s) => io.err.push(s), exit: (c) => { io.code = c; } });
-    expect(r!.values).toEqual({ lib: "l", id: "x" });
   });
 });
 

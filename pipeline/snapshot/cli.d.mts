@@ -16,7 +16,6 @@ export interface CliSpec {
   script: string;
   npm: string | null;
   tier: 1 | 2;
-  binding: "inline" | "import";
   node: string;
   synopsis: string;
   summary: string;
@@ -51,9 +50,4 @@ export function cliContract(spec: Omit<CompactSpec, "help"> & { help?: string },
 export function compactSpec(tool: string): CompactSpec;
 export function parseCli(tool: string, args?: string[], io?: CliIo): CliParse | null;
 export function formatHelp(tool: string): string;
-export const PRELUDE_BEGIN: string;
-export const PRELUDE_END: string;
-export function renderPrelude(tool: string): string;
-export function findPrelude(source: string): { start: number; end: number; indent: string; lines: string[] } | null;
-export function withPrelude(source: string, tool: string): string;
 export function specsJson(): unknown;

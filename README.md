@@ -312,7 +312,7 @@ its prerequisites and its pass line):
 
 - **G0**, needs no artifacts and no browser:
   ```sh
-  npx tsc --noEmit && npm test && npm run -s typecheck:site && npm run -s build:site && node pipeline/snapshot/cli.mjs --check-preludes && npm pack --dry-run --json > /dev/null
+  npx tsc --noEmit && npm test && npm run -s typecheck:site && npm run -s build:site && npm pack --dry-run --json > /dev/null
   ```
 - **G1**, end to end in a real browser, against the fetched artifacts
   (`npx playwright install chromium` first): `npm run test:adversarial`
