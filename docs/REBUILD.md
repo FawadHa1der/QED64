@@ -429,8 +429,10 @@ touches, in this order:
    `work/snapshot`. After landing, point the battery and the Node probes at
    the served pairing explicitly (`--artifact/--snap/--lib`, or
    `QED64_LEAN_ARTIFACT`, `QED64_MATHLIB_SNAP`, `QED64_LIB_TREE`: docs/TESTING.md
-   "Environment"); since contract 5 none of them reads
-   `pipeline/toolchain/work/build/stage1` or `work/` by default.
+   "Environment"); since contract 5 neither the battery nor the tools under
+   the path rule read `pipeline/toolchain/work/build/stage1` or `work/` by
+   default (the tier-3 thread-storm and fileworker-exit probes still do:
+   pass them their paths).
 6. lean4game installs qed64 at its own pin (a git dependency in
    `client/package.json`) and has its own kernel pin and build lane
    (`wasm/build-from-source.sh` there); it is a separate bump.

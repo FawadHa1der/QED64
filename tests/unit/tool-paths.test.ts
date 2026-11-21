@@ -223,6 +223,20 @@ describe("the tools in a scratch checkout: nothing resolves → exit 2 + usage, 
     expect(fs.existsSync(path.join(s, "work/runner"))).toBe(false);
     expect(tree(s)).toEqual(before);
   });
+
+  // The case above with no lib/lean: node-runner's own check comes before --work resolves (contracts 2-4
+  // pinned it on the deprecated default stage1; since contract 5 the artifact is the flag's).
+  test("node-runner: an artifact without lib/lean is exit 2 with the no-lib line, before --work resolves (QED64_WORK unset); nothing created", () => {
+    const s = toolCheckout("node-runner");
+    const art = fakeStage1(path.join(s, "art/stage1"));
+    const before = tree(s);
+    const r = run(s, "pipeline/snapshot/node-runner.mjs", ["--artifact", art, "--", "x.lean"]);
+    expect(r.signal).toBeNull();
+    expect([r.status, r.lines], r.stderr).toEqual([2, [`error: ${art}/lib/lean not found`]]);
+    expect(r.lines[0]).toMatch(marker("node-runner", "no-lib"));
+    expect(r.stdout).toBe("");
+    expect(tree(s)).toEqual(before);
+  });
 });
 
 test("each SPEC tool's usage literal for the rule's refusal is its synopsis", () => {
@@ -286,8 +300,9 @@ describe("the tools in a scratch checkout: the variable is honoured", () => {
     expect(r.stderr).not.toMatch(/WARNING|no --\S+ given/);
   });
 
+  // batteryInputs takes no checkout and resolves no repo-relative path, so files planted in a checkout cannot reach
+  // it here. The battery's CLI test "nothing resolves" (below) plants the old pairing under the script's own root.
   test("compiler-battery: flag, then QED64_MATHLIB_SNAP / QED64_LEAN_ARTIFACT / QED64_LIB_TREE, else exit 2", () => {
-    const s = checkout([]);
     const io = { err: [] as string[], code: null as number | null };
     const sink = (environment: Record<string, string | undefined>) => ({ err: (x: string) => io.err.push(x), exit: (c: number) => { io.code = c; }, environment });
     const noFlags = () => null;
@@ -303,13 +318,6 @@ describe("the tools in a scratch checkout: the variable is honoured", () => {
     expect(batteryInputs(noFlags, sink(env))).toEqual({ snap: "/e/m.snap", artifact: "/e/stage1", lib: "/e/slim" });
     expect(batteryInputs((f) => (f === "lib" ? "/flag/lib" : null), sink(env))).toEqual({ snap: "/e/m.snap", artifact: "/e/stage1", lib: "/flag/lib" });
     expect([io.err, io.code]).toEqual([[], null]);
-    // The old defaults planted in a checkout change nothing: there is no default pairing any more.
-    fs.mkdirSync(path.join(s, "work/snapshot"), { recursive: true });
-    fs.writeFileSync(path.join(s, "work/snapshot/mathlib.snap"), "raw");
-    fakeStage1(legacyStage1(s), { wasm: true });
-    fs.mkdirSync(path.join(s, "work/lib-tree-slim"));
-    expect(batteryInputs(noFlags, sink({}))).toBeNull();
-    expect([io.err, io.code]).toEqual([refusal, 2]);
   });
 });
 
@@ -581,8 +589,14 @@ describe("compiler-battery's CLI refusal leaves a record (no stale or missing re
   const readJson = (f: string) => JSON.parse(fs.readFileSync(f, "utf8"));
   const USAGE_BATTERY = "compiler-battery.mjs [--corpus <file>] [--jobs 3] [--run-dir <dir>] [--snap <mathlib.snap>] [--artifact <stage1>] [--lib <tree>] [--probe <snapshot-probe.mjs>] [--messages-dir <dir>] [--transport compile|fileworker [--settle-ms 5000]]";
 
-  test("nothing resolves: exit 2, the no-path line in compiler.log, a fresh all-infra report in work/adversarial/ and the run dir, nothing spawned", () => {
+  test("nothing resolves: exit 2, the no-path line in compiler.log, a fresh all-infra report in work/adversarial/ and the run dir, nothing spawned; the old default pairing planted under the script's root is ignored", () => {
     const { s, corpus, runDir } = batteryCheckout();
+    // The pairing contracts 2-4 fell back to, under the battery's own root (which is also its cwd here). A battery
+    // that still resolved it would go on to its probe and refuse with another line, not the no-path line below.
+    fs.mkdirSync(path.join(s, "work/snapshot"), { recursive: true });
+    fs.writeFileSync(path.join(s, "work/snapshot/mathlib.snap"), "raw");
+    fakeStage1(legacyStage1(s), { wasm: true });
+    fs.mkdirSync(path.join(s, "work/lib-tree-slim"));
     const r = run(s, "tests/adversarial/compiler-battery.mjs", ["--corpus", corpus, "--run-dir", runDir]);
     expect(r.status, r.stderr).toBe(2);
     const why = "compiler-battery: no --snap given and QED64_MATHLIB_SNAP is unset — pass --snap <file> or set QED64_MATHLIB_SNAP";
@@ -594,8 +608,8 @@ describe("compiler-battery's CLI refusal leaves a record (no stale or missing re
     expect(readJson(path.join(runDir, "compiler-report.json"))).toEqual(report);
     expect(report).toEqual({ lane: "compiler", total: 2, failed: 2, infra: 2, refused: why,
       results: ["one", "two"].map((name) => ({ name, category: "c", wallMs: 0, outcome: "infra", pass: false, failures: [`infra: ${why}`] })) });
-    // no probe scratch dir (work/adv-*) was made
-    expect(fs.readdirSync(path.join(s, "work"))).toEqual(["adversarial"]);
+    // no probe scratch dir (work/adv-*) was made: beside the report there is only the planted pairing
+    expect(fs.readdirSync(path.join(s, "work")).sort()).toEqual(["adversarial", "lib-tree-slim", "snapshot"]);
   });
 
   test("--probe names the probe the battery runs, with the battery's argv; --messages-dir keeps each item's message JSON lines", () => {

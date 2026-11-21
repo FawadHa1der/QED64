@@ -229,6 +229,26 @@ describe("bake-snapshot owns its runner's environment and output", () => {
     expect(recorded(work).env.LEAN_COMPACTOR_RESERVE).toBe("1073741824");
   }, 30_000);
 
+  // Contract 5: node-runner copies these three into the runtime's environment when they reach it; the bake passes
+  // none of them (docs/CLI-CONTRACT.md, the environment table), so a host's knobs never change a bake.
+  test("the runtime's own knobs stay out: LEAN_WASM_PARKED_DEDICATED, LEAN_WASM_STACK_PROBE_SLOTS and LEAN_WASM_SYMTAB_TRACE set for the bake reach neither its default runner nor a --runner", () => {
+    const { s, work, args } = bakeCheckout();
+    const knobs = { LEAN_WASM_PARKED_DEDICATED: "4", LEAN_WASM_STACK_PROBE_SLOTS: "0", LEAN_WASM_SYMTAB_TRACE: "all" };
+    // a custom runner: the same fake at another path (it gets no --exit-with-parent, and the same environment)
+    const custom = path.join(s, "other/runner.mjs");
+    fs.mkdirSync(path.dirname(custom));
+    fs.copyFileSync(path.join(s, "pipeline/snapshot/node-runner.mjs"), custom);
+    const keys = (e: Record<string, string>) => Object.keys(e).filter((k) => !k.startsWith("__CF_"));
+    for (const extra of [[], ["--runner", custom]]) {
+      const r = run(s, [...args, ...extra], knobs);
+      expect([r.status, r.stderr], extra.join(" ")).toEqual([0, ""]);
+      const { argv, env } = recorded(work);
+      expect(argv.includes("--exit-with-parent"), extra.join(" ")).toBe(extra.length === 0);
+      for (const name of Object.keys(knobs)) expect(env[name], `${name} ${extra.join(" ")}`).toBeUndefined();
+      expect(keys(env).filter((k) => !["PATH", "HOME", "TMPDIR"].includes(k)), extra.join(" ")).toEqual(["LEAN_COMPACTOR_RESERVE"]);
+    }
+  }, 30_000);
+
   test("no output buffer: a runner that prints 70 MiB still bakes (execFile's 64 MiB maxBuffer killed it)", () => {
     const { s, out, args } = bakeCheckout({ bigStdoutMiB: 70 });
     // stdout ignored here: spawnSync's own maxBuffer would otherwise kill the bake

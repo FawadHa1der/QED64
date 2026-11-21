@@ -70,7 +70,7 @@ process sampling and A/B statistics).
 Every lane that needs a built artifact takes it from a flag, else from the
 variable below; with neither, a tool exits 2 naming the flag and the
 variable, and an integration test skips naming the variable
-(docs/CLI-CONTRACT.md "Path resolution"). Nothing falls back to this
+(docs/CLI-CONTRACT.md "Path resolution"). No lane falls back to this
 checkout's old repo-relative defaults (removed in contract 5) or to another
 project's checkout. From a worktree without build outputs, point the
 variables at an adoption's outputs (below).
@@ -93,11 +93,14 @@ variables at an adoption's outputs (below).
 and `--lib $W/lib-tree-slim` (`QED64_MATHLIB_SNAP`, `QED64_LIB_TREE`),
 `QED64_INIT_SNAP=$W/snapshot/init.snap` (the integration tier's; its
 `lean-options.test.ts` runs resident-probe on that file's directory,
-`$W/snapshot`). Since contract 5 nothing reads the main checkout's
+`$W/snapshot`). Since contract 5 no tool under the path rule, and none of
+the lanes above, reads the main checkout's
 `pipeline/toolchain/work/build/stage1` or `work/snapshot` by default any
-more. They stay the OLD runtime's after a switch: a variable pointed at them
-makes the battery and the Node probes test a runtime that is no longer
-served.
+more. Only the tier-3 `thread-storm-probe.mjs` and `fileworker-exit-probe.mjs`
+still default to them, silently, so pass those two their paths. The
+directories stay the OLD runtime's after a switch: a variable pointed at
+them, or a tier-3 probe's default, makes the battery and the Node probes
+test a runtime that is no longer served.
 
 `npm test` itself needs none of them: `tests/unit/tool-paths.test.ts` runs
 the tools from a scratch copy of the checkout, with every variable cleared,
