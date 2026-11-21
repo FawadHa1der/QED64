@@ -107,6 +107,17 @@ fs.mkdirSync(workDir, { recursive: true });
 // The glue chdirs the virtual FS to the host cwd during startup; only '/' is
 // guaranteed to exist in the virtual tree, so pin the host cwd to '/'.
 process.chdir("/");
+// lean_main's Node prologue (the glue, after preRun) also copies a non-empty
+// host LEAN_PATH over the wasm environment. --lib's mount (/lib/lean) is on
+// Lean's search path only through LEAN_PATH: the built-in entry after it is
+// <artifact>/lib/lean, since main runs on a pthread whose app path is lean.js's
+// host path (mirrored in preRun below). So a host value would drop --lib, and
+// Lean would fall back to the artifact's own library. Pin it, as the kernel's
+// runner does.
+// bake-snapshot passes no LEAN_PATH (HARDENING #83); supervised-run passes its
+// whole environment. The same prologue chdirs to the host cwd ('/' above), so
+// Lean's cwd is '/', not /work: callers pass /work/<file> paths.
+process.env.LEAN_PATH = "/lib/lean";
 // Emscripten forwards process.argv[1] as argv[0]; present the virtual install
 // layout so Lean derives /lib/lean as its sysroot.
 process.argv[1] = "/bin/lean";
@@ -163,6 +174,8 @@ globalThis.Module = {
       }
       // Each non-empty one (FORWARDED_WASM_ENV above).
       for (const name of FORWARDED_WASM_ENV) if (process.env[name]) globalThis.Module.ENV[name] = process.env[name];
+      // Undone before Lean runs: lean_main's Node prologue chdirs to the host cwd,
+      // pinned to '/' above, so Lean's cwd is '/', not /work.
       FS.chdir("/work");
     },
   ],

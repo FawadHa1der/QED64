@@ -270,10 +270,10 @@ export const SPECS = {
     tier: 2,
     node: "node --stack-size=8192",
     synopsis: "node-runner.mjs [--artifact <dir>] [--work <dir>] [--lib <dir>] [--exit-with-parent [--parent-pid <pid>]] [--] <lean args...>",
-    summary: "Run the wasm64 Lean CLI under Node with the host filesystem mounted (NODEFS): --work at /work (the cwd), the library tree at /lib/lean. Since patches 0020/0031 the CLI does its work and then never exits: callers judge it by output (supervised-run) or reap it.",
+    summary: "Run the wasm64 Lean CLI under Node with the host filesystem mounted (NODEFS): --work at /work, the library tree at /lib/lean (Lean's cwd is /, so pass /work/<file> paths). Since patches 0020/0031 the CLI does its work and then never exits: callers judge it by output (supervised-run) or reap it.",
     flags: [
       { name: "artifact", value: "<dir>", default: ARTIFACT_DEFAULT, doc: "stage1 dir holding bin/lean.js, bin/lean.wasm and lib/lean" },
-      { name: "work", value: "<dir>", default: viaEnv("QED64_WORK"), doc: "host dir mounted read-write at /work, Lean's cwd; created when absent" },
+      { name: "work", value: "<dir>", default: viaEnv("QED64_WORK"), doc: "host dir mounted read-write at /work (Lean's cwd is /: pass /work/<file> paths); created when absent" },
       { name: "lib", value: "<dir>", default: "<artifact>/lib/lean", doc: "olean tree mounted at /lib/lean, e.g. an unpacked profile pack for bakes" },
       { name: "exit-with-parent", doc: "exit 1 once the process that started this one is gone (bake-snapshot passes it): the one-shot CLI never exits by itself" },
       { name: "parent-pid", value: "<pid>", default: "the parent pid when the runner starts", doc: "the pid --exit-with-parent watches; a live process that is not this runner's parent is exit 2" },

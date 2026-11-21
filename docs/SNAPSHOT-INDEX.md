@@ -126,7 +126,7 @@ wedged runtime exit, patch 0031, made it wait for a SIGTERM).
   `\n`), runner and runner environment give the same bytes. The runner is
   spawned as CLI-CONTRACT.md's bake side effect 5 says, with `/work/probe.lean`
   and `--incr-header-save=/work/<name>.snap`; QED64's `node-runner` mounts
-  `--work` at `/work` (Lean's cwd) and the tree at `/lib/lean`. Its
+  `--work` at `/work` (Lean's cwd is `/`, so the paths are absolute) and the tree at `/lib/lean`. Its
   environment is exactly `PATH`, `HOME`, `TMPDIR`, `LEAN_COMPACTOR_RESERVE`,
   and `QED64_ALLOW_LEGACY_IMPORTS=1` and `QED64_PROFILE_INIT` when asked for:
   an inherited `LEAN_PATH` would replace the tree.

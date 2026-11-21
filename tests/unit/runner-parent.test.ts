@@ -6,7 +6,7 @@
 // against QED64's node-runner.mjs, whose refusals say `node-runner: …` instead of the reserved `error:`
 // line start. Then what the flag is for here: a SIGKILLed bake (no handler runs) no longer orphans QED64's
 // own runner, which it starts with --exit-with-parent --parent-pid <its pid>. Last, the runtime's
-// LEAN_WASM_* knobs the runner copies into the runtime's environment at preRun.
+// LEAN_WASM_* knobs the runner copies into the runtime's environment at preRun, and the host LEAN_PATH it pins.
 //
 // Safety: no runtime boots. Each runner loads a FAKE bin/lean.js: one marks that it was loaded and then
 // never exits (patch 0031's wedge) until its own 30 s timer; one runs preRun as the glue does, prints the
@@ -241,5 +241,29 @@ process.exit(0);
     expect(runWith({ LEAN_WASM_PARKED_DEDICATED: "4", LEAN_WASM_STACK_PROBE_SLOTS: "0", LEAN_WASM_SYMTAB_TRACE: "miss:Lean.", LEAN_WASM_STD_SURPLUS_EXIT: "1" }))
       .toEqual({ LEAN_PATH: "/lib/lean", LEAN_WASM_PARKED_DEDICATED: "4", LEAN_WASM_STACK_PROBE_SLOTS: "0", LEAN_WASM_SYMTAB_TRACE: "miss:Lean." });
     expect(runWith({ LEAN_WASM_PARKED_DEDICATED: "", LEAN_WASM_SYMTAB_TRACE: "" })).toEqual({ LEAN_PATH: "/lib/lean" });
+  });
+});
+
+describe("node-runner pins the host LEAN_PATH, which lean_main's Node prologue copies over --lib", () => {
+  test("a host LEAN_PATH never reaches the runtime: Lean's LEAN_PATH stays /lib/lean (the old runner gave the host's)", () => {
+    const f = fixture();
+    // As the real glue does: preRun, then lean_main's Node prologue (an EM_ASM that runs after preRun) copies
+    // process.env.LEAN_PATH, when set, over the wasm environment. This one prints the result and exits.
+    fs.writeFileSync(path.join(f.art, "bin", "lean.js"), `const M = globalThis.Module;
+var ENV = {};
+M["ENV"] = ENV;
+M.NODEFS = {};
+M.FS = { mkdir() {}, mount() {}, chdir() {} };
+for (const fn of [].concat(M.preRun || [])) fn();
+var lean_path = process.env["LEAN_PATH"]; if (lean_path) ENV["LEAN_PATH"] = lean_path;
+process.stdout.write("LEAN_PATH " + ENV["LEAN_PATH"] + "\\n");
+process.exit(0);
+`);
+    for (const env of [{ LEAN_PATH: "/host/another/toolchain/lib/lean" }, {}] as Record<string, string>[]) {
+      const r = spawnSync(process.execPath, ["--stack-size=8192", RUNNER, "--artifact", f.art, "--lib", f.lib, "--work", f.work, "--", "/work/x.lean"], {
+        encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL", env: childEnv(env),
+      });
+      expect([r.status, r.stderr, r.stdout], JSON.stringify(env)).toEqual([0, "", "LEAN_PATH /lib/lean\n"]);
+    }
   });
 });

@@ -48,10 +48,15 @@ export const browserArgv = () => (browserName() === "chromium" ? [] : ["--browse
  * SharedArrayBuffer feature flag; Firefox takes no flags (an unknown flag
  * swallows the next argument) and no prefs (Memory64 is its default since
  * 134, the pref is gone since 141). Playwright is imported here, not at the
- * top: the unit tests import this module without a browser. */
+ * top: the unit tests import this module without a browser.
+ * `QED64_FIREFOX_CHANNEL=moz-firefox` (opt-in, Firefox only) drives the
+ * installed release Firefox over WebDriver BiDi instead of Playwright's own
+ * build, a Nightly that runs wasm several times slower and differs on focus
+ * (HARDENING #85): confirm a Playwright-Firefox focus or timing finding there. */
 export async function launchBrowser({ headless = true } = {}) {
   const pw = await import("playwright");
-  return browserName() === "firefox" ? pw.firefox.launch({ headless }) : pw.chromium.launch({ headless, args: ["--enable-features=SharedArrayBuffer"] });
+  const channel = process.env.QED64_FIREFOX_CHANNEL || undefined;
+  return browserName() === "firefox" ? pw.firefox.launch({ headless, ...(channel ? { channel } : {}) }) : pw.chromium.launch({ headless, args: ["--enable-features=SharedArrayBuffer"] });
 }
 
 // MODE, resolveTarget and fetchJson live in the pipeline (preflight ships

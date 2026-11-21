@@ -769,4 +769,11 @@ describe("adopt-helper.mjs: the tree digest and base-tree.json", () => {
     expect(landing).toContain("a. $L/bake-mathlib.log: every module of the umbrella imported (a Lean failure line already failed the bake step).");
     expect(landing).not.toContain("zero errors");
   });
+
+  test("--rebuild-umbrella's audit step RUNS QED64's own olean-imports (4c96af0), not the package's copy", () => {
+    // The dry run's plan line (checked above) is a separate string from the step the script runs.
+    const text = fs.readFileSync(script, "utf8");
+    expect(text).toContain(`{ step audit node pipeline/artifacts/olean-imports.mjs --audit "$W/lib-tree"; grep -E '^import-all audit|outside Init' "$L/audit.log"; }`);
+    expect(text).not.toMatch(/pkg olean-imports/);
+  });
 });

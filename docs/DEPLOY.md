@@ -387,7 +387,11 @@ A same-runtime rebake is steps 1, 3 and 5. A change that touches no index
 is step 5 alone.
 
 **Rollback.**
-- Revert and push. Nothing is uploaded: the old `.snapz` are never deleted
+- Revert and push: the whole change, not only the commit that moved the
+  record (an adoption's later commits pin tests and code to the new pairing,
+  so a partial revert fails CI's unit step and nothing deploys). Reverting
+  the landed range, `git revert --no-edit <the previous main>..HEAD`, is the
+  simple form. Nothing is uploaded: the old `.snapz` are never deleted
   (`rclone copy`/`copyto`, never `sync`; "R2 clean-up" below), and the
   release's owner keeps its prefix.
 - In an emergency, `npx wrangler rollback` restores a version's own
@@ -442,11 +446,13 @@ is step 5 alone.
 **Live checks** (`…` is `https://qed64.fawadworkaddress.workers.dev`):
 - `curl -sI …/snapshots/index.json`: 200, `public, max-age=0,
   must-revalidate`, `application/json`, COOP/COEP/CORP.
-- `curl -sI …/snapshots/init.81276a747b990f32.snapz`: 200, immutable,
-  `content-length: 31719003`.
+- `curl -sI …<url>` for each entry of `public/snapshots/index.json` (its
+  `url` field): 200, immutable, `content-length` = its `transfer`. For
+  lean-v4.36.0-e4ef493: `/snapshots/init.d7602b5c1a92e329.snapz` 27891220 and
+  `/snapshots/mathlib.28e10c40183aa9d4.snapz` 316330801.
 - `curl -sI …/snapshots/x.0123456789abcdef.snapz`: 404 `no-store`.
 - `curl -sI …/runtime/chunks/x.part-000`: 404 `no-store`.
-- `curl -s -o /dev/null -w '%{http_code}\n' -r 0-9 …/snapshots/init.81276a747b990f32.snapz`: 206.
+- `curl -s -o /dev/null -w '%{http_code}\n' -r 0-9 …<the init entry's url>`: 206.
 - `curl -s -o /dev/null -w '%{http_code}\n' -X POST …/snapshots/index.json`: 405.
 - The page boots, and DevTools shows `/snapshots/index.json` served.
 
@@ -526,8 +532,12 @@ Worker routes by the release record (`infra/worker.js`:
   `scripts/deploy-app.sh`), refused by its guard if it comes before (2). The
   shell and the Worker always ship in the same deploy, so the Worker never
   routes to a release the shell does not pin.
-- **Rollback.** "Atomic deploys" above. Revert the commit that changed the
-  record and the manifests and push: the reverted record routes the Worker
+- **Rollback.** "Atomic deploys" above. Revert the adoption and push: every
+  commit that changed the record, the manifests or the indexes, and every
+  later one whose tests or code read the new pairing (reverting only the
+  record's commits fails CI's unit step, so nothing deploys; the landed
+  range, `git revert --no-edit <the previous main>..HEAD`, is the simple
+  form): the reverted record routes the Worker
   to the previous release's prefix (`lean4-wasm64/<previous id>/`, which its
   owner keeps), the reverted indexes ship in the same deploy, and the
   previous pairing's snapshots are still at the bucket root as long as

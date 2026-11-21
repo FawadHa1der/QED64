@@ -153,7 +153,7 @@ Static half:
   - Mathlib.{Data.Nat.Digits.Defs, Tactic.ClickSuggestions.Apply, Tactic.FieldSimp.Discharger, Tactic.ToDual, Tactic.WLOG}.
 - Each opens an Init or Lean module. The slim bake imported every umbrella module with zero errors.
 
-Differential half, on `work/slim-stress-436.lean`: the 4.35 file plus `cases'` and `induction'` proofs, which target the new edge. A copy is kept in the adoption's run directory.
+Differential half, on `work/slim-stress-436.lean`: the 4.35 file plus `cases'` and `induction'` proofs, which target the new edge. It is committed as `tests/fixtures/slim-stress.lean` (2026-11-21: the same lines under a header comment; the 4.34 and 4.35 files were never committed). Use it, with a block added for the new edges, at the next pin.
 - Both runs used `--dump-messages`, so the comparison is of full message text, not the probe's 160-character echo.
 - The slim snapshot (`--via-mem`) and a fresh import of the fat tree print byte-identical messages, 5 each:
   - the unused-variable linter on the `linarith` case;
