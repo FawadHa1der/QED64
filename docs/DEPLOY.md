@@ -393,7 +393,11 @@ is step 5 alone.
   the landed range, `git revert --no-edit <the previous main>..HEAD`, is the
   simple form. Nothing is uploaded: the old `.snapz` are never deleted
   (`rclone copy`/`copyto`, never `sync`; "R2 clean-up" below), and the
-  release's owner keeps its prefix.
+  release's owner keeps its prefix. Since HARDENING #95, though, returning
+  visitors who loaded the newer pairing no longer hold the older pairing's
+  regions: the newer page swept them. A rollback across a pairing makes
+  them download those regions again from R2, and a later roll-forward to
+  the same bake does the same.
 - In an emergency, `npx wrangler rollback` restores a version's own
   assets, record and indexes in seconds. Then revert and push, so `main` is
   what is live.
@@ -567,6 +571,11 @@ Worker routes by the release record (`infra/worker.js`:
   runtimes, with Reload beside it). Otherwise the copy is a 404 (no-store),
   the page keeps the deploy's index and pairs with the new snapshots under
   the old page. The snapshots' and the two indexes' URLs never moved.
+  Since HARDENING #95, a page that loads after the deploy removes the earlier
+  release's OPFS regions, unless a tab still holds them open. A tab that
+  booted before the deploy keeps the region it has in memory. If its session
+  reboots, the region is fetched again from its URL, which works while the
+  bucket keeps the previous pairing's snapshots.
 
 ## Security model: who can write what
 

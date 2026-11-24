@@ -292,7 +292,12 @@ page boots the base `init` plus at most one other entry
 ([docs/EMBEDDING.md](docs/EMBEDDING.md) §8), so bake `init` into the same
 `--out` as well (REBUILD §3 step 7 has its command line), copy the directory
 to `public/snapshots/<overlay>/` (bake-snapshot refuses an `--out` inside
-`public/`) and open `/?snapshots=snapshots/<overlay>`. To replace the served
+`public/`) and open `/?snapshots=snapshots/<overlay>`. On a site that also
+serves plain loads, copy the served `init` entry and its `.snapz` instead of
+baking your own, and give the other entries names the served index does not
+use: a plain load removes other digests of a served name from the browser's
+cache (HARDENING #95), so the next overlay visit would download them again.
+To replace the served
 pair itself, use `adopt-release.sh` above: it stages the runtime and both
 snapshots together. `npm run promote:staging` takes only such a complete
 staging (`runtime/runtime-manifest.json` and `chunks/`, and every snapshot of

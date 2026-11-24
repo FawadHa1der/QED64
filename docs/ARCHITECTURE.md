@@ -85,8 +85,9 @@ not hygiene: a rebuilt runtime bakes a region of the *identical raw size*
 (same env content, different relocation values), so a fixed URL behind
 immutable HTTP caching once served a stale snapshot that passed every size
 check and trapped "memory access out of bounds" against the new binary
-(HARDENING lesson 25). The OPFS cache is keyed by the same digest and prunes
-superseded same-name entries when a new bake commits. The worker sniffs the gzip magic on the first chunk —
+(HARDENING lesson 25). The OPFS cache is keyed by the same digest. Each load,
+the page removes the other digests of the entries its index serves
+(`sweepStaleRegions`, HARDENING #95). The worker sniffs the gzip magic on the first chunk —
 servers that recognise `.gz` add `Content-Encoding: gzip` and the browser
 inflates transparently, so the URL cannot be trusted — inflates through
 `DecompressionStream` when needed, and streams the region **straight into a

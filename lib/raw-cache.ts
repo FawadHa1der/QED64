@@ -40,8 +40,9 @@ export function rawRegionName(entry: SnapshotEntry): string | null {
 }
 
 /** Does a file in SNAPSHOT_CACHE_DIR belong to an entry of `index` (its
- * compressed copy, its raw region, or either one's partial)? Everything else
- * there is a stale bake a sweep may remove. */
+ * compressed copy, its raw region, or either one's partial)? Anything else
+ * there is a stale bake or another index's entry; `sweepStaleRegions`
+ * removes only other digests of the names `index` lists. */
 export function isCacheKeyOf(fileName: string, index: SnapshotIndex): boolean {
   const base = fileName.replace(/(\.raw)?(\.partial)?$/, "");
   return index.snapshots.some((e) => snapshotCacheKey(e) === base);
@@ -93,6 +94,47 @@ export async function removeRawRegion(entry: SnapshotEntry): Promise<boolean> {
   let removed = false;
   for (const f of [name, `${name}.partial`]) {
     try { await dir.removeEntry(f); removed = true; } catch { /* absent or locked */ }
+  }
+  return removed;
+}
+
+/** What follows `<name>.` in a cache key snapshotCacheKey makes (digest form, or the size fallback), then the file's
+ * own suffix: the compressed copy, the raw region, or either one's partial. */
+const KEY_TAIL = /^(?:[0-9a-f]{16}|\d+\.\d+)\.snapz(?:\.raw)?(?:\.partial)?$/;
+const KEY_SUFFIX = /\.(?:[0-9a-f]{16}|\d+\.\d+)\.snapz$/;
+
+/** Remove the cache files of earlier bakes of the entries `index` lists, and resolve their names (HARDENING #95).
+ * A cache key names its bake's digest, so every runtime release writes new regions under new keys and nothing reads
+ * the old ones again; left alone, each release a returning visitor loaded Mathlib under leaves its ~1.2 GB behind.
+ * - Removed: a file of a name `index` lists whose key is not one of `index`'s (another digest of that name). Every
+ *   index lists `init`, so on a shared origin an overlay's `init` of another digest goes too, and so does an
+ *   overlay entry that reuses a served name.
+ * - Kept: every file of a live key, partials too (an in-flight prefetch holds them); a name `index` does not list
+ *   (another index's entry under its own name, an unpromoted bake under another name); a key shape this does not
+ *   know. So a consumer whose entry names change between releases still removes its unlisted names itself.
+ * - A locked file (another tab reading or writing it) is skipped.
+ * - Names are collected before anything is removed: what a `dir.keys()` walk yields after an entry is removed
+ *   during it is unspecified (HARDENING lesson 25, #95).
+ * Call it with the index that this page serves: never with an unpromoted (`?snapshots=<dir>`) one, whose keys
+ * differ from the served ones by design. A tab of an older release that still runs, and later reboots, downloads
+ * its region again (docs/DEPLOY.md "Old shells"). Never throws. */
+export async function sweepStaleRegions(index: SnapshotIndex): Promise<string[]> {
+  const dir = await cacheDir(false);
+  if (!dir) return [];
+  const listed = index.snapshots.flatMap((e) => {
+    const key = snapshotCacheKey(e);
+    return KEY_SUFFIX.test(key) ? [key.replace(KEY_SUFFIX, "")] : [];
+  });
+  const stale = (name: string) => !isCacheKeyOf(name, index)
+    && listed.some((n) => name.startsWith(`${n}.`) && KEY_TAIL.test(name.slice(n.length + 1)));
+  const names: string[] = [];
+  try {
+    // FileSystemDirectoryHandle's async iterator is not in this tsconfig's lib.
+    for await (const name of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name);
+  } catch { return []; }
+  const removed: string[] = [];
+  for (const name of names.filter(stale)) {
+    try { await dir.removeEntry(name); removed.push(name); } catch { /* locked by another tab, or already gone */ }
   }
   return removed;
 }

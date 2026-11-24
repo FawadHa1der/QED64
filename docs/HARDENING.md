@@ -167,6 +167,9 @@ regression-pinned where testable. They will save the next person days.
     errors as probe-then-reboot triggers. Sub-lesson: deleting OPFS entries
     while iterating `dir.keys()` silently invalidates the iterator — collect
     names first, then delete.
+    **2026-11-24 (#95):** the commit-time pruning covered only the
+    compressed `.snapz` copies, and it left with them on 2026-09-04. The raw
+    regions were never pruned until #95's sweep. Its sub-lesson did not reproduce on 2026-11-24: current Chromium and Firefox finished a walk while entries were removed during it (#95's walk probe).
 26. **"Ready" on screen does not mean the worker is free.** The app flips its
     phase to ready before the boot snapshot load, and snapshot loads are
     `async` on the worker while owning the runtime (`state = "compiling"`) —
@@ -1385,3 +1388,50 @@ Gates:
 - `tests/adversarial/e2e.mjs` stays green as a regression check.
 
 Not done here: lean4game's copy of the worker, and the widgets showcase's vendored copy, get the fix at their next QED64 re-pin.
+
+### 95. Snapshot regions of earlier releases stayed in visitors' browser storage for good (fixed: the page sweeps them)
+
+Found on 2026-11-24 during the configurable-libraries deep dive (`qed64/work/configurable-libraries-2026-11-24/`). Its fact-check confirmed it. There is no field report.
+- **What happened.** The raw region cache (`lib/raw-cache.ts`, OPFS `qed64-snapshots/`) names each region after its bake's digest, `<name>.<sha256-16>.snapz.raw` (lesson 25). Each runtime release bakes new regions under new names, and nothing reads the old ones again. Nothing in QED64 removed them either:
+  - The stock page never iterated the cache directory. `isCacheKeyOf`, exported "for sweeping stale bakes" (EMBEDDING §7.4), had no caller in QED64 outside the tests. Two consumers call it in their own sweeps: lean4game's `sweepStaleSnapshots` (client/src/wasm/game-cache.ts) and the proof sheets' `sweepStaleRegions` (website/site/src/qed64.ts).
+  - The prefetch worker removes only files of the key it fills: a raw file of the wrong size, its own partial, and the compressed copy.
+  - Lesson 25's "commit-time pruning" covered only the compressed `.snapz` copies (2142ef6). It left with them on 2026-09-04 (844d846). The raw regions, cached since 2026-08-26, were never pruned.
+- **The cost.**
+  - About 1.2 GB (the init and Mathlib raw regions) for each pairing under which a visitor loaded Mathlib.
+  - The served index's history names 13 region pairs since 2026-09-02. That is an upper bound on what was live, and it comes to about 15 GB for a frequent visitor.
+  - Firefox's best-effort limit is 10 GiB per site group, and its eviction drops the origin's whole storage.
+  - A boot that cannot write its region has the Lean worker stream it instead. That path measured about 4.6 GB heavier (raw-cache.ts header).
+
+Fix:
+- **`lib/raw-cache.ts` `sweepStaleRegions(index)`.** It is exported, with `EMBED_API_REVISION` 1.4.0 (EMBEDDING §7.4, §12).
+  - It removes every file of a name the index lists whose key is not one of the index's: another digest, whether raw, compressed or a partial.
+  - It keeps live keys with their partials, names the index does not list, and key shapes it does not know.
+  - It skips a file another tab holds, and never throws.
+  - It collects the names before removing any. What a `dir.keys()` walk yields after an entry is removed during it is unspecified by the File System Standard. Lesson 25 said the walk ends, but on 2026-11-24 the lane's walk probe saw no early end: Chromium 151, Playwright Firefox 153 and release Firefox 158 each removed all 8 entries inside one walk. So lean4game's and the proof sheets' sweeps, which remove inside their walk, work on those browsers. Collecting first stays, because the standard does not promise it.
+- **`frontend/src/main.ts`** calls it once per load, right after the index arrives, and does not await it (as D1's `removeRetiredPackStore`). `frontend/src/stale-sweep.ts` `sweepAllowed` decides when:
+  - Only with the served index: never under `?snapshots=`, whose keys differ by design.
+  - Only when no entry names another runtime than the one this page booted. An entry that names no runtime passes, as the page's pairing check lets it (snapshotPairingFault). An index paired with another runtime is one this page would not use, e.g. an old shell's frozen per-build copy (docs/DEPLOY.md "Old shells").
+  - A frame sweeps its origin's cache. A same-origin frame shares the page's OPFS; a cross-site frame has its own partition.
+  - A removal is logged once: `[qed64] removed N stale snapshot file(s) of earlier releases: …`.
+- **Where it does not reach, and what it can remove:**
+  - A page booted under `?snapshots=` never sweeps. The widgets showcase frames every page with `snapshots=snapshots/<overlay>`, so it gets nothing from this. Its regions from earlier pins stay until it calls `sweepStaleRegions` itself, for example from its gallery page with the union of its overlay indexes.
+  - Every index lists `init`. On an origin that also serves plain loads, a plain load therefore removes an overlay's `init` of another digest, and any overlay entry that reuses a served name such as `mathlib`; the next overlay visit downloads them again. Such an overlay should reuse the served `init` entry byte for byte, as the showcase's `make-overlay.mjs` does, and give its other entries names the served index does not use (README, the overlay recipe).
+  - A tab that booted before a deploy can lose its region to a newer page's sweep. Its session already holds the region in memory. If the session reboots, the region is fetched again from its URL (docs/DEPLOY.md "Old shells").
+  - A rollback across a pairing makes returning visitors download that pairing's regions again: a newer page already swept them (docs/DEPLOY.md "Rollback").
+
+Rules:
+- A cache whose keys change with the content needs code that deletes. Every new key is a new file.
+- The page that fills a content-keyed cache must sweep it too. The consumers' sweeps calling the helper did not sweep the stock page.
+- Collect the names first, then delete.
+
+Gates:
+- `tests/unit/raw-cache.test.ts` "sweepStaleRegions". The fake OPFS's `keys()` ends its walk at a removal (lesson 25's worst case). The tests check:
+  - every other digest of a listed name is removed, whether raw, compressed or partial, and including the size-form keys;
+  - live keys and foreign names stay: unlisted names, an unpromoted `mathlib.dev.*`, and unknown shapes;
+  - a walk that ends at the first removal still sweeps all of them;
+  - a locked file is skipped;
+  - no OPFS, no directory or a failing walk removes nothing and never throws;
+  - an entry without a digest keeps its size-form key.
+- `tests/unit/stale-sweep.test.ts`: `sweepAllowed` refuses `?snapshots=<dir>`, an index naming another runtime, an unknown runtime and no index; accepts the plain page, `?embed=1`, other parameters, an empty `?snapshots=` and entries that name no runtime.
+- `tests/unit/embed-barrel.test.ts`: the barrel names it, and §12 records 1.4.0.
+- `tests/adversarial/stale-regions.mjs` (docs/TESTING.md), in Chromium and Firefox. A first boot puts the live regions in OPFS. The lane plants five stale files and three foreign ones. A `?snapshots=snapshots` load removes nothing. A plain load removes exactly the five stale files (logged once, by name), keeps the foreign ones, and leaves the live regions untouched: same size and `lastModified`, and no `.snapz` request after the first boot. Each load ends `ready` with 0 deaths. Passed on 2026-11-24 in Chromium 151, Playwright Firefox 153 and release Firefox 158, with e2e 29/29, a 5-run reload storm (0 crashed), the preflight and firefox-boot on the same build (lanes run in qed64-wt-sweep's gitignored work/sweep-lanes/).

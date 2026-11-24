@@ -7,12 +7,13 @@ import { LeanMonaco, LeanMonacoEditor, type LeanMonacoOptions } from "lean4monac
 // modules (or names) the barrel does not export.
 import {
   ENGINE_STACK_OVERFLOW, LspRelay, ResidentSession, STACK_LIMIT_NOTE, entryLabel, failureCauseOf, installArtifacts, isStackLimitDiagnostic,
-  makeEditorPolicy, type FailureCause, type ProgressInfo, type RelayStatus, type ResidentPolicy, type StatusSink,
+  makeEditorPolicy, sweepStaleRegions, type FailureCause, type ProgressInfo, type RelayStatus, type ResidentPolicy, type StatusSink,
 } from "../../lib";
 import { registerImportCompletion } from "./import-completion";
 import * as monaco from "monaco-editor";
 import { registerSingleDocRefs, type RefsLanguages } from "./editor/single-doc-refs";
 import { selfWiden } from "./self-widen";
+import { sweepAllowed } from "./stale-sweep";
 import { installInfoviewEditorApi, type EditsEditor } from "./editor/infoview-edits";
 import { codeFromHash, createPageApi, pageStatusSink, sameDocumentText, sharedLinkFlags, type EditorLike } from "./page-api";
 import { normalizeMemoryBytes, parseEditHoldParam, parseMemoryParam } from "../../lib/params";
@@ -468,6 +469,14 @@ async function main() {
   // every session (0 disables the hold); the ResidentHost option is the fact.
   const editHold = parseEditHoldParam(location.search);
   const artifacts = await installArtifacts(ui);
+  // Regions of earlier releases (other digests of the served entries) are never read again: free them once per load,
+  // off the boot's path (HARDENING #95), with the served, paired index only (stale-sweep.ts).
+  const servedIndex = artifacts.snapshots;
+  if (sweepAllowed(location.search, servedIndex, artifacts.runtime.buildId)) {
+    void sweepStaleRegions(servedIndex).then((gone) => {
+      if (gone.length) console.info(`[qed64] removed ${gone.length} stale snapshot file(s) of earlier releases: ${gone.join(", ")}`);
+    });
+  }
   // Identify the exact compiler in the product bar: Lean version + fork commit visible; the full provenance (the
   // runtime id, the Mathlib) in the tooltip, beside the memory meter's lines (renderBuildTitle).
   {

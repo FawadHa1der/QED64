@@ -8,7 +8,7 @@
 // URLs only, and the exported cache helpers. Over a fake Worker,
 // OPFS and a LockManager that grants a task later, as browsers do.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isCacheKeyOf, isRawCached, prefetchRaw, rawRegionName, removeRawRegion, SNAPSHOT_CACHE_DIR } from "../../lib/raw-cache";
+import { isCacheKeyOf, isRawCached, prefetchRaw, rawRegionName, removeRawRegion, SNAPSHOT_CACHE_DIR, sweepStaleRegions } from "../../lib/raw-cache";
 import { snapshotCacheKey, type SnapshotIndex } from "../../lib/snapshots";
 
 class FakeWorker {
@@ -22,14 +22,35 @@ class FakeWorker {
   terminate() { this.terminated = true; }
   emit(data: unknown) { this.onmessage?.({ data }); }
 }
-/** OPFS: a map of file name → size; `removed` records removals; `onLookup` runs as a lookup starts. */
+/** OPFS: a map of file name → size; `removed` records removals; `onLookup` runs as a lookup starts; a `locked`
+ * name refuses removal (another tab's sync access handle). `keys()` ends silently once an entry is removed during
+ * the walk: the worst case HARDENING lesson 25 describes (the File System Standard leaves a walk's view of entries
+ * changed during it unspecified; #95 records what browsers did); `keysThrow` makes it throw instead. */
 class FakeOpfs {
   files = new Map<string, number>();
   removed: string[] = [];
+  locked = new Set<string>();
+  keysThrow = false;
   onLookup?: () => void;
+  private generation = 0;
   dir = {
     getFileHandle: async (name: string) => { this.onLookup?.(); if (!this.files.has(name)) throw new Error("NotFoundError"); return { getFile: async () => ({ size: this.files.get(name)! }) }; },
-    removeEntry: async (name: string) => { if (!this.files.delete(name)) throw new Error("NotFoundError"); this.removed.push(name); },
+    removeEntry: async (name: string) => {
+      if (this.locked.has(name)) throw new Error("NoModificationAllowedError");
+      if (!this.files.delete(name)) throw new Error("NotFoundError");
+      this.generation += 1;
+      this.removed.push(name);
+    },
+    keys: () => {
+      const self = this, start = this.generation;
+      return (async function* () {
+        if (self.keysThrow) throw new Error("InvalidStateError");
+        for (const name of [...self.files.keys()]) {
+          if (self.generation !== start) return; // invalidated by a removal: the walk just ends
+          yield name;
+        }
+      })();
+    },
   };
 }
 /** Web Locks as Chromium implements the spec: one holder per name, FIFO
@@ -362,5 +383,68 @@ describe("same origin only, and the helpers", () => {
     opfs.files.set(`${RAW}.partial`, 1);
     await expect(removeRawRegion(entry)).resolves.toBe(true);
     expect(opfs.files.size).toBe(0);
+  });
+});
+
+describe("sweepStaleRegions (HARDENING #95): earlier bakes of the served entries", () => {
+  const d16 = (c: string) => c.repeat(16);
+  const init = { name: "init", url: "/snapshots/init.x.snapz", bytes: 100, transfer: 40, digest: `sha256:${"11".repeat(32)}`, imports: [] };
+  const index: SnapshotIndex = { schema: "qed64.snapshot-index/v1", snapshots: [init, entry] };
+  const liveInit = snapshotCacheKey(init), liveMathlib = snapshotCacheKey(entry);
+  const LIVE = [`${liveInit}.raw`, `${liveMathlib}.raw`, `${liveMathlib}.raw.partial`, liveMathlib, `${liveMathlib}.partial`];
+  const STALE = [
+    `init.${d16("c")}.snapz.raw`,
+    `mathlib.${d16("d")}.snapz.raw`, `mathlib.${d16("d")}.snapz.raw.partial`,
+    `mathlib.${d16("e")}.snapz`, `mathlib.${d16("e")}.snapz.partial`,
+    "mathlib.999.300.snapz.raw", // the size-form key of an entry without a digest
+  ];
+  const FOREIGN = [
+    `widgets.${d16("f")}.snapz.raw`, // a name this index does not list
+    `mathlib.dev.${d16("a")}.snapz.raw`, // an unpromoted bake under another name
+    "mathlib.snapz.raw", "notes.txt", `mathlib.${d16("d")}.snapz.raw.bak`, // key shapes this does not know
+  ];
+  const plant = (names: string[]) => { for (const n of names) opfs.files.set(n, 1); };
+
+  it("removes every other digest of a listed name, raw, compressed and partial; keeps live keys and foreign names", async () => {
+    plant([...LIVE, ...STALE, ...FOREIGN]);
+    const gone = await sweepStaleRegions(index);
+    expect(new Set(gone)).toEqual(new Set(STALE));
+    expect(new Set(opfs.files.keys())).toEqual(new Set([...LIVE, ...FOREIGN]));
+  });
+
+  it("collects the names before removing any: a walk that ends at the first removal still sweeps them all", async () => {
+    plant([...STALE, ...LIVE]); // the stale names first: removing while walking would end after the first one
+    expect((await sweepStaleRegions(index)).length).toBe(STALE.length);
+  });
+
+  it("skips a locked file (another tab holds it) and removes the rest", async () => {
+    plant([...LIVE, ...STALE]);
+    opfs.locked.add(STALE[1]!);
+    const gone = await sweepStaleRegions(index);
+    expect(new Set(gone)).toEqual(new Set(STALE.filter((n) => n !== STALE[1])));
+    expect(opfs.files.has(STALE[1]!)).toBe(true);
+  });
+
+  it("never throws: no OPFS, no cache directory, or a walk that fails remove nothing", async () => {
+    vi.stubGlobal("navigator", { storage: { getDirectory: async () => { throw new Error("SecurityError"); } } });
+    await expect(sweepStaleRegions(index)).resolves.toEqual([]);
+    stub();
+    vi.stubGlobal("navigator", { storage: { getDirectory: async () => ({ getDirectoryHandle: async () => { throw new Error("NotFoundError"); } }) } });
+    await expect(sweepStaleRegions(index)).resolves.toEqual([]);
+    stub();
+    plant(STALE);
+    opfs.keysThrow = true;
+    await expect(sweepStaleRegions(index)).resolves.toEqual([]);
+    expect(opfs.files.size).toBe(STALE.length);
+  });
+
+  it("an index whose entry has no digest keeps its size-form key and sweeps the other bakes of its name", async () => {
+    const plain = { name: "mathlib", url: "/snapshots/mathlib.snapz", bytes: 1000, transfer: 400, imports: [] };
+    const idx: SnapshotIndex = { schema: "qed64.snapshot-index/v1", snapshots: [plain] };
+    const live = `${snapshotCacheKey(plain)}.raw`;
+    expect(live).toBe("mathlib.1000.400.snapz.raw");
+    plant([live, "mathlib.999.300.snapz.raw", `mathlib.${d16("d")}.snapz.raw`, `init.${d16("c")}.snapz.raw`]);
+    expect(new Set(await sweepStaleRegions(idx))).toEqual(new Set(["mathlib.999.300.snapz.raw", `mathlib.${d16("d")}.snapz.raw`]));
+    expect(opfs.files.has(live) && opfs.files.has(`init.${d16("c")}.snapz.raw`)).toBe(true); // init is not listed here
   });
 });

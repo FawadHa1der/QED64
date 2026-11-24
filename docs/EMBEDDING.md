@@ -1,10 +1,11 @@
 # Embedding QED64 — contract v1
 
 Status: **v1, final.** The page API is `1.0.0` (`frontend/src/page-api.ts`
-`API_REVISION`), and `qed64/embed` is `EMBED_API_REVISION` `1.3.0` (final
+`API_REVISION`), and `qed64/embed` is `EMBED_API_REVISION` `1.4.0` (final
 at `1.0.0`, declared 2026-11-01, architecture review D13; `1.1.0` adds the
 v2 runtime manifest's fields, `1.2.0` the stack-limit helpers of §7.10,
-`1.3.0` their reading of the guard's LSP `code`; §12).
+`1.3.0` their reading of the guard's LSP `code`, `1.4.0` the raw cache's
+`sweepStaleRegions` of §7.4; §12).
 The v1 draft (daf9b63) was reviewed by the two consumers of the time:
 - the widgets showcase: `qed64-showcase/docs/QED64-EMBEDDING-V1-REVIEW.md`;
 - lean4game: 24 items, adversarially verified.
@@ -878,7 +879,8 @@ pins the names lean4game, the proof sheets and the stock page import.
     - `entryLabel(entry)`: the pill and card name: `label`, else `Mathlib`
       for `mathlib`, else the name.
 - **raw cache (§7.4):** `prefetchRaw`, `isRawCached`, `removeRawRegion`,
-  `isCacheKeyOf`, `SNAPSHOT_CACHE_DIR` and `PREFETCH_SILENCE_MS`.
+  `isCacheKeyOf`, `sweepStaleRegions`, `SNAPSHOT_CACHE_DIR` and
+  `PREFETCH_SILENCE_MS`.
 - **boot:** `installArtifacts`, `resolveRuntimeManifest`,
   `fetchSnapshotIndexFor` and `loadSnapshotByName`.
 - **parameters:** `validateBootOverrides` and `BootParamError` (`code:
@@ -1199,6 +1201,41 @@ function prefetchRaw(entry, opts?: { onProgress?; signal?; silenceMs?; workerUrl
 Helpers: `isRawCached(entry)` (null when there is no OPFS),
 `removeRawRegion(entry)`, `isCacheKeyOf(fileName, index)` (for sweeping
 stale bakes) and `SNAPSHOT_CACHE_DIR`.
+
+`sweepStaleRegions(index)` is a sweep of the stale bakes of `index`'s own
+entries (HARDENING #95). Cache keys name a bake's digest, so each runtime
+release writes its regions under new keys, and nothing reads the old ones
+again. It resolves the names it removed and never throws.
+- **Removed:** every file in `SNAPSHOT_CACHE_DIR` of a name `index` lists
+  whose key is not one of `index`'s: another digest of that name, whether
+  raw, compressed or a partial.
+- **Kept:**
+  - every file of a live key, partials included;
+  - a name `index` does not list;
+  - a key shape it does not know;
+  - a file another tab holds (skipped).
+  A consumer whose entry names change between releases (the proof sheets'
+  names change with every Lean version) must therefore still remove the
+  names its index no longer lists itself.
+- **Order:** it collects the names first and removes them after. What a
+  `dir.keys()` walk yields after an entry is removed during it is
+  unspecified. Current Chromium and Firefox finish such a walk, but the
+  standard does not promise it (HARDENING lesson 25, #95).
+- **Which index:** call it with the index your page serves, and only when
+  that index is paired with the runtime you booted. Never pass an unpromoted
+  `?snapshots=<dir>` index: its keys differ from the served ones by design.
+  A page booted under `?snapshots=` therefore sweeps nothing.
+- **Overlays on a shared origin:** every index lists `init`. So on an origin
+  that also serves plain loads, a plain load removes an overlay's `init` of
+  another digest, and any overlay entry that reuses a served name; the next
+  overlay visit downloads it again. An overlay there should reuse the served
+  `init` entry byte for byte and give its other entries names the served
+  index does not use.
+- **Old tabs:** a tab of an older release that is still open downloads its
+  region again if it reboots.
+
+The stock page runs it once per load, off the boot's path, with the served
+index when that index is paired with its runtime.
 
 **Integrity.**
 - A region is trusted by its cache key, and the key comes from the index.
@@ -2242,3 +2279,29 @@ reads them there, because `docs/history/` is not in the package's `files`.
     All three stay accepted (docs/CLI-CONTRACT.md).
   - `API_REVISION`, `EMBED_API_REVISION` and the worker `REVISION` are
     unchanged.
+- **Stale snapshot regions are swept (2026-11-24, library and page tiers;
+  HARDENING #95):** `sweepStaleRegions(index)` joins the raw cache (§7.4).
+  - **The bug it fixes.** The stock page never removed an earlier release's
+    regions from OPFS. Each runtime release that a returning visitor loaded
+    Mathlib under left about 1.2 GB behind.
+  - **The stock page** calls it once per load with the index it serves, when
+    that index is paired with the booted runtime and the page is not under
+    `?snapshots=`, off the boot's path.
+  - **lean4game** can call it in place of `sweepStaleSnapshots`, which keeps
+    the same listed-names rule.
+  - **The proof sheets** should not swap their sweep for it. Their entry names
+    change with every Lean version, and this sweep keeps names the index does
+    not list. They still need their own removal of unlisted names, with the
+    names collected before any removal.
+  - Both consumers' sweeps remove inside their `dir.keys()` walk. Current
+    Chromium and Firefox finish such a walk (HARDENING #95's probe), so they
+    work today. The standard does not promise it, so collect the names
+    first when you next touch them.
+  - **The widgets showcase** gets nothing from this change: its pages always
+    carry `?snapshots=`, where the stock page does not sweep. Its regions from
+    earlier pins stay until it calls `sweepStaleRegions` itself.
+  - **An overlay served on the same origin as plain loads** should reuse the
+    served `init` entry byte for byte and give its other entries names the
+    served index does not use (§7.4).
+  - `API_REVISION` and the worker `REVISION` are unchanged.
+  - `EMBED_API_REVISION` → `1.4.0`.
