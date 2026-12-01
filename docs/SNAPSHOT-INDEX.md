@@ -130,6 +130,10 @@ wedged runtime exit, patch 0031, made it wait for a SIGTERM).
   environment is exactly `PATH`, `HOME`, `TMPDIR`, `LEAN_COMPACTOR_RESERVE`,
   and `QED64_ALLOW_LEGACY_IMPORTS=1` and `QED64_PROFILE_INIT` when asked for:
   an inherited `LEAN_PATH` would replace the tree.
+- **A bake checks the raw `.snap` before it compresses it.** It must be one
+  whole v3 region, ending exactly at the file's end, or the bake exits 1 and
+  writes no `.snapz` and no entry (HARDENING #96; docs/CLI-CONTRACT.md,
+  `not-a-region`).
 - **The `.snapz` is transport only:** the `.snap` gzipped by Node's zlib at
   level 6. Deflate output depends on the zlib build, so the same `.snap`
   baked on another host can get another digest: a new transport of the same

@@ -169,7 +169,7 @@ describe("bake-snapshot starts QED64's own runner with --exit-with-parent --pare
   test("a SIGKILLed bake no longer orphans it: the runner sees its parent gone and exits within about 1 s", async () => {
     // A scratch checkout: the bake, QED64's REAL runner at its default path, the path rule and the contract.
     const s = fs.mkdtempSync(path.join(tmp, "checkout-"));
-    for (const f of ["pipeline/snapshot/bake-snapshot.mjs", "pipeline/snapshot/node-runner.mjs", "pipeline/toolchain/artifact-paths.mjs", "pipeline/snapshot/cli.mjs"]) {
+    for (const f of ["pipeline/snapshot/bake-snapshot.mjs", "pipeline/snapshot/node-runner.mjs", "pipeline/toolchain/artifact-paths.mjs", "pipeline/snapshot/cli.mjs", "pipeline/snapshot/nodefs-hardening.mjs", "pipeline/snapshot/region-file.mjs"]) {
       write(path.join(s, f), fs.readFileSync(path.join(root, f)));
     }
     fs.mkdirSync(path.join(s, "tmp"));
@@ -223,7 +223,7 @@ describe("node-runner copies the runtime's LEAN_WASM_* knobs into its environmen
     fs.writeFileSync(path.join(f.art, "bin", "lean.js"), `const M = globalThis.Module;
 var ENV = {};
 M["ENV"] = ENV;
-M.NODEFS = {};
+M.NODEFS = { convertNodeCode() {}, stream_ops: { read() {}, write() {} } }; // what hardenNodefs wraps (HARDENING #96)
 M.FS = { mkdir() {}, mount() {}, chdir() {} };
 for (const fn of [].concat(M.preRun || [])) fn();
 process.stdout.write("GETENV " + JSON.stringify(ENV) + "\\n");
@@ -244,6 +244,34 @@ process.exit(0);
   });
 });
 
+describe("node-runner hardens the NODEFS it mounts (HARDENING #96)", () => {
+  test("before its mounts: a 3 GiB write reaches Node as three 1 GiB slices, and an unmapped Node code is EIO", () => {
+    const f = fixture();
+    // A glue whose NODEFS records each write; after preRun it makes one 3 GiB write and one unmapped-code lookup.
+    fs.writeFileSync(path.join(f.art, "bin", "lean.js"), `const M = globalThis.Module;
+var ENV = {};
+M["ENV"] = ENV;
+const calls = [];
+M.NODEFS = { convertNodeCode(e) { return { ENOENT: 44 }[e.code]; }, stream_ops: { read() { return 0; }, write(s, b, o, l, p) { calls.push([o, l, p]); return l; } } };
+M.FS = { mkdir() {}, mount() {}, chdir() {} };
+for (const fn of [].concat(M.preRun || [])) fn();
+const wrote = M.NODEFS.stream_ops.write({}, null, 0, 3 * 2 ** 30, 0);
+process.stdout.write("NODEFS " + JSON.stringify({ hardened: M.NODEFS.leanHardened === true, wrote, calls, eio: M.NODEFS.convertNodeCode({ code: "ERR_OUT_OF_RANGE" }) }) + "\\n");
+process.exit(0);
+`);
+    const r = spawnSync(process.execPath, ["--stack-size=8192", RUNNER, "--artifact", f.art, "--lib", f.lib, "--work", f.work, "--", "/work/x.lean"], {
+      encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL", env: childEnv({}),
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toBe("node-runner: Node error code ERR_OUT_OF_RANGE has no errno in this runtime's NODEFS; it is reported as EIO (29) (HARDENING #96)\n");
+    expect(r.stdout).toMatch(/^NODEFS \{.*\}\n$/);
+    const GiB = 2 ** 30;
+    expect(JSON.parse(r.stdout.slice("NODEFS ".length))).toEqual({
+      hardened: true, wrote: 3 * GiB, calls: [[0, GiB, 0], [GiB, GiB, GiB], [2 * GiB, GiB, 2 * GiB]], eio: 29,
+    });
+  });
+});
+
 describe("node-runner pins the host LEAN_PATH, which lean_main's Node prologue copies over --lib", () => {
   test("a host LEAN_PATH never reaches the runtime: Lean's LEAN_PATH stays /lib/lean (the old runner gave the host's)", () => {
     const f = fixture();
@@ -252,7 +280,7 @@ describe("node-runner pins the host LEAN_PATH, which lean_main's Node prologue c
     fs.writeFileSync(path.join(f.art, "bin", "lean.js"), `const M = globalThis.Module;
 var ENV = {};
 M["ENV"] = ENV;
-M.NODEFS = {};
+M.NODEFS = { convertNodeCode() {}, stream_ops: { read() {}, write() {} } }; // what hardenNodefs wraps (HARDENING #96)
 M.FS = { mkdir() {}, mount() {}, chdir() {} };
 for (const fn of [].concat(M.preRun || [])) fn();
 var lean_path = process.env["LEAN_PATH"]; if (lean_path) ENV["LEAN_PATH"] = lean_path;

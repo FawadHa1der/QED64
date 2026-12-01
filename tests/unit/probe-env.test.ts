@@ -18,9 +18,12 @@ const probe = path.join(root, "pipeline/snapshot/snapshot-probe.mjs");
 // The two FS shapes: emsdk 6.0.5 reaches NODEFS through FS.filesystems; emsdk 6.0.13 removed it
 // (emscripten#27940), and a runtime linked with NODEFS in EXPORTED_RUNTIME_METHODS has Module.NODEFS.
 // mount() prints which one the probe passed.
-const MOUNT_LOG = `mount(fs) { process.stdout.write("MOUNT " + (fs && fs.via) + "\\n"); }`;
-const FS_6_0_5 = `M.FS = { filesystems: { NODEFS: { via: "FS.filesystems" } }, mkdir() {}, ${MOUNT_LOG}, chdir() {} };`;
-const FS_7 = `M.NODEFS = { via: "Module.NODEFS" }; M.FS = { mkdir() {}, ${MOUNT_LOG}, chdir() {} };`;
+// It also prints whether that NODEFS was hardened before the mount (HARDENING #96: its leanHardened marker).
+const MOUNT_LOG = `mount(fs) { process.stdout.write("MOUNT " + (fs && fs.via) + " " + (fs && fs.leanHardened === true) + "\\n"); }`;
+// Each NODEFS has the members hardenNodefs wraps (HARDENING #96), as the real glues do.
+const NODEFS_MEMBERS = "convertNodeCode() {}, stream_ops: { read() {}, write() {} }";
+const FS_6_0_5 = `M.FS = { filesystems: { NODEFS: { via: "FS.filesystems", ${NODEFS_MEMBERS} } }, mkdir() {}, ${MOUNT_LOG}, chdir() {} };`;
+const FS_7 = `M.NODEFS = { via: "Module.NODEFS", ${NODEFS_MEMBERS} }; M.FS = { mkdir() {}, ${MOUNT_LOG}, chdir() {} };`;
 
 const fakeGlue = (fsShape: string) => `// fake lean.js: the real glue's ENV handling, then a passing compile; no wasm
 const M = globalThis.Module;
@@ -83,15 +86,15 @@ describe("snapshot-probe: the runtime environment is set at preRun, where getenv
 });
 
 describe("snapshot-probe: NODEFS from either glue (emscripten#27940)", () => {
-  test("emsdk 6.0.5 mounts FS.filesystems.NODEFS; a glue without FS.filesystems mounts Module.NODEFS", () => {
+  test("emsdk 6.0.5 mounts FS.filesystems.NODEFS; a glue without FS.filesystems mounts Module.NODEFS; either is hardened first (HARDENING #96)", () => {
     const old = probeEnv({});
     expect(old.status, old.out).toBe(0);
     expect(old.mounts.length, old.out).toBeGreaterThan(0);
-    expect(new Set(old.mounts), old.out).toEqual(new Set(["FS.filesystems"]));
+    expect(new Set(old.mounts), old.out).toEqual(new Set(["FS.filesystems true"]));
     const next = probeEnv({}, art7);
     expect(next.status, next.out).toBe(0);
     expect(next.mounts.length, next.out).toBeGreaterThan(0);
-    expect(new Set(next.mounts), next.out).toEqual(new Set(["Module.NODEFS"]));
+    expect(new Set(next.mounts), next.out).toEqual(new Set(["Module.NODEFS true"]));
     expect(next.env, next.out).toEqual({ LEAN_PATH: "/lib/lean" });
   });
 });

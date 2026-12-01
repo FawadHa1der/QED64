@@ -9,11 +9,12 @@
 // the bake finishes when its .snap is complete (two equal polls), stops its never-exiting runner,
 // and ends a run that cannot finish (a failure line, no save, quiet; or the give-up deadline). And
 // D6's notice: a failure line in a run whose .snap is complete prints one WARNING and one verdict
-// line, and the bake still indexes and exits 0 (until the flip).
+// line, and the bake still indexes and exits 0 (until the flip). And HARDENING #96: a save that is
+// not one whole v3 region is refused (exit 1) before anything is compressed or indexed, notice or not.
 //
 // Safety: no test here loads a lean.js or a lean.wasm. Each bake runs from a SCRATCH CHECKOUT
-// (bake-snapshot.mjs, pipeline/toolchain/artifact-paths.mjs and pipeline/snapshot/cli.mjs copied
-// into a temp dir) with a fake stage1 and ONE configurable FAKE runner at
+// (bake-snapshot.mjs, pipeline/toolchain/artifact-paths.mjs, pipeline/snapshot/cli.mjs and
+// pipeline/snapshot/region-file.mjs copied into a temp dir) with a fake stage1 and ONE configurable FAKE runner at
 // pipeline/snapshot/node-runner.mjs. The bake strips its runner's environment, so the fake is
 // configured by <work>/fake.json, written before the bake. Every child has a SIGKILL timeout
 // (spawnSync's, or a timer and a finally for the async spawns), and the fake's hang mode exits
@@ -49,18 +50,31 @@ for (const [stream, line] of cfg.print ?? []) fs.writeSync(stream === "stderr" ?
 for (let i = 0; i < (cfg.bigStdoutMiB ?? 0); i++) fs.writeSync(1, "x".repeat(1 << 20) + "\n");
 if (cfg.corrupt) fs.writeFileSync(cfg.corrupt, cfg.corruptWith ?? "{ not json");
 const target = path.join(work, save);
+// A whole v3 region (pipeline/snapshot/region-file.mjs): the header with data_size, the data, then 0 closures and
+// 0 libraries (two u32 zeros). The bake checks it before compressing (HARDENING #96). raw: write these latin1 bytes
+// instead (a broken save); trailing: bytes after the library table.
+const region = (data, trailing = "") => {
+  const head = Buffer.alloc(96);
+  head.write("olean", 0, "latin1");
+  head[5] = 3;
+  const body = Buffer.from(data, "latin1");
+  head.writeBigUInt64LE(BigInt(body.length), 88);
+  return Buffer.concat([head, body, Buffer.alloc(8), Buffer.from(trailing, "latin1")]);
+};
 const tmp = target + ".tmp.42"; // the runtime's save: <file>.tmp.<getpid()>, then a rename
 const after = () => {
   if (cfg.selfKill) process.kill(process.pid, "SIGKILL");
   if (cfg.exitCode !== undefined) process.exit(cfg.exitCode);
   if (cfg.hang) { setInterval(() => {}, 1 << 30); setTimeout(() => process.exit(9), 25_000); } // the wedged runtime: never exits
 };
-// growMs: the saved file keeps growing that long (appends every 5 ms), then grown.json records its final size
+// growMs: the saved file keeps growing that long (a bigger whole region every 5 ms), then grown.json records its final size
 const grow = () => {
   if (!cfg.growMs) return after();
   const until = Date.now() + cfg.growMs;
+  let data = "a raw region " + save;
   const t = setInterval(() => {
-    fs.appendFileSync(target, "more region bytes\n");
+    data += "more region bytes\n";
+    fs.writeFileSync(target, region(data));
     if (Date.now() < until) return;
     clearInterval(t);
     fs.writeFileSync(path.join(work, "grown.json"), JSON.stringify({ bytes: fs.statSync(target).size }));
@@ -69,7 +83,7 @@ const grow = () => {
 };
 if (cfg.snap === false) after();
 else {
-  fs.writeFileSync(tmp, "a raw region " + save);
+  fs.writeFileSync(tmp, cfg.raw !== undefined ? Buffer.from(cfg.raw, "latin1") : region("a raw region " + save, cfg.trailing));
   // saveDelayMs: the save stays in progress (the temp file open) that long before its rename
   if (cfg.saveDelayMs) setTimeout(() => { fs.renameSync(tmp, target); grow(); }, cfg.saveDelayMs);
   else { fs.renameSync(tmp, target); grow(); }
@@ -78,7 +92,7 @@ else {
 
 type Fake = {
   print?: [string, string][]; bigStdoutMiB?: number; corrupt?: string; corruptWith?: string; snap?: boolean; selfKill?: boolean; exitCode?: number; hang?: boolean;
-  growMs?: number; saveDelayMs?: number;
+  growMs?: number; saveDelayMs?: number; raw?: string; trailing?: string;
 };
 
 let tmp: string;
@@ -86,10 +100,10 @@ let tmp: string;
 beforeAll(() => { tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "qed64-bake-snapshot-"))); });
 afterAll(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
 
-/** A scratch checkout: the bake, the path rule, the contract (cli.mjs), the fake runner, a fake stage1; the fake configured by `fake`. */
+/** A scratch checkout: the bake, the path rule, the contract (cli.mjs), the region check, the fake runner, a fake stage1; the fake configured by `fake`. */
 function bakeCheckout(fake: Fake = {}) {
   const s = fs.mkdtempSync(path.join(tmp, "checkout-"));
-  for (const f of [SCRIPT, "pipeline/toolchain/artifact-paths.mjs", "pipeline/snapshot/cli.mjs"]) {
+  for (const f of [SCRIPT, "pipeline/toolchain/artifact-paths.mjs", "pipeline/snapshot/cli.mjs", "pipeline/snapshot/region-file.mjs"]) {
     fs.mkdirSync(path.dirname(path.join(s, f)), { recursive: true });
     fs.copyFileSync(path.join(root, f), path.join(s, f));
   }
@@ -366,7 +380,7 @@ describe("bake-snapshot: one bake per --work (<work>/.bake.lock, never taken ove
     const r = run(s, args);
     expect([r.status, r.stderr]).toEqual([0, ""]);
     expect(r.stdout.split("\n").filter((l) => l.startsWith("removed the stale "))).toEqual([`removed the stale ${path.join(work, "init.snap.tmp.42")} (an interrupted save's temp file)`]);
-    expect(fs.readFileSync(path.join(work, "init.snap"), "utf8")).toBe("a raw region init.snap"); // the fake's own save, not the stale temp
+    expect(fs.readFileSync(path.join(work, "init.snap"), "latin1")).toContain("a raw region init.snap"); // the fake's own save, not the stale temp
     expect(fs.existsSync(path.join(work, "init.snap.tmp.42"))).toBe(false);
     expect(fs.readFileSync(path.join(work, "mathlib.snap.tmp.42"), "utf8")).toBe("another name's save");
     expect(fs.existsSync(path.join(work, ".bake.lock"))).toBe(false);
@@ -591,5 +605,63 @@ describe("bake-snapshot announces failing on a Lean failure line (D6, the notice
     const r = run(s, args);
     expect([r.status, r.stderr]).toEqual([0, ""]);
     expect(r.stdout.split("\n").filter((l) => marker("baked").test(l))).toHaveLength(1);
+  }, 30_000);
+});
+
+describe("bake-snapshot refuses a raw region that is not whole (HARDENING #96)", () => {
+  const refusal = (problem: string) => `bake-snapshot: init.snap is not a whole v3 region (${problem}) — nothing compressed, the index is not written`;
+  const staged = (out: string) => (fs.existsSync(out) ? fs.readdirSync(out) : []);
+
+  test("a headerless save (the 2026-11-30 NODEFS incident's shape): exit 1, one not-a-region line, nothing compressed or indexed, the .snap kept", () => {
+    const raw = "\0".repeat(4096);
+    const { s, out, work, args } = bakeCheckout({ raw });
+    const r = run(s, args);
+    expect(r.status).toBe(1);
+    expect(r.lines).toEqual([refusal('4096 bytes with no "olean" magic (it starts 0000000000000000)')]);
+    expect(marker("not-a-region").exec(r.lines[0]!)?.slice(1)).toEqual(["init", '4096 bytes with no "olean" magic (it starts 0000000000000000)']);
+    expect(reservedHit(r.lines[0]!)).toBeNull();
+    expect(r.stdout).not.toContain("compressing");
+    expect(staged(out)).toEqual([]);
+    expect(fs.readFileSync(path.join(work, "init.snap"), "latin1")).toBe(raw); // kept in --work for inspection
+    expect(fs.existsSync(path.join(work, ".bake.lock"))).toBe(false);
+  }, 30_000);
+
+  test("a whole region with bytes after its library table is refused too, and names where the region ends", () => {
+    const { s, out, args } = bakeCheckout({ trailing: "junk" });
+    const r = run(s, args);
+    const regionEnd = 96 + "a raw region init.snap".length + 8;
+    expect(r.status).toBe(1);
+    expect(r.lines).toEqual([refusal(`the region ends at byte ${regionEnd}, but the file has ${regionEnd + 4} bytes`)]);
+    expect(staged(out)).toEqual([]);
+  }, 30_000);
+
+  test("a short save (the header promises more data than the file holds) is refused", () => {
+    const head = Buffer.alloc(96);
+    head.write("olean", 0, "latin1");
+    head[5] = 3;
+    head.writeBigUInt64LE(1n << 31n, 88);
+    const { s, out, args } = bakeCheckout({ raw: Buffer.concat([head, Buffer.from("the first bytes only")]).toString("latin1") });
+    const r = run(s, args);
+    expect(r.status).toBe(1);
+    expect(r.lines).toEqual([refusal("data_size 2147483648 is larger than the 116-byte file")]);
+    expect(staged(out)).toEqual([]);
+  }, 30_000);
+
+  test("a Lean failure line and a broken region: the region check comes first, so no D6 notice and no verdict", () => {
+    const LEAN_ERROR = "/work/probe.lean:2:7: error: unknown identifier 'foo'";
+    const { s, out, args } = bakeCheckout({ print: [["stdout", LEAN_ERROR]], raw: "not a region" });
+    const r = run(s, args);
+    expect(r.status).toBe(1);
+    expect(r.lines).toEqual([refusal("12 bytes, shorter than the 96-byte v3 header")]);
+    expect(staged(out)).toEqual([]);
+  }, 30_000);
+
+  test("a runner that saves a broken region and never exits: stopped once the .snap is complete, then refused", () => {
+    const { s, out, work, args } = bakeCheckout({ hang: true, raw: "\0".repeat(200) });
+    const r = run(s, [...args, "--stable-ms", "100", "--quiet-ms", "400", "--give-up-ms", "10000"]);
+    expect(r.status).toBe(1);
+    expect(r.lines).toEqual([refusal('200 bytes with no "olean" magic (it starts 0000000000000000)')]);
+    expect(alive(recorded(work).pid)).toBe(false);
+    expect(staged(out)).toEqual([]);
   }, 30_000);
 });

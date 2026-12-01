@@ -27,6 +27,7 @@ import { createRequire } from "node:module";
 import { Worker } from "node:worker_threads";
 import { ensureStackSize, resolveToolPath } from "../toolchain/artifact-paths.mjs";
 import { parseCli } from "./cli.mjs";
+import { hardenNodefs } from "./nodefs-hardening.mjs";
 
 // First, before the contract prints anything: replaces this process (same PID) when
 // started without --stack-size, so every line below is printed once.
@@ -187,6 +188,9 @@ globalThis.Module = {
       if (process.env.QED64_PROFILE_INIT) ENV.QED64_PROFILE_INIT = process.env.QED64_PROFILE_INIT;
       const FS = globalThis.Module.FS;
       const NODEFS = globalThis.Module.NODEFS ?? FS.filesystems.NODEFS; // emscripten#27940: emsdk >= 6.0.13 has no FS.filesystems
+      // The by-path loader reads a whole region in one read(): over 2^31-1 bytes that "succeeds" with the wrong
+      // bytes unless NODEFS splits it (nodefs-hardening.mjs, HARDENING #96).
+      hardenNodefs(NODEFS, { who: "snapshot-probe" });
       for (const d of ["/lib/lean", "/workspace", "/bin", "/snapshots"]) {
         let cur = "";
         for (const part of d.split("/").filter(Boolean)) {

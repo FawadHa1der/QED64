@@ -1,0 +1,94 @@
+NODEFS/NODERAWFS: split transfers over 2^31-1 bytes; never report an unmapped Node error as success
+
+Prepared by QED64 for the owner to submit upstream if they choose; QED64 does not file or comment upstream itself.
+Write-up, reproduction and test plan: docs/upstream/emscripten-nodefs-large-io.md.
+Base: emscripten-core/emscripten main at ae6cddb9b88a5d71586aa3c2f6062b300b512441 (2026-12-01). The hunks were
+generated against that commit's src/lib/libnodefs.js and src/lib/libnoderawfs.js, so `git apply` (or `patch -p1`)
+applies them there as they stand. Their context also matches 7.0.0's files, and the fallback is spelled
+ERRNO_CODES['EIO'] (not a library constant), so the same text works on 7.0.x.
+
+--- a/src/lib/libnodefs.js
++++ b/src/lib/libnodefs.js
+@@ -42,7 +42,10 @@
+ #if ASSERTIONS
+       assert(code in ERRNO_CODES, `unexpected node error code: ${code} (${e})`);
+ #endif
+-      return ERRNO_CODES[code];
++      // An unmapped code must still be reported as an error. Node's
++      // ERR_OUT_OF_RANGE, for one, carries no errno; an undefined errno reaches
++      // the syscall layer as 0, which the program reads as success.
++      return ERRNO_CODES[code] ?? ERRNO_CODES['EIO'];
+     },
+     tryFSOperation(f) {
+       try {
+@@ -55,6 +58,24 @@
+         throw new FS.ErrnoError(NODEFS.convertNodeCode(e));
+       }
+     },
++    // Node.js moves at most 2^31-1 bytes per fs.readSync/fs.writeSync call: a
++    // longer write throws ERR_OUT_OF_RANGE, and readSync wraps the length to
++    // 32 bits. So a longer transfer goes in chunks, each at its own position;
++    // a short chunk ends it. A transfer of one chunk is one call, as before.
++    MAX_IO_CHUNK: 1 << 30,
++    doChunkedIO(func, nfd, buffer, offset, length, position) {
++      if (length <= NODEFS.MAX_IO_CHUNK) {
++        return func(nfd, buffer, offset, length, position);
++      }
++      var done = 0;
++      while (done < length) {
++        var len = Math.min(length - done, NODEFS.MAX_IO_CHUNK);
++        var n = func(nfd, buffer, offset + done, len, position == null ? position : position + done);
++        done += n;
++        if (n < len) break;
++      }
++      return done;
++    },
+     mount(mount) {
+ #if ASSERTIONS
+       assert(ENVIRONMENT_IS_NODE);
+@@ -277,12 +298,12 @@
+       },
+       read(stream, buffer, offset, length, position) {
+         return NODEFS.tryFSOperation(() =>
+-          fs.readSync(stream.nfd, buffer, offset, length, position)
++          NODEFS.doChunkedIO(fs.readSync, stream.nfd, buffer, offset, length, position)
+         );
+       },
+       write(stream, buffer, offset, length, position) {
+         return NODEFS.tryFSOperation(() =>
+-          fs.writeSync(stream.nfd, buffer, offset, length, position)
++          NODEFS.doChunkedIO(fs.writeSync, stream.nfd, buffer, offset, length, position)
+         );
+       },
+       llseek(stream, offset, whence) {
+--- a/src/lib/libnoderawfs.js
++++ b/src/lib/libnoderawfs.js
+@@ -21,7 +21,9 @@
+             e.code = 'EBADF';
+           }
+           if (e.code) {
+-            throw new FS.ErrnoError(ERRNO_CODES[e.code]);
++            // An unmapped code (e.g. Node's ERR_OUT_OF_RANGE) is still an error:
++            // an undefined errno would reach the syscall layer as success.
++            throw new FS.ErrnoError(ERRNO_CODES[e.code] ?? ERRNO_CODES['EIO']);
+           }
+           throw e;
+         }
+@@ -248,7 +250,7 @@
+     read(stream, buffer, offset, length, position) {
+       var seeking = typeof position !== 'undefined';
+       if (!seeking && stream.seekable) position = stream.position;
+-      var bytesRead = fs.readSync(stream.nfd, buffer, offset, length, position);
++      var bytesRead = NODEFS.doChunkedIO(fs.readSync, stream.nfd, buffer, offset, length, position);
+       // update position marker when non-seeking
+       if (!seeking) stream.position += bytesRead;
+       return bytesRead;
+@@ -260,7 +262,7 @@
+       }
+       var seeking = typeof position !== 'undefined';
+       if (!seeking && stream.seekable) position = stream.position;
+-      var bytesWritten = fs.writeSync(stream.nfd, buffer, offset, length, position);
++      var bytesWritten = NODEFS.doChunkedIO(fs.writeSync, stream.nfd, buffer, offset, length, position);
+       // update position marker when non-seeking
+       if (!seeking) stream.position += bytesWritten;
+       return bytesWritten;

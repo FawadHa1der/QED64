@@ -33,6 +33,7 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import { ensureStackSize, resolveToolPath } from "../toolchain/artifact-paths.mjs";
 import { parseCli } from "./cli.mjs";
+import { hardenNodefs } from "./nodefs-hardening.mjs";
 
 // First, before the contract prints anything: replaces this process (same PID) when
 // started without --stack-size, so every line below is printed once.
@@ -136,6 +137,10 @@ globalThis.Module = {
     function mountHost() {
       const FS = globalThis.Module.FS;
       const NODEFS = globalThis.Module.NODEFS ?? FS.filesystems.NODEFS; // emscripten#27940: emsdk >= 6.0.13 has no FS.filesystems
+      // Before the first mount: one NODEFS transfer over 2^31-1 bytes otherwise "succeeds" with the wrong bytes
+      // (a >2 GiB snapshot save, 2026-11-30). Slices of at most 1 GiB, and EIO for any Node error code NODEFS
+      // cannot map (nodefs-hardening.mjs, HARDENING #96).
+      hardenNodefs(NODEFS);
       const mkdirTree = (p) => {
         let cur = "";
         for (const part of p.split("/").filter(Boolean)) {

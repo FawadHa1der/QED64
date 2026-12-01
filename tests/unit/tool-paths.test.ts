@@ -52,10 +52,10 @@ function checkout(files: string[]): string {
   return s;
 }
 const TOOLS: Record<string, string[]> = {
-  "node-runner": ["pipeline/snapshot/node-runner.mjs"],
-  "snapshot-probe": ["pipeline/snapshot/snapshot-probe.mjs"],
+  "node-runner": ["pipeline/snapshot/node-runner.mjs", "pipeline/snapshot/nodefs-hardening.mjs"],
+  "snapshot-probe": ["pipeline/snapshot/snapshot-probe.mjs", "pipeline/snapshot/nodefs-hardening.mjs"],
   "persistent-probe": ["pipeline/snapshot/persistent-probe.mjs"],
-  "bake-snapshot": ["pipeline/snapshot/bake-snapshot.mjs"],
+  "bake-snapshot": ["pipeline/snapshot/bake-snapshot.mjs", "pipeline/snapshot/region-file.mjs"],
   "resident-probe": ["pipeline/snapshot/resident-probe.mjs", "public/workers/lsp-frames.js", "public/workers/worker-constants.js", "public/workers/lean.worker.js"],
 };
 // Every tool imports parseCli from cli.mjs, and every tool under the path rule imports artifact-paths.mjs.
@@ -746,6 +746,18 @@ console.log('RESIDENT PROBE PASS {"ok":true,"why":"progress drained (file probe)
   });
 });
 
+/** The fake runners' save: one whole v3 region (pipeline/snapshot/region-file.mjs), as bake-snapshot checks before it
+ * compresses (HARDENING #96): the header with data_size, the data, then 0 closures and 0 libraries. */
+const FAKE_REGION = `const region = (data) => {
+  const head = Buffer.alloc(96);
+  head.write("olean", 0, "latin1");
+  head[5] = 3;
+  const body = Buffer.from(data, "latin1");
+  head.writeBigUInt64LE(BigInt(body.length), 88);
+  return Buffer.concat([head, body, Buffer.alloc(8)]);
+};
+`;
+
 describe("bake-snapshot end to end with a FAKE runner (no wasm): --work's rule and --allow-legacy-imports", () => {
   // The fake stands where node-runner.mjs is: it records how it was started and writes the raw .snap.
   const FAKE_RUNNER = `import fs from "node:fs";
@@ -753,7 +765,7 @@ import path from "node:path";
 const a = process.argv.slice(2);
 const work = a[a.indexOf("--work") + 1];
 const save = a.find((x) => x.startsWith("--incr-header-save=")).split("=")[1].replace(/^\\/work\\//, "");
-fs.writeFileSync(path.join(work, save), "a raw region");
+${FAKE_REGION}fs.writeFileSync(path.join(work, save), region("a raw region"));
 fs.writeFileSync(path.join(work, "runner.json"), JSON.stringify({ argv: a, ppid: process.ppid, execArgv: process.execArgv, execPath: process.execPath, allow: process.env.QED64_ALLOW_LEGACY_IMPORTS ?? null }));
 `;
   function bakeCheckout() {
@@ -842,7 +854,7 @@ import path from "node:path";
 const a = process.argv.slice(2);
 const work = a[a.indexOf("--work") + 1];
 const save = a.find((x) => x.startsWith("--incr-header-save=")).split("=")[1].replace(/^\\/work\\//, "");
-if (!fs.existsSync(path.join(work, "FAKE_NO_SNAP"))) fs.writeFileSync(path.join(work, save), "a raw region " + save);
+${FAKE_REGION}if (!fs.existsSync(path.join(work, "FAKE_NO_SNAP"))) fs.writeFileSync(path.join(work, save), region("a raw region " + save));
 `;
   const OTHER = "wasm64-0000000000000000";
   function bakeCheckout() {

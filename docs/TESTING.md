@@ -109,6 +109,12 @@ directories stay the OLD runtime's after a switch: a variable pointed at
 them makes the battery and the Node probes, and a tier-3 probe's default
 makes that probe, test a runtime that is no longer served.
 
+**Before adopting an emsdk or a Node version** (HARDENING #96), bake a region
+over 2 GiB (whole Mathlib) with bake-snapshot: it must pass the region check.
+Then load it by path with snapshot-probe (no `--via-mem`). A NODEFS transfer
+over 2^31-1 bytes once "succeeded" with the wrong bytes, and no smaller
+region exercises that path.
+
 `npm test` itself needs none of them: `tests/unit/tool-paths.test.ts` runs
 the tools from a scratch copy of the checkout, with every variable cleared,
 and never loads a runtime.
@@ -762,7 +768,12 @@ product, and a run that cannot boot must refuse rather than fail scenarios.
   HARDENING #84; and D6's notice: a failure line in a run whose `.snap` is
   complete prints the `notice` WARNING and one `verdict` JSON line on stderr
   and still exits 0, while another file's error or a probe.lean warning prints
-  nothing).
+  nothing; and HARDENING #96's region check: a `.snap` that is not one whole
+  v3 region exits 1 with `not-a-region` before D6's notice, and nothing is
+  compressed or indexed). `tests/unit/region-file.test.ts` checks the layout
+  to the file's end, including a sparse 2.15 GB region, and
+  `tests/unit/nodefs-hardening.test.ts` pins the runner's 1 GiB NODEFS slices
+  and its EIO fallback (HARDENING #96).
   `tests/unit/cli-contract.test.ts` pins the bake's failure classifier against
   supervised-run's. `tests/unit/runner-parent.test.ts` pins node-runner's
   `--exit-with-parent` and `--parent-pid` (the kernel runner's cases: a parent

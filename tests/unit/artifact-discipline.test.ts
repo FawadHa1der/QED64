@@ -194,9 +194,11 @@ describe("promote-staging.mjs", () => {
     fs.mkdirSync(path.join(art, "bin"), { recursive: true });
     fs.copyFileSync(path.join(bin, "lean.wasm"), path.join(art, "bin/lean.wasm"));
     const runner = path.join(tmp, "fake-runner-baked.mjs");
+    // Its save is one whole v3 region (header with data_size, the data, 0 closures, 0 libraries): the bake checks it (HARDENING #96).
     fs.writeFileSync(runner, `import fs from "node:fs"; import path from "node:path";
 const a = process.argv.slice(2); const work = a[a.indexOf("--work") + 1];
-fs.writeFileSync(path.join(work, a.find((x) => x.startsWith("--incr-header-save=")).split("=")[1].replace(/^\\/work\\//, "")), "a raw region");
+const head = Buffer.alloc(96); head.write("olean", 0, "latin1"); head[5] = 3; const body = Buffer.from("a raw region"); head.writeBigUInt64LE(BigInt(body.length), 88);
+fs.writeFileSync(path.join(work, a.find((x) => x.startsWith("--incr-header-save=")).split("=")[1].replace(/^\\/work\\//, "")), Buffer.concat([head, body, Buffer.alloc(8)]));
 `);
     const snapshots = path.join(stage, "snapshots");
     const baked = run(baker, ["--artifact", art, "--out", snapshots, "--work", path.join(tmp, "work-baked"), "--runner", runner]);

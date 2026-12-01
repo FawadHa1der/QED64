@@ -1435,3 +1435,50 @@ Gates:
 - `tests/unit/stale-sweep.test.ts`: `sweepAllowed` refuses `?snapshots=<dir>`, an index naming another runtime, an unknown runtime and no index; accepts the plain page, `?embed=1`, other parameters, an empty `?snapshots=` and entries that name no runtime.
 - `tests/unit/embed-barrel.test.ts`: the barrel names it, and §12 records 1.4.0.
 - `tests/adversarial/stale-regions.mjs` (docs/TESTING.md), in Chromium and Firefox. A first boot puts the live regions in OPFS. The lane plants five stale files and three foreign ones. A `?snapshots=snapshots` load removes nothing. A plain load removes exactly the five stale files (logged once, by name), keeps the foreign ones, and leaves the live regions untouched: same size and `lastModified`, and no `.snapz` request after the first boot. Each load ends `ready` with 0 deaths. Passed on 2026-11-24 in Chromium 151, Playwright Firefox 153 and release Firefox 158, with e2e 29/29, a 5-run reload storm (0 crashed), the preflight and firefox-boot on the same build (lanes run in qed64-wt-sweep's gitignored work/sweep-lanes/).
+
+### 96. A snapshot over 2 GiB baked "successfully" into a broken file (fixed: the tools split NODEFS transfers, and the bake checks the region)
+
+Found on 2026-11-30 by the configurable-libraries Phase 0 measurement (`qed64/work/configurable-libraries-2026-11-24/`). No shipped snapshot was affected. The live regions are at most 1.09 GB (QED64), 1.23 GB (lean4game) and 1.26 GB (the showcase), and the kernel parsed every served region to its end.
+- **What happened.** The whole-Mathlib bake (a 2,156,246,605-byte region) on lean-v4.36.0-e4ef493 "succeeded" and left `full.snap` at 2,960,045 bytes, with no header. bake-snapshot compressed and indexed it.
+  - Node handles at most 2^31-1 bytes per `fs.writeSync`/`fs.readSync` call. `writeSync` refuses a longer one with a `RangeError` (`ERR_OUT_OF_RANGE`) that has no errno. `readSync` truncates the length to 32 bits: 2^31 to 2^32-1 bytes throw the same error, and a longer read moves only the length modulo 2^32. Emscripten's NODEFS hands each stream read or write to Node as one call; its `convertNodeCode` maps the unknown code to `undefined`; `fd_write` returns that to wasm as 0, "success", and musl's byte count stays a stale stack value.
+  - The save became one call with emsdk 7.0.0: libc++ 23.1.3's `basic_filebuf::xsputn` makes the region save one `fwrite`. On emsdk 6.0.5 runtimes it went out in 4 KiB pieces.
+  - A read of 2^31 bytes or more fails at the syscall on every runtime. snapshot-probe's by-path loader reads a whole region in one `read()`, and on 2026-12-01 its header check then refused the region, loudly.
+  - Nothing checked the file: the bake looked only for a failure line and a stable size.
+- **Who could hit it:** any bake whose region passes 2^31-1 bytes on an emsdk 7 runtime (whole Mathlib, a future Mathlib, lean4game's fat bakes), and any by-path load of such a region.
+
+Fix:
+- **`pipeline/snapshot/nodefs-hardening.mjs` `hardenNodefs`.** node-runner (every bake's runner) and snapshot-probe call it before their first mount. It changes NODEFS in place:
+  - stream reads and writes reach Node in slices of at most 1 GiB, each at its own position, and a short slice ends the call;
+  - a Node error code NODEFS cannot map becomes EIO (29), with one stderr line per code;
+  - `NODEFS.leanHardened` marks the object, so a runtime whose glue already carries the fix (the kernel's proposed post-js, its K8 row 17) is left alone;
+  - a glue that lacks a member it wraps gets one WARNING line instead of a silent no-op.
+- **`pipeline/snapshot/region-file.mjs` `checkRegionFile`.** bake-snapshot runs it before anything is compressed or indexed. The raw `.snap` must be one whole v3 region: the `olean` magic and version 3, `data_size`, the data, the closure table and the library table, ending at the file's end (the toolchain fork's `CompactedRegion.save`, `src/library/module.cpp`).
+  - A region that fails prints the new `not-a-region` marker and exits 1, and the `.snap` stays in `--work` (docs/CLI-CONTRACT.md).
+  - It reads only the header and the trailer.
+- The other tools that mount NODEFS are unchanged. persistent-probe, resident-probe and the tier-3 probes mount only olean trees, and the probes that load regions read them with Node's own `fs` into the heap, which fails loudly.
+- The patch for Emscripten itself is recorded in `docs/upstream/emscripten-nodefs-large-io.{md,patch}`. It is not filed: the owner decides.
+
+Rules:
+- A layer you do not own can report a failed transfer as a success. Check the result where it lands (the region's layout), not only the call's status.
+- An emsdk or Node upgrade must save and load a region over 2 GiB through NODEFS before it is adopted: bake the whole-Mathlib region with bake-snapshot (it must pass the region check), and load it by path with snapshot-probe, as the 2026-12-01 lane did (docs/TESTING.md).
+
+Gates:
+- `tests/unit/nodefs-hardening.test.ts`. It checks:
+  - slices, offsets and positions;
+  - short, empty and throwing slices;
+  - null or undefined positions;
+  - EIO with one line per code, naming the tool, and neither line holds a reserved substring;
+  - the marker, idempotence and the WARNING;
+  - a model of the glue's error chain (e4ef493's links: `convertNodeCode`, `tryFSOperation`, the syscall's errno) over a fake Node `fs` that refuses long calls (unhardened: errno `undefined`; hardened: byte-exact, or EIO).
+- The wiring: `tests/unit/runner-parent.test.ts` (node-runner) and `tests/unit/probe-env.test.ts` (snapshot-probe, both glue shapes) check that the NODEFS each tool mounts is hardened.
+- `tests/unit/region-file.test.ts`:
+  - whole regions, with and without closures and libraries;
+  - every refusal: empty, a short header, no magic (a stand-in of the incident's 2,960,045 bytes), another version, `data_size` past the end, a closure or library table past the end, trailing bytes, a file that cannot be opened or read;
+  - a sparse 2.15 GB region checked in under 1 KiB of reads.
+- `tests/unit/bake-snapshot.test.ts` "refuses a raw region that is not whole": headerless, trailing bytes, short, the check before D6's notice, and a runner that never exits. The fake runners there and in `tests/unit/tool-paths.test.ts` now save whole regions.
+- `tests/unit/cli-contract.test.ts` pins the `not-a-region` marker (its template, regex, example and documentation).
+- Verified on 2026-12-01 on real bakes: lean-v4.36.0-e4ef493 and the stage2 slim tree; the lanes ran in the worktree's gitignored `work/lanes/bake/`.
+  - The init region baked by the new tools is byte-identical to main c1be73c's bake and to Phase 0's (111,690,565 bytes).
+  - Whole Mathlib baked by the new default runner is 2,156,246,605 bytes and passes the check. It is byte-identical to Phase 0's chunked bake, with the same `.snapz` digest (`f7f0ed31c8aa39c1`).
+  - The new bake driving c1be73c's unhardened runner reproduces the incident (2,960,045 bytes, no header) and refuses it: `not-a-region`, exit 1, nothing compressed.
+  - snapshot-probe's by-path load of that 2.16 GB region passes with the new probe: the region loaded, and the probe compiled with 0 errors. With c1be73c's probe it fails (`failed to read file …, invalid header`).

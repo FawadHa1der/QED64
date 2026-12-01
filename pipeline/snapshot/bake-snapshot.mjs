@@ -49,6 +49,7 @@ import { createGzip } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { buildIdOfArtifact, refuseInsidePublic, resolveToolPath, toolPath } from "../toolchain/artifact-paths.mjs";
 import { parseCli } from "./cli.mjs";
+import { checkRegionFile } from "./region-file.mjs";
 
 // The contract's grammar (cli.mjs; docs/CLI-CONTRACT.md "How the tools bind"), before any side effect:
 // --help/-h prints the help and exits 0, a missing required flag prints the usage line and exits 2, an
@@ -583,6 +584,14 @@ async function main() {
     return 1;
   }
   const snapBytes = fs.statSync(snap).size;
+  // The region must be whole before anything is compressed or indexed (HARDENING #96). The runtime once
+  // reported a 2.16 GB save as a success while it left a 2,960,045-byte file with no header (a NODEFS write
+  // over 2^31-1 bytes, 2026-11-30). The raw .snap stays in --work for inspection; the next bake removes it.
+  const layout = checkRegionFile(snap);
+  if (!layout.ok) {
+    console.error(`${TOOL}: ${name}.snap is not a whole v3 region (${layout.problem}) — nothing compressed, the index is not written`);
+    return 1;
+  }
   // D6, the notice (decided 2026-11-01): a failure line in the run (every probe.lean message is
   // printed before the save) is decided here, before anything is compressed or indexed. For one
   // downstream re-pin the bake still indexes and exits 0, with one WARNING and one machine-readable
