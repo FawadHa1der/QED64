@@ -4,8 +4,10 @@
 // snapshot, 256 MiB), anything naming a module under an umbrella root boots
 // the umbrella at 2 GiB. The policy functions are pure functions of the text;
 // the adapter itself is exercised over a fake Worker (no DOM): how it
-// resolves boot inputs from policy + restart options, and that its
-// `terminate()` is the synchronous kill the relay's `unload()` reaches.
+// resolves boot inputs from policy + restart options (the reservation ceiling
+// too, which an index entry may raise: HARDENING #99, also behind the real
+// relay), and that its `terminate()` is the synchronous kill the relay's
+// `unload()` reaches.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_MAXIMUM_BYTES,
@@ -17,11 +19,15 @@ import {
   initialBytesForHeader,
   initialBytesForSnapshots,
   isUmbrellaModule,
+  makeEditorPolicy,
   needsMathlib,
   snapshotsForHeader,
   type ResidentHost,
+  type ResidentPolicy,
 } from "../../lib/resident-session";
-import { LeanSession, type JsonRpcMessage, type WorkerStatus } from "../../lib/client";
+import { LeanSession, type BootConfig, type JsonRpcMessage, type ReadyInfo, type WorkerStatus } from "../../lib/client";
+import { LspRelay, type RestartOptions } from "../../lib/lsp-relay";
+import type { SnapshotIndex } from "../../lib/snapshots";
 
 const MiB = 1048576;
 const GiB = 1073741824;
@@ -114,6 +120,17 @@ const host = (headerText: string, policy?: ResidentHost["policy"]): ResidentHost
 const editorHost = (headerText: string): ResidentHost => host(headerText, EDITOR_POLICY);
 const INIT_ONLY = "inductive Tree (α : Type) where\n  | leaf : Tree α\n";
 const MATHLIB = "import Mathlib.Data.Real.Basic\n\nexample : True := trivial\n";
+/** HARDENING #99: an index serving curated Mathlib and whole Mathlib (`full`, Phase 0's shape: a 3.5 GiB commit, an
+ * 8 GiB ceiling). Both cover a Mathlib header and ties go to the smaller, so a header boots curated; `full` is reached
+ * by an explicit list (a restart, a widen). */
+const CAP_INDEX: SnapshotIndex = {
+  schema: "qed64.snapshot-index/v1",
+  snapshots: [
+    { name: "init", url: "/snapshots/init.x.snapz", bytes: 100, imports: [] },
+    { name: "mathlib", url: "/snapshots/mathlib.x.snapz", bytes: 1000, imports: ["QED64.Essential"] },
+    { name: "full", url: "/snapshots/full.x.snapz", bytes: 2000, imports: ["QED64.Essential", "Mathlib"], roots: ["Mathlib"], initialBytes: 3584 * MiB, maximumBytes: 8 * GiB },
+  ],
+};
 
 describe("ResidentSession: boot inputs (policy + restart options)", () => {
   beforeEach(() => { FakeWorker.instances.length = 0; vi.stubGlobal("Worker", FakeWorker); });
@@ -155,11 +172,135 @@ describe("ResidentSession: boot inputs (policy + restart options)", () => {
     const capped = new ResidentSession(host(INIT_ONLY, { maximumBytes: 3 * GiB }));
     expect(capped.maximumBytes).toBe(3 * GiB);
   });
+  it("the ceiling follows the list the session loads: an entry's maximumBytes raises it, every other session keeps 6 GiB (HARDENING #99)", () => {
+    const policy = makeEditorPolicy(CAP_INDEX);
+    const facts = (s: ResidentSession) => [s.snapshots, s.maximumBytes, s.initialBytes];
+    expect(facts(new ResidentSession(host(MATHLIB, policy)))).toEqual([["init", "mathlib"], DEFAULT_MAXIMUM_BYTES, 2048 * MiB]);
+    expect(facts(new ResidentSession(host(MATHLIB, policy), { snapshots: ["init", "full"] }))).toEqual([["init", "full"], 8 * GiB, 3584 * MiB]);
+    expect(facts(new ResidentSession(host(INIT_ONLY, policy)))).toEqual([["init"], DEFAULT_MAXIMUM_BYTES, 256 * MiB]);
+    // The stock page's spread (main.ts: its own initialBytesFor over the index policy) keeps the hook.
+    const page: ResidentPolicy = { ...policy, initialBytesFor: () => 2048 * MiB };
+    expect(facts(new ResidentSession(host(INIT_ONLY, page), { snapshots: ["init", "full"] }))).toEqual([["init", "full"], 8 * GiB, 2048 * MiB]);
+    expect(facts(new ResidentSession(host(MATHLIB, page)))).toEqual([["init", "mathlib"], DEFAULT_MAXIMUM_BYTES, 2048 * MiB]);
+  });
+  it("maximumBytesFor sees the header and the resolved list, and is raise-only: a lower or non-number answer keeps the policy's own ceiling, 64 GiB clamps to 16 (HARDENING #99)", () => {
+    const seen: Array<[string, readonly string[]]> = [];
+    const hooked = new ResidentSession(host(INIT_ONLY, { maximumBytes: 3 * GiB, maximumBytesFor: (h, s) => { seen.push([h, s]); return 8 * GiB; } }), { snapshots: ["init", "mathlib"] });
+    expect(seen).toEqual([[INIT_ONLY, ["init", "mathlib"]]]);
+    expect(hooked.maximumBytes).toBe(8 * GiB);
+    const ceiling = (policy: ResidentPolicy) => new ResidentSession(host(INIT_ONLY, policy), { snapshots: ["init"] }).maximumBytes;
+    expect(ceiling({ maximumBytesFor: () => 4 * GiB })).toBe(DEFAULT_MAXIMUM_BYTES); // under the 6 GiB fallback: never lowered
+    expect(ceiling({ maximumBytes: 3 * GiB, maximumBytesFor: () => 4 * GiB })).toBe(4 * GiB); // above a smaller own ceiling: raised
+    expect(ceiling({ maximumBytes: 3 * GiB, maximumBytesFor: () => 2 * GiB })).toBe(3 * GiB);
+    for (const bad of [Number.NaN, 0, -8 * GiB, Number.POSITIVE_INFINITY, undefined, "8589934592" as unknown as number]) {
+      expect(ceiling({ maximumBytesFor: () => bad }), String(bad)).toBe(DEFAULT_MAXIMUM_BYTES);
+      expect(ceiling({ maximumBytes: 3 * GiB, maximumBytesFor: () => bad }), String(bad)).toBe(3 * GiB);
+    }
+    expect(ceiling({ maximumBytesFor: () => 64 * GiB })).toBe(16 * GiB); // the runtime's declared maximum
+    expect(ceiling({ maximumBytes: 20 * GiB, maximumBytesFor: () => 24 * GiB })).toBe(20 * GiB); // the clamp never lowers a policy's own ceiling
+  });
+  it("a raised ceiling on a small device: the commit is clamped to the device's top rung, the ceiling stands (HARDENING #99)", () => {
+    vi.stubGlobal("navigator", { deviceMemory: 2 }); // memoryCandidates(): [4, 3, 2] GiB
+    const s = new ResidentSession(host(INIT_ONLY, { maximumBytesFor: () => 8 * GiB, initialBytesFor: () => 5 * GiB }), { snapshots: ["init", "full"] });
+    expect([s.maximumBytes, s.initialBytes]).toEqual([8 * GiB, 4 * GiB]);
+  });
+  it("the commit's clamp follows the raised ceiling: a commit between 6 GiB and the ceiling stands, a larger one gets the ceiling's rung (HARDENING #99)", () => {
+    // Clamped to the rungs under the policy's own 6 GiB instead, every raised commit below would be 6 GiB. The editor's
+    // own policy never asks for more than 6 GiB (initialBytesForEntries, ?memory=), so only a library policy shows it.
+    const facts = (raised: number | undefined, wanted: number, opts: { initialBytes?: number } = {}) => {
+      const s = new ResidentSession(host(INIT_ONLY, { maximumBytesFor: () => raised, initialBytesFor: () => wanted }), { snapshots: ["init", "full"], ...opts });
+      return [s.maximumBytes / GiB, s.initialBytes / GiB];
+    };
+    for (const deviceMemory of [8, 4]) { // memoryCandidates(): [16, 12, 8, 6, 4, 3] and [8, 6, 4, 3, 2] GiB
+      vi.stubGlobal("navigator", { deviceMemory });
+      expect(facts(8 * GiB, 7 * GiB), `deviceMemory ${deviceMemory}`).toEqual([8, 7]);
+      expect(facts(8 * GiB, 10 * GiB), `deviceMemory ${deviceMemory}`).toEqual([8, 8]);
+      expect(facts(8 * GiB, 2 * GiB, { initialBytes: 10 * GiB }), `deviceMemory ${deviceMemory}`).toEqual([8, 8]); // a restart's commit too
+      expect(facts(undefined, 7 * GiB), `deviceMemory ${deviceMemory}`).toEqual([6, 6]); // not raised: the 6 GiB rung, as before
+    }
+  });
   it("`id` is the LeanSession's and `lean` is that LeanSession (the telemetry hook `relay.session.lean`)", () => {
     const s = new ResidentSession(editorHost(INIT_ONLY));
     expect(s.lean).toBeInstanceOf(LeanSession);
     expect(s.id).toBe(s.lean.id);
     expect(FakeWorker.instances).toHaveLength(1); // one Worker per session, spawned at construction
+  });
+});
+
+// HARDENING #99: the ceiling across the transitions the relay drives, which is why it is keyed on the list a session
+// loads, not on restart options (the relay forgets those on a header change, and its breaker drops them).
+// Real ResidentSessions behind the real LspRelay, over the editor's policy on CAP_INDEX; each session's worker calls
+// are spied (no wasm, no OPFS: the prefetch finds no storage and leaves the region to the spied load), and the relay's
+// clock is injected so each phase's deaths are its own.
+describe("ResidentSession behind the relay: the ceiling follows the loaded entries (HARDENING #99)", () => {
+  beforeEach(() => { FakeWorker.instances.length = 0; vi.stubGlobal("Worker", FakeWorker); });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it("a restart onto full gives 8 GiB, a crash on the same header keeps it, a header change then a crash gives curated at 6 GiB, and so does a re-arm after the breaker", async () => {
+    const policy = makeEditorPolicy(CAP_INDEX);
+    const artifacts: ResidentHost["artifacts"] = { runtime: { buildId: "wasm64-3ab1c6a9da03bc29" } as ResidentHost["artifacts"]["runtime"], snapshots: CAP_INDEX };
+    const sessions: ResidentSession[] = [];
+    const boots: Array<{ snapshots: string; memory: BootConfig["memory"] }> = [];
+    let clock = 1_000_000;
+    let relay: LspRelay; // as in main.ts: the relay builds its first session before `relay` is assigned
+    relay = new LspRelay((opts?: RestartOptions) => {
+      const s = new ResidentSession({ artifacts, ui: silentUi, policy, headerText: relay?.lastText || MATHLIB }, opts ?? {});
+      // The worker reserves the top candidate it is offered (a browser that grants it): no shortfall to warn about.
+      vi.spyOn(s.lean, "boot").mockImplementation(async (config) => {
+        boots.push({ snapshots: s.snapshots.join("+"), memory: config.memory });
+        const made = { initialBytes: config.memory.initialBytes, maximumBytes: config.memory.maximumCandidates[0]! };
+        return { memory: { currentBytes: made.initialBytes, ...made, shared: true } } as ReadyInfo;
+      });
+      vi.spyOn(s.lean, "loadSnapshot").mockResolvedValue({ success: true, elapsedMs: 1 });
+      vi.spyOn(s.lean, "arm").mockResolvedValue(undefined);
+      sessions.push(s);
+      return s;
+    }, { status() {} }, () => Promise.resolve(), () => clock);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const serving = () => vi.waitFor(() => expect(relay.state.kind).toBe("serving"));
+    const current = () => relay.session as ResidentSession;
+    const crash = async () => { current().lean.onDied(null, "crash", "worker abort"); await serving(); };
+    const doc = (version: number, text: string) => ({ jsonrpc: "2.0" as const, method: version === 1 ? "textDocument/didOpen" : "textDocument/didChange",
+      params: version === 1 ? { textDocument: { uri: "file:///p.lean", languageId: "lean4", version, text } } : { textDocument: { uri: "file:///p.lean", version }, contentChanges: [{ text }] } });
+    const ceilingNow = () => [current().snapshots, current().maximumBytes];
+    const CURATED = [["init", "mathlib"], DEFAULT_MAXIMUM_BYTES];
+    const FULL = [["init", "full"], 8 * GiB];
+
+    await serving();
+    relay.fromClient(doc(1, MATHLIB));
+    expect(ceilingNow()).toEqual(CURATED); // the header's own choice: curated, ties going to the smaller entry
+    relay.restart({ snapshots: ["init", "full"] }); // the page's api.restart (or a widen) onto whole Mathlib
+    await serving();
+    expect(ceilingNow()).toEqual(FULL);
+    await crash(); // the same import lines: the relay reuses the restart's list
+    expect(ceilingNow()).toEqual(FULL);
+    clock += 200_000;
+    relay.fromClient(doc(2, `import Mathlib.Tactic\n${MATHLIB}`)); // the header changes: the relay forgets the restart
+    await crash();
+    expect(ceilingNow()).toEqual(CURATED);
+    clock += 200_000;
+    relay.restart({ snapshots: ["init", "full"] });
+    await serving();
+    expect(ceilingNow()).toEqual(FULL);
+    await crash();
+    await crash(); // two deaths on full: rebooted on full each time
+    expect(ceilingNow()).toEqual(FULL);
+    current().lean.onDied(null, "crash", "worker abort"); // the third in 120 s: the breaker trips and drops the restart
+    expect([relay.state.kind, relay.stats.breakerTrips, relay.restartOpts]).toEqual(["halted", 1, null]);
+    expect(relay.rearm()).toBe(true);
+    await serving();
+    expect(ceilingNow()).toEqual(CURATED);
+
+    // Every boot asked the worker for the ladder under its session's ceiling, with the commit its entries declare.
+    const ladder = (top: number) => [16, 12, 8, 6, 4, 3].map((g) => g * GiB).filter((b) => b <= top);
+    const curated = { snapshots: "init+mathlib", memory: { initialBytes: 2048 * MiB, maximumCandidates: ladder(6 * GiB) } };
+    const full = { snapshots: "init+full", memory: { initialBytes: 3584 * MiB, maximumCandidates: ladder(8 * GiB) } };
+    expect(boots).toEqual([curated, full, full, curated, full, full, full, curated]);
+    expect(sessions.map((s) => s.maximumBytes / GiB)).toEqual([6, 8, 8, 6, 8, 8, 8, 6]);
+    expect(relay.stats).toMatchObject({ userRestarts: 2, workerDeaths: 5, breakerTrips: 1 });
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes("asks for a memory ceiling"))).toEqual([]);
+    relay.unload();
+    relay.clientPort.close();
   });
 });
 

@@ -1,11 +1,13 @@
 # Embedding QED64 — contract v1
 
 Status: **v1, final.** The page API is `1.0.0` (`frontend/src/page-api.ts`
-`API_REVISION`), and `qed64/embed` is `EMBED_API_REVISION` `1.4.0` (final
+`API_REVISION`), and `qed64/embed` is `EMBED_API_REVISION` `1.5.0` (final
 at `1.0.0`, declared 2026-11-01, architecture review D13; `1.1.0` adds the
 v2 runtime manifest's fields, `1.2.0` the stack-limit helpers of §7.10,
 `1.3.0` their reading of the guard's LSP `code`, `1.4.0` the raw cache's
-`sweepStaleRegions` of §7.4; §12).
+`sweepStaleRegions` of §7.4, `1.5.0` an index entry's memory ceiling
+`maximumBytes` of §8, with `ResidentPolicy.maximumBytesFor` and
+`maximumBytesForEntries` of §7.0; §12).
 The v1 draft (daf9b63) was reviewed by the two consumers of the time:
 - the widgets showcase: `qed64-showcase/docs/QED64-EMBEDDING-V1-REVIEW.md`;
 - lean4game: 24 items, adversarially verified.
@@ -392,10 +394,10 @@ Page-tier facts (stable, for preflights and deploy tools):
 - **The snapshot index.** Schema `qed64.snapshot-index/v1`. Each entry
   carries `name`, `url`, `digest` (`sha256:` of the served bytes), `bytes`
   (raw), `transfer`, `imports`, `runtime` (the buildId that baked it), and
-  optionally `roots`, `label` and `initialBytes` (§8). Entry URLs must
-  resolve on the page's origin. Any other entry key (`bake-snapshot
-  --entry-fields`) is ignored by the page. The writer's rules:
-  docs/SNAPSHOT-INDEX.md.
+  optionally `roots`, `label`, `initialBytes` and `maximumBytes` (§8). Entry
+  URLs must resolve on the page's origin. Any other entry key
+  (`bake-snapshot --entry-fields`) is ignored by the page. The writer's
+  rules: docs/SNAPSHOT-INDEX.md.
 - **Re-rooting.** Under `?snapshots=<dir>`, an entry URL starting with
   `/snapshots/` is re-rooted to `/<dir>/`.
 - **The runtime manifest.** `/runtime/runtime-manifest.<buildId>.json`
@@ -874,6 +876,12 @@ pins the names lean4game, the proof sheets and the stock page import.
       largest `initialBytes` an entry among `names` declares (capped at
       6 GiB), else 2 GiB with any non-base entry, else 256 MiB; `index` may
       be null;
+    - `maximumBytesForEntries(index, names)` (since `1.5.0`): §8's "Caps"
+      rule as data: the largest `maximumBytes` an entry among `names`
+      declares (a positive finite number; anything else counts as none),
+      clamped to 16 GiB, or `undefined` when none declares one; `index` may
+      be null. It is what `makeEditorPolicy`'s `maximumBytesFor` returns, and
+      a session never takes it below its own ceiling;
     - `coversModule(roots, module)`: whether `module` is a root or lies
       under one on a component boundary;
     - `entryLabel(entry)`: the pill and card name: `label`, else `Mathlib`
@@ -889,10 +897,24 @@ pins the names lean4game, the proof sheets and the stock page import.
   `SessionFile`, `makeEditorPolicy(index)` (the stock page's policy over a
   served index, §8; `null` gives the policy without one),
   `DEFAULT_MAXIMUM_BYTES` (6 GiB: the reservation ceiling, `maximumBytes`,
-  that policy sets and a `ResidentSession` uses when its policy sets none)
+  that policy sets and a `ResidentSession` uses when its policy sets none; an
+  index entry may raise it for the sessions that load it, §8 "Caps")
   and `importedModulesOf(headerText)` (the module each import line names,
   the first if a line names several, in order; an `import` with nothing
   after it yields nothing).
+  - `ResidentPolicy`'s hooks are all optional: `snapshotsFor(headerText)`,
+    `initialBytesFor(headerText, snapshots)`, `maximumBytes`, and since
+    `1.5.0` `maximumBytesFor(headerText, snapshots)`: a raised ceiling for
+    the snapshots the session will load, or `undefined`.
+  - `maximumBytesFor` is raise-only. A session takes its value only when it
+    is a positive finite number above the session's own ceiling
+    (`maximumBytes`, else `DEFAULT_MAXIMUM_BYTES`), clamps it to 16 GiB, and
+    otherwise ignores it. So a policy spread from `makeEditorPolicy`'s keeps
+    its own `maximumBytes` as the floor. `makeEditorPolicy(index)` sets the
+    hook to `maximumBytesForEntries(index, snapshots)`; `makeEditorPolicy(null)`,
+    the policy without an index, has none.
+  - A session whose ceiling the hook raised logs one warning when the browser
+    reserves less (§8 "Caps").
 - **relay:** `LspRelay` (its contract members in §7.9: `clientPort`,
   `unload()`, `status()`, `rearm()`, `restart()`), `RelaySession`,
   `RelayStatus`, `RestartOptions` and `Death`.
@@ -1740,7 +1762,15 @@ A snapshot index entry may declare, additively under
 - `roots: string[]`: module-name roots on a component boundary. `HasseView`
   covers `HasseView.Foo` but never `HasseView2`;
 - `label`: e.g. "Mathlib + widgets";
-- `initialBytes`: the initial commit when the entry is loaded.
+- `initialBytes`: the initial commit when the entry is loaded;
+- `maximumBytes` (since `1.5.0`, HARDENING #99): the reservation ceiling of a
+  session that loads the entry. The page reads any positive finite number
+  (anything else makes the index malformed, as for `initialBytes`) and clamps
+  it to 16 GiB, the runtime's declared maximum. Declare a ladder rung above
+  6 GiB (8, 12 or 16 GiB), and only on the heavy entry: never on the base
+  (`init`), which every session loads. `bake-snapshot --maximum-bytes` writes
+  it and refuses anything but whole 64 KiB pages up to 16 GiB
+  (docs/SNAPSHOT-INDEX.md).
 
 An entry may have **any name**. The page then:
 - **Boots** the base (`init`) plus at most **one** other entry for a header:
@@ -1753,6 +1783,18 @@ An entry may have **any name**. The page then:
   full-size heap allocation, so a second heavy region never helps.
 - **Sizes** the commit: the largest declared `initialBytes`; else 2 GiB with
   any non-base entry; else 256 MiB. `?memory=` overrides it.
+- **Caps** the reservation: the largest `maximumBytes` among the entries the
+  session loads when it is above the editor's 6 GiB
+  (`DEFAULT_MAXIMUM_BYTES`), else 6 GiB; never above 16 GiB. An index raises
+  a ceiling, never lowers it. The ceiling follows the entries a session
+  loads, whatever chose them (the header, a widen, `restart({snapshots})`, a
+  reboot), so one index serves curated sessions at 6 GiB and whole Mathlib at
+  8 GiB. A session whose raised ceiling the browser does not reserve in full
+  (a refused reservation, or a device whose ladder stops lower) boots anyway
+  on the rung it got, and logs one `[qed64] … asks for a memory ceiling of …`
+  warning per boot; a ceiling that is not a rung settles on the rung below
+  it, and so warns on every boot. `?memory=` and `restart({initialBytes})`
+  set the commit only.
 - **Widens** a running session once, when the kernel refuses its header and
   an entry not yet loaded covers **every** missing module, plus every header
   module that some entry's roots claim and the base does not serve (the
@@ -2373,3 +2415,37 @@ reads them there, because `docs/history/` is not in the package's `files`.
   - **Consumers** get it at their next pin, with nothing to change.
   - `API_REVISION`, the worker `REVISION` and `EMBED_API_REVISION` are
     unchanged.
+- **An index entry may raise its sessions' memory ceiling (2026-12-01,
+  library and page tiers; HARDENING #99):** a snapshot index entry may
+  declare `maximumBytes`, and a session that loads that entry reserves up to
+  it instead of the editor's 6 GiB (§8, "Caps").
+  - **Why:** in a heavy editing session whole Mathlib needs about 6.25 GiB
+    of heap. At the 6 GiB ceiling the Lean worker died in all 3 of Phase 0's
+    heavy whole-Mathlib sessions; at 8 GiB all 3 finished (and 3 of 3 at
+    10 GiB, which bought nothing more). The user's decision of 2026-12-01,
+    "give the whole mathlib build an 8 GB limit", is applied as the measured
+    8 GiB rung (8,589,934,592 B, not 8e9: that is not a rung and would settle
+    on 6 GiB), and only to sessions that load the whole-Mathlib entry.
+  - **The index:** `SnapshotEntry` gains the optional `maximumBytes`, written
+    by `bake-snapshot --maximum-bytes` (docs/CLI-CONTRACT.md), which accepts
+    only whole 64 KiB pages up to 16 GiB. The page's reader refuses a value
+    that is not a positive finite number, as for `initialBytes`, and the use
+    clamps it to 16 GiB.
+  - **The library:** `ResidentPolicy.maximumBytesFor(headerText, snapshots)`,
+    raise-only; `maximumBytesForEntries(index, names)`; and
+    `makeEditorPolicy(index)` sets the hook from its index (§7.0). A session
+    whose ceiling was raised logs one `[qed64] … asks for a memory ceiling …`
+    warning when the browser reserves less, and boots anyway.
+    `DEFAULT_MAXIMUM_BYTES` stays 6 GiB.
+  - **Consumers:** nothing changes for an index that declares no
+    `maximumBytes` or for a policy without the hook, which covers lean4game's
+    and the proof sheets' own policies. To follow an index's ceilings, add
+    `maximumBytesFor: (_h, s) => maximumBytesForEntries(index, s)` to your
+    policy. Your `maximumBytes` stays the floor, raised only for a session
+    that loads an entry declaring more.
+  - **The stock page** serves no such entry yet, so every session's ceiling
+    is still 6 GiB. The whole-Mathlib entry ships later, baked from the
+    kernel's next runtime release with `--maximum-bytes 8589934592`, behind
+    its opt-in UI.
+  - `API_REVISION` and the worker `REVISION` are unchanged.
+  - `EMBED_API_REVISION` → `1.5.0`.

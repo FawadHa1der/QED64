@@ -17,7 +17,7 @@ import { downloadBeforeBoot, loadSnapshotForBoot, noteBootNetworkFailure, refuse
 import type { RelaySession, RestartOptions } from "./lsp-relay";
 import { LeanSession, memoryCandidates, type JsonRpcMessage, type WorkerStatus } from "./client";
 import { deathCause, failureCauseOf, stageOfWorkerPhase, ENGINE_STACK_OVERFLOW, WORKER_DEP_MISMATCH, type BootStage, type FailureCause } from "./failure";
-import { LEGACY_UMBRELLA_ROOTS, chooseSnapshots, coversModule, initialBytesForEntries, type SnapshotIndex } from "./snapshots";
+import { LEGACY_UMBRELLA_ROOTS, RUNTIME_MAXIMUM_BYTES, chooseSnapshots, coversModule, initialBytesForEntries, maximumBytesForEntries, type SnapshotIndex } from "./snapshots";
 import { CANCELLED, createEditCoalescer, DEFAULT_EDIT_COALESCE_MS, type BackPressureEvent, type BackPressureOptions, type EditCoalescer } from "./edit-coalescer";
 
 const MiB = 1048576;
@@ -42,6 +42,14 @@ export interface ResidentPolicy {
   /** Ceiling for the reservation ladder (bytes): the address space a dead-
    * but-not-yet-reclaimed page keeps holding across reloads. */
   maximumBytes?: number;
+  /** A raised ceiling for the snapshots the session will load (bytes; `snapshots` as for `initialBytesFor`), or
+   * undefined to keep the ceiling. Raise-only (HARDENING #99): the session takes it only when it is a positive
+   * finite number above its own ceiling (`maximumBytes`, else DEFAULT_MAXIMUM_BYTES), clamped to the runtime's
+   * 16 GiB, so a policy that spreads another's keeps its own `maximumBytes` as the floor. makeEditorPolicy sets it
+   * from the index (an entry's `maximumBytes`, docs/EMBEDDING.md §8 "Caps"). It is keyed on the list, not on
+   * restart options: the relay forgets those when the header changes, and every path that chooses a list (the
+   * header, a widen, a restart, a reboot) reaches the constructor with it. */
+  maximumBytesFor?(headerText: string, snapshots: readonly string[]): number | undefined;
 }
 
 /** What a session needs from its host besides the policy. */
@@ -139,9 +147,15 @@ export const initialBytesForSnapshots = (snapshots: readonly string[]): number =
 /** The header form: what the editor's policy commits for a document it boots by its own snapshot choice. */
 export const initialBytesForHeader = (headerText: string): number => initialBytesForSnapshots(snapshotsForHeader(headerText));
 
-/** 6 GiB: 2.5x headroom over the heaviest legitimate editor session measured
- * (2.5 GiB after a full library search). Growth past the cap is a clean
- * worker abort the relay reboots from, which beats the renderer dying first. */
+/** 6 GiB: the editor's reservation ceiling, about 1.8x the heaviest curated
+ * session measured (3.26 GiB after Phase 0's heavy sequence, 2026-11-30;
+ * 3.29 GiB on the 4.35 runtime, HARDENING #93). An index entry may raise it
+ * for the sessions that load it, never lower it (`maximumBytes`,
+ * docs/EMBEDDING.md §8 "Caps"; HARDENING #99: whole Mathlib peaks at about
+ * 6.25 GiB, and its entry is to declare 8 GiB). Growth past the cap ends the
+ * session: Lean's out-of-memory panic, a failed C++ new's abort, or the
+ * worker's thread guard (HARDENING #98). The relay reboots, which beats the
+ * renderer dying first. */
 export const DEFAULT_MAXIMUM_BYTES = 6 * GiB;
 
 /** The editor's policy as one object: the page passes it, the unit tests pin
@@ -156,8 +170,10 @@ export const EDITOR_POLICY: ResidentPolicy = {
 /** The editor's policy over a served snapshot index (docs/EMBEDDING.md §8):
  * the snapshot list is the base plus the one entry whose `roots` cover the
  * header (`chooseSnapshots`), the commit the largest `initialBytes` an entry
- * declares (else 2 GiB with any non-base entry, 256 MiB without). On an
- * index without `roots` this is exactly EDITOR_POLICY (the entry named
+ * declares (else 2 GiB with any non-base entry, 256 MiB without), and the
+ * ceiling DEFAULT_MAXIMUM_BYTES, raised to the largest `maximumBytes` a loaded
+ * entry declares (§8 "Caps", HARDENING #99). On an index without `roots` or
+ * `maximumBytes` this decides exactly as EDITOR_POLICY (the entry named
  * `mathlib` serves the umbrella roots); without an index, it IS EDITOR_POLICY. */
 export function makeEditorPolicy(index: SnapshotIndex | null): ResidentPolicy {
   if (!index) return EDITOR_POLICY;
@@ -165,8 +181,12 @@ export function makeEditorPolicy(index: SnapshotIndex | null): ResidentPolicy {
     snapshotsFor: (headerText) => chooseSnapshots(index, importedModulesOf(headerText)),
     initialBytesFor: (_header, snapshots) => initialBytesForEntries(index, snapshots),
     maximumBytes: DEFAULT_MAXIMUM_BYTES,
+    maximumBytesFor: (_header, snapshots) => maximumBytesForEntries(index, snapshots),
   };
 }
+
+/** A ceiling a policy hook may raise to: finite and above 0 (anything else is ignored, never a failed boot). */
+const isPositiveFinite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
 
 /** `err`, its message unchanged, with a FailureCause attached at `at`. */
 const failedAt = (err: unknown, at: { stage: BootStage; subject?: string }): Error =>
@@ -190,6 +210,9 @@ export class ResidentSession implements RelaySession {
   readonly #busyWaitMs: ResidentHost["busyWaitMs"];
   readonly #leanOptions: ResidentHost["leanOptions"];
   readonly #edits: EditCoalescer<JsonRpcMessage>;
+  /** The policy's maximumBytesFor raised this session's ceiling above its own (HARDENING #99): a smaller
+   * reservation is then worth one warning (#boot). */
+  readonly #ceilingRaised: boolean;
   /** The initial commit: requested (clamped to the ladder) until boot, then
    * the one the worker made — its per-rung clamp can commit less. */
   #initialBytes: number;
@@ -222,12 +245,18 @@ export class ResidentSession implements RelaySession {
     };
     const policy = host.policy ?? {};
     this.snapshots = opts.snapshots ?? policy.snapshotsFor?.(host.headerText) ?? ["init", "mathlib"];
+    // The ceiling, like the commit, is sized by the list this session WILL load (HARDENING #99): maximumBytesFor may
+    // raise the policy's maximumBytes (else the default), never lower it, and never past the runtime's 16 GiB. A
+    // value that is not a positive finite number is ignored. Without the hook, this is maximumBytes as before.
+    const fallback = policy.maximumBytes ?? DEFAULT_MAXIMUM_BYTES;
+    const raised = policy.maximumBytesFor?.(host.headerText, this.snapshots);
+    this.maximumBytes = isPositiveFinite(raised) ? Math.max(fallback, Math.min(raised, RUNTIME_MAXIMUM_BYTES)) : fallback;
+    this.#ceilingRaised = this.maximumBytes > fallback;
     // The commit can never exceed the largest reservation this device will try
     // (the worker clamps per rung too): ?memory=6 on a 4 GiB-ladder device commits 4.
     const wanted = opts.initialBytes ?? policy.initialBytesFor?.(host.headerText, this.snapshots) ?? 2048 * MiB;
-    const rungs = memoryCandidates().filter((b) => b <= (policy.maximumBytes ?? DEFAULT_MAXIMUM_BYTES));
-    this.#initialBytes = Math.min(wanted, rungs[0] ?? policy.maximumBytes ?? DEFAULT_MAXIMUM_BYTES);
-    this.maximumBytes = policy.maximumBytes ?? DEFAULT_MAXIMUM_BYTES;
+    const rungs = memoryCandidates().filter((b) => b <= this.maximumBytes);
+    this.#initialBytes = Math.min(wanted, rungs[0] ?? this.maximumBytes);
     this.id = this.lean.id;
     this.lean.onLog = (stream, text) => console.debug(`[lean:${stream}] ${text}`);
     this.lean.onProgress = (p) => this.ui.progress(p.label ?? p.phase, { phase: p.phase, loaded: p.loaded, total: p.total, unit: p.unit, ...this.#workerStage(p.phase, p.label) });
@@ -365,6 +394,14 @@ export class ResidentSession implements RelaySession {
     }
     const committed = ready?.memory?.initialBytes;
     if (typeof committed === "number" && committed > 0) this.#initialBytes = committed;
+    // HARDENING #99: a session whose environment raised its ceiling says so once when the browser reserved less (a
+    // refused rung, or a device ladder that stops lower; the worker reports the rung it made). It boots anyway, and
+    // heavy work may then reach the smaller cap. A ceiling that is not a ladder rung warns on every boot, which is
+    // how a mistyped value shows.
+    const reserved = ready?.memory?.maximumBytes;
+    if (this.#ceilingRaised && typeof reserved === "number" && reserved > 0 && reserved < this.maximumBytes) {
+      console.warn(`[qed64] this session's environment (${this.snapshots.join(" + ")}) asks for a memory ceiling of ${+(this.maximumBytes / GiB).toFixed(2)} GiB; the browser reserved ${+(reserved / GiB).toFixed(2)} GiB, so heavy work may restart the checker`);
+    }
     const qs: Qed64Session = { session: this.lean, loadedSnapshots: new Set() };
     this.#bootStage = "snapshot";
     for (const name of this.snapshots) {

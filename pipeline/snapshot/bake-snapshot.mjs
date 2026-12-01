@@ -34,7 +34,7 @@
 // no bake uses --work). QED64 owns the bake and the snapshot index (architecture
 // review D4 a); the writer rules are docs/SNAPSHOT-INDEX.md.
 //
-// Usage: node pipeline/snapshot/bake-snapshot.mjs [--name init] [--probe '#check 2+2'] [--artifact <dir>] [--lib <olean tree>] [--reserve <bytes>] [--work <dir>] [--out <dir>] [--roots <A,B,…>] [--label <text>] [--initial-bytes <bytes>] [--entry-fields <json object>] [--allow-legacy-imports] [--runner <script>] [--stable-ms <ms>] [--quiet-ms <ms>] [--give-up-ms <ms>]
+// Usage: node pipeline/snapshot/bake-snapshot.mjs [--name init] [--probe '#check 2+2'] [--artifact <dir>] [--lib <olean tree>] [--reserve <bytes>] [--work <dir>] [--out <dir>] [--roots <A,B,…>] [--label <text>] [--initial-bytes <bytes>] [--maximum-bytes <bytes>] [--entry-fields <json object>] [--allow-legacy-imports] [--runner <script>] [--stable-ms <ms>] [--quiet-ms <ms>] [--give-up-ms <ms>]
 // Paths: each flag, else its variable (QED64_LEAN_ARTIFACT, QED64_WORK,
 // QED64_STAGING), else exit 2 (docs/CLI-CONTRACT.md "Path resolution").
 // (--help; the contract — flags, exit codes, stable output — is docs/CLI-CONTRACT.md)
@@ -130,7 +130,7 @@ function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
 }
-const USAGE = "bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <dir>] [--lib <olean tree>] [--reserve <bytes>] [--work <dir>] [--out <dir>] [--roots <A,B,…>] [--label <text>] [--initial-bytes <bytes>] [--entry-fields <json object>] [--allow-legacy-imports] [--runner <script>] [--stable-ms <ms>] [--quiet-ms <ms>] [--give-up-ms <ms>]";
+const USAGE = "bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <dir>] [--lib <olean tree>] [--reserve <bytes>] [--work <dir>] [--out <dir>] [--roots <A,B,…>] [--label <text>] [--initial-bytes <bytes>] [--maximum-bytes <bytes>] [--entry-fields <json object>] [--allow-legacy-imports] [--runner <script>] [--stable-ms <ms>] [--quiet-ms <ms>] [--give-up-ms <ms>]";
 // The supervision's clock (R5a; supervised-run's names): the poll interval of the completion rule,
 // the failure guard's quiet window and the give-up deadline (6 h, a backstop only).
 const TIMING = [["stable-ms", 5000], ["quiet-ms", 120000], ["give-up-ms", 21600000]];
@@ -150,20 +150,24 @@ const failureKind = (line) => FAILURE_KINDS.find(([, re]) => re.test(line))[0];
 // A runner line is judged by its first 64 KiB (the scan's memory bound; a diagnostic's position comes first).
 const LINE_MAX = 65536;
 // Overlay metadata (docs/EMBEDDING.md §8), written into the entry only when
-// given: the module roots the environment serves, a label, an initial commit.
+// given: the module roots the environment serves, a label, an initial commit,
+// a memory ceiling (HARDENING #99).
 const ROOT = /^[A-Za-z_][\w']*(?:\.[A-Za-z_][\w']*)*$/;
+// --maximum-bytes: a whole number of wasm pages, at most the 262144 pages (16 GiB) the runtime's lean.wasm declares.
+const WASM_PAGE_BYTES = 65536;
+const RUNTIME_MAXIMUM_BYTES = 262144 * WASM_PAGE_BYTES;
 // A snapshot name: it is joined into <work>/<name>.snap, <name>.<digest16>.snapz and the entry.
 const SNAPSHOT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 // The entry keys docs/SNAPSHOT-INDEX.md gives a meaning: --entry-fields may add any other key.
 const CORE_KEYS = ["name", "url", "digest", "bytes", "transfer", "imports", "runtime"];
-const PAGE_FIELD_FLAGS = { roots: "roots", label: "label", initialBytes: "initial-bytes" };
+const PAGE_FIELD_FLAGS = { roots: "roots", label: "label", initialBytes: "initial-bytes", maximumBytes: "maximum-bytes" };
 const RESERVED_KEYS = ["raw", "lib", "bakedBy"];
 
 /**
  * --entry-fields: one JSON object whose keys go after the core keys and the page fields, in the
  * object's order → { fields } or { refusal }. Refused: not a JSON object, a core key, roots / label
- * / initialBytes (only through their validating flags: one malformed entry makes the page refuse
- * the whole index), and the reserved keys.
+ * / initialBytes / maximumBytes (only through their validating flags: one malformed entry makes the
+ * page refuse the whole index), and the reserved keys.
  */
 function parseEntryFields(text) {
   const refuse = (why) => ({ refusal: `bake-snapshot: refusing --entry-fields ${JSON.stringify(text)}: ${why}` });
@@ -420,6 +424,15 @@ async function main() {
     console.error(`bake-snapshot: refusing --initial-bytes ${JSON.stringify(initialBytesArg)}: expected a positive whole number of bytes`);
     return 2;
   }
+  // HARDENING #99: the reservation ceiling of a session that loads the entry (docs/SNAPSHOT-INDEX.md, the page fields).
+  // The page reads any positive finite number and clamps it; the strict rule lives here, so a value the ladder cannot
+  // reserve (8e9 for "8 GB", a fraction, more than the runtime declares) never reaches an index.
+  const maximumBytesArg = arg("maximum-bytes", null);
+  const maximumBytes = maximumBytesArg === null ? null : Number(maximumBytesArg);
+  if (maximumBytes !== null && !(Number.isSafeInteger(maximumBytes) && maximumBytes > 0 && maximumBytes % WASM_PAGE_BYTES === 0 && maximumBytes <= RUNTIME_MAXIMUM_BYTES)) {
+    console.error(`bake-snapshot: refusing --maximum-bytes ${JSON.stringify(maximumBytesArg)}: expected a positive whole number of 64 KiB pages in bytes, at most ${RUNTIME_MAXIMUM_BYTES} (16 GiB, the runtime's declared maximum)`);
+    return 2;
+  }
   const entryFieldsArg = arg("entry-fields", null);
   let fields = null;
   if (entryFieldsArg !== null) {
@@ -659,6 +672,7 @@ async function main() {
     ...(roots ? { roots } : {}),
     ...(label ? { label } : {}),
     ...(initialBytes ? { initialBytes } : {}),
+    ...(maximumBytes ? { maximumBytes } : {}),
     ...(fields ?? {}), // --entry-fields, in the object's order (docs/SNAPSHOT-INDEX.md)
   };
   state.unindexed = entry; // printed by the 'exit' handler on any exit before the index has it

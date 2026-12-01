@@ -85,10 +85,22 @@ QED64's served index (`public/snapshots/index.json`, runtime
 
 - **The page fields,** after the core keys, in this order, each only when the
   bake was given it: `roots` (`--roots A,B`: the module roots the entry
-  serves, EMBEDDING.md §8), `label` (`--label`) and `initialBytes`
-  (`--initial-bytes`, a positive whole number of bytes). They are written only
-  through those validating flags, because `loadSnapshotIndex` refuses the
-  whole index for one malformed entry.
+  serves, EMBEDDING.md §8), `label` (`--label`), `initialBytes`
+  (`--initial-bytes`, a positive whole number of bytes) and `maximumBytes`
+  (`--maximum-bytes`: the reservation ceiling of a session that loads the
+  entry, a positive whole number of 64 KiB pages in bytes, at most
+  17179869184, the 16 GiB the runtime declares; HARDENING #99). They are
+  written only through those validating flags, because `loadSnapshotIndex`
+  refuses the whole index for one malformed entry.
+- **`maximumBytes`:** a session tries the rungs of its device's reservation
+  ladder (16, 12, 8, 6, 4, 3 and 2 GiB, by device memory) at or below its
+  ceiling, largest first, and the editor's policy only raises its own 6 GiB
+  to a declared value, never lowers it. So declare a rung above 6 GiB (8, 12
+  or 16 GiB); any other value settles on the rung below it. Declare it on the
+  heavy entry, never on the base (`init`): every session loads the base, so
+  a ceiling there raises every session's. The page reads any positive finite
+  number and clamps it to 16 GiB (EMBEDDING.md §8, "Caps"); the stricter rule
+  above is the bake's.
 - **Reserved keys:** `raw`, `lib` and `bakedBy` (`raw` is meant for the
   `.snap`'s digest). No writer uses them until this document defines them.
 - **Extra keys:** any other key, written by `bake-snapshot --entry-fields
@@ -206,7 +218,7 @@ copy in the directory is never touched.
 ```sh
 npm run bake:snapshot -- --artifact <stage1 dir> --lib <olean tree> --work <dir> --out <dir> \
   [--name init] [--probe '#check (2 + 2 : Nat)'] [--reserve <bytes>] \
-  [--roots A,B] [--label <text>] [--initial-bytes <n>] [--entry-fields '<json object>']
+  [--roots A,B] [--label <text>] [--initial-bytes <n>] [--maximum-bytes <n>] [--entry-fields '<json object>']
 node pipeline/snapshot/snapshot-probe.mjs --via-mem --snap <work>/<name>.snap \
   --artifact <stage1 dir> --lib <olean tree> --probe '…'
 ```

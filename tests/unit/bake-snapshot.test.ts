@@ -11,6 +11,8 @@
 // D6's notice: a failure line in a run whose .snap is complete prints one WARNING and one verdict
 // line, and the bake still indexes and exits 0 (until the flip). And HARDENING #96: a save that is
 // not one whole v3 region is refused (exit 1) before anything is compressed or indexed, notice or not.
+// And HARDENING #99: --maximum-bytes writes the entry's ceiling after initialBytes, and refuses (exit 2)
+// anything but whole 64 KiB pages up to 16 GiB; --entry-fields refuses the key.
 //
 // Safety: no test here loads a lean.js or a lean.wasm. Each bake runs from a SCRATCH CHECKOUT
 // (bake-snapshot.mjs, pipeline/toolchain/artifact-paths.mjs, pipeline/snapshot/cli.mjs and
@@ -439,6 +441,7 @@ describe("bake-snapshot refuses a bad --name, --lib or --entry-fields before any
       ['{"url":"x"}', '"url" is a core entry key, written by the bake'],
       ['{"roots":["A"]}', '"roots" goes through --roots, which validates it'],
       ['{"initialBytes":1}', '"initialBytes" goes through --initial-bytes, which validates it'],
+      ['{"maximumBytes":8589934592}', '"maximumBytes" goes through --maximum-bytes, which validates it'],
       ['{"raw":"x"}', '"raw" is reserved (docs/SNAPSHOT-INDEX.md)'],
     ]) {
       const before = tree(s);
@@ -447,6 +450,34 @@ describe("bake-snapshot refuses a bad --name, --lib or --entry-fields before any
       expect(refused.lines).toEqual([`bake-snapshot: refusing --entry-fields ${JSON.stringify(text)}: ${why}`]);
       expect(tree(s)).toEqual(before);
     }
+  }, 30_000);
+
+  // HARDENING #99: the page reads any positive maximumBytes (one malformed entry would null the whole served index), so
+  // the strict rule is the flag's: whole 64 KiB pages, at most the 16 GiB the runtime declares.
+  test("--maximum-bytes: written right after initialBytes; anything but whole 64 KiB pages up to 16 GiB refuses (exit 2) before any side effect", () => {
+    const { s, out, work, args } = bakeCheckout();
+    const entryOf = () => JSON.parse(fs.readFileSync(path.join(out, "index.json"), "utf8")).snapshots[0];
+    const r = run(s, [...args, "--initial-bytes", "3758096384", "--maximum-bytes", "8589934592", "--entry-fields", '{"course":"x"}']);
+    expect([r.status, r.stderr]).toEqual([0, ""]);
+    expect(Object.keys(entryOf())).toEqual(["name", "url", "digest", "bytes", "transfer", "imports", "runtime", "initialBytes", "maximumBytes", "course"]);
+    expect([entryOf().initialBytes, entryOf().maximumBytes, entryOf().course]).toEqual([3758096384, 8589934592, "x"]);
+    for (const bound of ["65536", "17179869184"]) { // one page; the runtime's 16 GiB
+      const ok = run(s, [...args, "--maximum-bytes", bound]);
+      expect([ok.status, ok.stderr], bound).toEqual([0, ""]);
+      expect(entryOf().maximumBytes).toBe(Number(bound));
+    }
+    fs.rmSync(path.join(work, "runner.json"));
+    // "8 GB" in decimal (not a whole page count), 16 GiB plus a page, zero, a negative (a flag's value is the next token,
+    // whatever its first character: no unknown-flag WARNING), units, a fraction
+    for (const bad of ["8000000000", "17179934720", "0", "-8589934592", "8GiB", "8589934592.5"]) {
+      const before = tree(s);
+      const refused = run(s, [...args, "--maximum-bytes", bad]);
+      expect(refused.status, bad).toBe(2);
+      expect(refused.lines).toEqual([`bake-snapshot: refusing --maximum-bytes ${JSON.stringify(bad)}: expected a positive whole number of 64 KiB pages in bytes, at most 17179869184 (16 GiB, the runtime's declared maximum)`]);
+      expect(reservedHit(refused.stderr), bad).toBeNull();
+      expect(tree(s)).toEqual(before);
+    }
+    expect(fs.existsSync(path.join(work, "runner.json"))).toBe(false);
   }, 30_000);
 });
 

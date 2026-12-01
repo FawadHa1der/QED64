@@ -34,7 +34,9 @@ One persistent Worker owns one Lean process for the whole session:
 3. **Memory** — one shared `WebAssembly.Memory({address:"i64"})`, 2 GiB
    initial with the umbrella snapshot (256 MiB without), maximum probed
    downward from the 6 GiB cap (6 → 4 → 3 GiB; under 8 GB a device adds 2, and
-   under 4 GB it starts at 4) so constrained machines still boot. The module
+   under 4 GB it starts at 4) so constrained machines still boot. An index
+   entry may raise the cap for the sessions that load it (`maximumBytes`,
+   HARDENING #99: an 8 GiB entry probes 8 → 6 → 4 → 3 GiB). The module
    was linked with a 16 GiB declared maximum, so any smaller imported maximum
    is type-compatible.
 4. **Library mounts** — none since D1 (2026-11): every environment is a
@@ -442,12 +444,15 @@ stale markers.
 **ResidentSession** (`lib/resident-session.ts`, extracted from
 main.ts on 2026-09-04 so lean4game can vendor it) implements `RelaySession`
 over one `LeanSession` and takes a `ResidentPolicy {snapshotsFor?(headerText),
-initialBytesFor?(headerText), maximumBytes?}`. `start()`: `boot` with no
+initialBytesFor?(headerText, snapshots), maximumBytes?,
+maximumBytesFor?(headerText, snapshots)}`. `start()`: `boot` with no
 pack and an empty `LEAN_PATH` (D1, 2026-11), a 2 GiB initial commit under a
 6 GiB cap (probed downward on constrained machines; the policy can lower
-both), then load `opts.snapshots ?? ["init", "mathlib"]` in order, and write
-the host's session files. It deliberately does **not** arm: the relay arms
-after its replay.
+both, and `maximumBytesFor` can raise the cap for the snapshots a session
+loads: an index entry's `maximumBytes`, through `makeEditorPolicy`,
+HARDENING #99), then load `opts.snapshots ?? ["init", "mathlib"]` in order,
+and write the host's session files. It deliberately does **not** arm: the
+relay arms after its replay.
 
 **The kernel resolver** (patch 0032 K1, `FileWorker.setupImports`) runs once
 per header setup, before any filesystem access: the header's modules are

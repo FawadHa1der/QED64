@@ -17,7 +17,7 @@
 
 /** Semver of the library contract (docs/EMBEDDING.md §1, §7), final since 1.0.0:
  * minor = additive; a break is the next major, with a migration note in §12. */
-export const EMBED_API_REVISION = "1.4.0";
+export const EMBED_API_REVISION = "1.5.0";
 
 // runtime
 export { LeanSession, MEMORY64_PROBE, probeMemory64 } from "./client";
@@ -29,7 +29,7 @@ export type {
 // snapshots
 export {
   loadSnapshotIndex, snapshotCacheKey,
-  BASE_SNAPSHOTS, chooseSnapshots, coversModule, entryLabel, initialBytesForEntries, widenTarget,
+  BASE_SNAPSHOTS, chooseSnapshots, coversModule, entryLabel, initialBytesForEntries, maximumBytesForEntries, widenTarget,
 } from "./snapshots";
 /** @internal */
 export { LEGACY_UMBRELLA_ROOTS } from "./snapshots";

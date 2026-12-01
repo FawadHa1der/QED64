@@ -39,6 +39,10 @@ export interface SnapshotEntry {
   label?: string;
   /** Initial Memory64 commit (bytes) when this entry is among a session's loads. */
   initialBytes?: number;
+  /** Reservation ceiling (bytes) of a session that loads this entry: the largest Memory64 maximum it tries
+   * (docs/EMBEDDING.md §8 "Caps", HARDENING #99). The editor's policy raises its own ceiling to it, never lowers it,
+   * and clamps it to the runtime's 16 GiB. Declare it on the heavy entry, never on the base every session loads. */
+  maximumBytes?: number;
 }
 
 export interface SnapshotIndex {
@@ -48,6 +52,14 @@ export interface SnapshotIndex {
 
 /** A module-name root: dotted identifier components, no wildcard. */
 const ROOT = /^[A-Za-z_][\w']*(?:\.[A-Za-z_][\w']*)*$/;
+
+/** @internal The Memory64 maximum the runtime's lean.wasm declares for its memory import: 262144 pages of 64 KiB,
+ * 16 GiB (docs/ARCHITECTURE.md, "Memory"). No reservation can exceed it, so a declared or policy ceiling above it
+ * is clamped to it (HARDENING #99). */
+export const RUNTIME_MAXIMUM_BYTES = 262144 * 65536;
+
+/** A number a size field may hold: finite and above 0 (the reader's rule for `initialBytes` and `maximumBytes`). */
+const isPositiveFinite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
 
 export interface IndexOptions {
   /** Accept an index, or entry URLs, on another origin. Off by default: a
@@ -149,7 +161,11 @@ async function readSnapshotIndex(url: string, opts: IndexOptions): Promise<Snaps
       (entry.runtime !== undefined && typeof entry.runtime !== "string") ||
       (entry.roots !== undefined && (!Array.isArray(entry.roots) || !entry.roots.every((r) => typeof r === "string" && ROOT.test(r)))) ||
       (entry.label !== undefined && typeof entry.label !== "string") ||
-      (entry.initialBytes !== undefined && !(typeof entry.initialBytes === "number" && Number.isFinite(entry.initialBytes) && entry.initialBytes > 0))
+      (entry.initialBytes !== undefined && !isPositiveFinite(entry.initialBytes)) ||
+      // As lenient as initialBytes (HARDENING #99): one malformed entry turns the whole served index null, and every
+      // boot then fails. The use clamps it (maximumBytesForEntries); the strict rule, whole 64 KiB pages and at most
+      // 16 GiB, is bake-snapshot --maximum-bytes's.
+      (entry.maximumBytes !== undefined && !isPositiveFinite(entry.maximumBytes))
     ) {
       throw Object.assign(new Error(`${url}: malformed entry ${JSON.stringify(entry?.name ?? null)}`), { indexFault: "corrupt" as const });
     }
@@ -289,6 +305,16 @@ export function initialBytesForEntries(index: SnapshotIndex | null, names: reado
   // An index is data: its hint is capped like ?memory= (the session's reservation ladder reconciles the rest).
   if (declared.length > 0) return Math.min(6 * 1024 * MiB, Math.max(...declared));
   return names.some((n) => !base.includes(n)) ? 2048 * MiB : 256 * MiB;
+}
+
+/** §8's "Caps" rule (docs/EMBEDDING.md; HARDENING #99): the reservation ceiling an index asks for a session loading
+ * `names`, the largest `maximumBytes` an entry among them declares (a positive finite number; anything else counts
+ * as not declared), clamped to the runtime's 16 GiB; undefined when none declares one. Data can only RAISE a
+ * ceiling: the session keeps its policy's own `maximumBytes` when this is lower (`ResidentPolicy.maximumBytesFor`).
+ * The clamp also covers an index object that did not come through loadSnapshotIndex. `index` may be null. */
+export function maximumBytesForEntries(index: SnapshotIndex | null, names: readonly string[]): number | undefined {
+  const declared = (index?.snapshots ?? []).filter((e) => names.includes(e.name) && isPositiveFinite(e.maximumBytes)).map((e) => e.maximumBytes!);
+  return declared.length > 0 ? Math.min(RUNTIME_MAXIMUM_BYTES, Math.max(...declared)) : undefined;
 }
 
 /** The pill/card name of an entry. */

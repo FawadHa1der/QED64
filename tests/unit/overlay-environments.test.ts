@@ -1,6 +1,7 @@
 // Overlay environments (docs/EMBEDDING.md §8; lib/snapshots.ts): an
-// index entry may declare the module roots it serves, a label and an initial
-// commit, and the page boots and widens to it by itself. Pinned here: on an
+// index entry may declare the module roots it serves, a label, an initial
+// commit and (HARDENING #99) a memory ceiling the sessions that load it may
+// rise to, and the page boots and widens to it by itself. Pinned here: on an
 // index WITHOUT roots every decision is exactly the legacy one (the stock
 // index, and an overlay that renamed its region to "mathlib"), and with roots
 // the choice is the base plus one covering entry, on component boundaries.
@@ -8,11 +9,12 @@
 // the REAL relay and editor policy; only the kernel is modelled.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  LEGACY_UMBRELLA_ROOTS, chooseSnapshots, coversModule, entryLabel, entryRoots, initialBytesForEntries, loadSnapshotIndex, widenTarget,
-  type SnapshotEntry, type SnapshotIndex,
+  LEGACY_UMBRELLA_ROOTS, RUNTIME_MAXIMUM_BYTES, chooseSnapshots, coversModule, entryLabel, entryRoots, fetchSnapshotIndex, initialBytesForEntries,
+  loadSnapshotIndex, maximumBytesForEntries, widenTarget, type SnapshotEntry, type SnapshotIndex,
 } from "../../lib/snapshots";
 import {
-  EDITOR_POLICY, importedModulesOf, initialBytesForSnapshots, isUmbrellaModule, makeEditorPolicy, snapshotsForHeader, type ResidentPolicy,
+  DEFAULT_MAXIMUM_BYTES, EDITOR_POLICY, importedModulesOf, initialBytesForSnapshots, isUmbrellaModule, makeEditorPolicy, snapshotsForHeader,
+  type ResidentPolicy,
 } from "../../lib/resident-session";
 import { LspRelay, type RelaySession, type RestartOptions } from "../../lib/lsp-relay";
 import { selfWiden } from "../../frontend/src/self-widen";
@@ -30,6 +32,12 @@ const OVERLAY: SnapshotIndex = {
   schema: "qed64.snapshot-index/v1",
   snapshots: [entry("init", 122 * MiB), entry("mathlib", 1127 * MiB, { imports: ["QED64.Essential"] }), entry("widgets8", 1400 * MiB, { roots: WIDGET_ROOTS, label: "Mathlib + widgets", initialBytes: 3 * GiB })],
 };
+// HARDENING #99: whole Mathlib as an opt-in entry (Phase 0's shape): it claims the umbrella's roots, commits 3.5 GiB and
+// asks for an 8 GiB ceiling. Beside the curated entry ties go to the smaller, so `import Mathlib` still boots curated
+// there; `full` is reached by an explicit list (a restart, a widen).
+const FULL_ENTRY = entry("full", 2056 * MiB, { imports: ["QED64.Essential", "Mathlib"], roots: [...LEGACY_UMBRELLA_ROOTS], label: "All of Mathlib", initialBytes: 3584 * MiB, maximumBytes: 8 * GiB });
+const FULL: SnapshotIndex = { schema: "qed64.snapshot-index/v1", snapshots: [entry("init", 107 * MiB), FULL_ENTRY] };
+const BOTH: SnapshotIndex = { schema: "qed64.snapshot-index/v1", snapshots: [...STOCK_ROOTS.snapshots, FULL_ENTRY] };
 const HEADERS = [
   "", "theorem t : True := trivial\n", "import Mathlib\n", "import Mathlib.Data.Real.Basic\nimport Foo\n", "import Init.Data.List\n",
   "import Batteries.Data.List\n", "import MIL.Common\n", "import Mathlib2\n", "import Lean\n", "import Aesop\n", "import HasseView\n",
@@ -146,6 +154,56 @@ describe("an overlay that declares roots", () => {
     expect(entryRoots(STOCK.snapshots[1]!)).toEqual(LEGACY_UMBRELLA_ROOTS);
     expect(coversModule(["Mathlib"], "Mathlib")).toBe(true);
     expect(coversModule(["Mathlib"], "MathlibX.Y")).toBe(false);
+  });
+});
+
+describe("an entry's memory ceiling (HARDENING #99)", () => {
+  const D = DEFAULT_MAXIMUM_BYTES;
+  /** FULL with its entry's maximumBytes replaced (an index object that never went through the reader). */
+  const fullAt = (maximumBytes: unknown): SnapshotIndex => ({ ...FULL, snapshots: [FULL.snapshots[0]!, { ...FULL_ENTRY, maximumBytes: maximumBytes as number }] });
+
+  it("maximumBytesForEntries: the largest maximumBytes a loaded entry declares, clamped to 16 GiB; undefined when none does", () => {
+    expect(maximumBytesForEntries(FULL, ["init", "full"])).toBe(8 * GiB);
+    expect(maximumBytesForEntries(BOTH, ["init", "full"])).toBe(8 * GiB);
+    for (const [index, names] of [
+      [FULL, ["init"]], [BOTH, ["init", "mathlib"]], [STOCK, ["init", "mathlib"]], [OVERLAY, ["init", "widgets8"]], [null, ["init", "full"]], [FULL, []],
+    ] as Array<[SnapshotIndex | null, string[]]>) {
+      expect(maximumBytesForEntries(index, names), JSON.stringify(names)).toBeUndefined();
+    }
+    // The largest among the loaded entries, whichever declares it: on the base it reaches every session (why §8 says never there).
+    const onBase: SnapshotIndex = { ...FULL, snapshots: [{ ...FULL.snapshots[0]!, maximumBytes: 12 * GiB }, FULL_ENTRY] };
+    expect([maximumBytesForEntries(onBase, ["init", "full"]), maximumBytesForEntries(onBase, ["init"])]).toEqual([12 * GiB, 12 * GiB]);
+    // A smaller value comes back as declared: raise-only is the session's rule (resident-session.test.ts).
+    expect(maximumBytesForEntries(fullAt(4 * GiB), ["init", "full"])).toBe(4 * GiB);
+    // Clamped to what the runtime declares; anything not a positive finite number declares nothing.
+    expect(RUNTIME_MAXIMUM_BYTES).toBe(16 * GiB);
+    expect(maximumBytesForEntries(fullAt(64 * GiB), ["init", "full"])).toBe(16 * GiB);
+    for (const bad of [Number.NaN, 0, -GiB, Number.POSITIVE_INFINITY, "8GiB", null]) {
+      expect(maximumBytesForEntries(fullAt(bad), ["init", "full"]), String(bad)).toBeUndefined();
+    }
+  });
+
+  it("makeEditorPolicy: the hook follows the list a session loads, and the policy's own ceiling stays the default", () => {
+    const p = makeEditorPolicy(BOTH);
+    expect(p.maximumBytes).toBe(D);
+    expect(p.snapshotsFor!("import Mathlib\n")).toEqual(["init", "mathlib"]); // ties: the smaller, curated
+    expect(p.maximumBytesFor!("import Mathlib\n", ["init", "mathlib"])).toBeUndefined();
+    expect(p.maximumBytesFor!("import Mathlib\n", ["init", "full"])).toBe(8 * GiB); // a restart or widen onto full
+    expect(p.maximumBytesFor!("", ["init"])).toBeUndefined();
+    const only = makeEditorPolicy(FULL);
+    const header = "import Mathlib\n";
+    expect([only.snapshotsFor!(header), only.initialBytesFor!(header, ["init", "full"]), only.maximumBytesFor!(header, only.snapshotsFor!(header))])
+      .toEqual([["init", "full"], 3584 * MiB, 8 * GiB]);
+  });
+
+  it.each(HEADERS)("header %j: an index that declares no maximumBytes asks for no ceiling, so the editor's 6 GiB stands", (header) => {
+    for (const index of [STOCK, STOCK_ROOTS, OVERLAY]) {
+      const p = makeEditorPolicy(index);
+      expect(p.maximumBytes).toBe(D);
+      expect(p.maximumBytesFor!(header, p.snapshotsFor!(header))).toBeUndefined();
+    }
+    expect(EDITOR_POLICY.maximumBytesFor).toBeUndefined();
+    expect(makeEditorPolicy(null).maximumBytesFor).toBeUndefined();
   });
 });
 
@@ -300,6 +358,7 @@ describe("index validation of the new fields", () => {
   it.each([
     [{ roots: "Mathlib" }], [{ roots: [""] }], [{ roots: ["Mathlib.*"] }], [{ roots: ["a b"] }], [{ roots: [3] }],
     [{ label: 3 }], [{ initialBytes: -1 }], [{ initialBytes: "3GiB" }],
+    [{ maximumBytes: 0 }], [{ maximumBytes: -GiB }], [{ maximumBytes: "8GiB" }], [{ maximumBytes: null }], [{ maximumBytes: true }],
   ])("refuses %j", async (bad) => {
     serve({ schema: "qed64.snapshot-index/v1", snapshots: [entry("o", 1, bad as Partial<SnapshotEntry>)] });
     await expect(loadSnapshotIndex()).rejects.toThrow(/malformed entry "o"/);
@@ -307,5 +366,20 @@ describe("index validation of the new fields", () => {
   it("accepts the documented shape", async () => {
     serve(OVERLAY);
     await expect(loadSnapshotIndex()).resolves.toEqual(OVERLAY);
+  });
+  // HARDENING #99: one malformed entry nulls the whole served index, and every boot then fails, so the reader is as
+  // lenient as for initialBytes. The use clamps (above); whole 64 KiB pages up to 16 GiB is the bake flag's rule.
+  it.each([65536, 8 * GiB, 16 * GiB, 8e9, 8 * GiB + 0.5, 64 * GiB])("accepts maximumBytes %d: any positive finite number", async (maximumBytes) => {
+    const index: SnapshotIndex = { ...FULL, snapshots: [FULL.snapshots[0]!, { ...FULL_ENTRY, maximumBytes }] };
+    serve(index);
+    await expect(loadSnapshotIndex()).resolves.toEqual(index);
+  });
+  it("refuses a maximumBytes that JSON reads as Infinity (an overflowing literal): finite is part of the rule, and the whole index is null", async () => {
+    const text = JSON.stringify({ schema: "qed64.snapshot-index/v1", snapshots: [entry("o", 1, { maximumBytes: 987654321 })] })
+      .replace('"maximumBytes":987654321', '"maximumBytes":1e400');
+    expect(JSON.parse(text).snapshots[0].maximumBytes).toBe(Number.POSITIVE_INFINITY);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(text, { status: 200 })));
+    await expect(loadSnapshotIndex()).rejects.toThrow(/malformed entry "o"/);
+    await expect(fetchSnapshotIndex()).resolves.toBeNull();
   });
 });

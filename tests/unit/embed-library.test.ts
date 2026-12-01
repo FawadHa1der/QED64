@@ -496,6 +496,55 @@ describe("ResidentSession.start(): stages, files, beforeArm, causes", () => {
     expect(old.s.initialBytes).toBe(2 * GiB);
   });
 
+  // HARDENING #99: a ceiling the policy raised reaches the worker as the ladder under it.
+  it("a raised ceiling reaches the boot config as the ladder under it; without the hook the ladder stops at 6 GiB", async () => {
+    const GiB = 1024 ** 3;
+    const raised = session({ policy: { maximumBytesFor: () => 8 * GiB } }, { snapshots: ["init"] });
+    await raised.s.start();
+    expect(vi.mocked(raised.s.lean.boot).mock.calls[0]![0].memory).toEqual({ initialBytes: 2 * GiB, maximumCandidates: [8, 6, 4, 3].map((g) => g * GiB) });
+    const plain = session({}, { snapshots: ["init"] });
+    await plain.s.start();
+    expect(vi.mocked(plain.s.lean.boot).mock.calls[0]![0].memory).toEqual({ initialBytes: 2 * GiB, maximumCandidates: [6, 4, 3].map((g) => g * GiB) });
+  });
+
+  // HARDENING #99: the worker reports the rung it reserved (ready.memory.maximumBytes; tests/unit/memory-reservation.test.ts),
+  // and a session whose environment raised its ceiling says once when that is less. It boots anyway.
+  it("a session whose ceiling was raised warns once when the browser reserved less, and boots anyway; no other session warns", async () => {
+    const GiB = 1024 ** 3;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const ceilingLines = () => warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("asks for a memory ceiling"));
+      /** The ceiling lines of one boot whose worker reserved `reserved` bytes (null: a ready with no memory, an older worker). */
+      const booted = async (policy: ResidentHost["policy"], reserved: number | null, snapshots = ["init"]) => {
+        warn.mockClear();
+        const t = session(policy ? { policy } : {}, { snapshots });
+        vi.mocked(t.s.lean.boot).mockImplementation(async () => {
+          t.order.push("boot");
+          return (reserved === null ? {} : { memory: { currentBytes: 2 * GiB, initialBytes: 2 * GiB, maximumBytes: reserved, shared: true } }) as ReadyInfo;
+        });
+        await t.s.start();
+        expect(t.order).toEqual(["boot", ...snapshots.map((n) => `snapshot:${n}.snap`)]);
+        return ceilingLines();
+      };
+      expect(await booted({ maximumBytesFor: () => 8 * GiB }, 6 * GiB)).toEqual([
+        "[qed64] this session's environment (init) asks for a memory ceiling of 8 GiB; the browser reserved 6 GiB, so heavy work may restart the checker",
+      ]);
+      // A ceiling that is not a rung settles on the rung below it (6 GiB of [6, 4, 3]): it warns on every boot.
+      expect(await booted({ maximumBytesFor: () => 7 * GiB }, 6 * GiB, ["init", "mathlib"])).toEqual([
+        "[qed64] this session's environment (init + mathlib) asks for a memory ceiling of 7 GiB; the browser reserved 6 GiB, so heavy work may restart the checker",
+      ]);
+      const quiet: Array<[ResidentHost["policy"], number | null]> = [
+        [{ maximumBytesFor: () => 8 * GiB }, 8 * GiB], // got what it asked for
+        [{ maximumBytesFor: () => 8 * GiB }, null], // an older worker reports no memory
+        [undefined, 4 * GiB], // no policy: the default ceiling was never raised
+        [{ maximumBytes: 6.5 * GiB }, 6 * GiB], // a static ceiling is not a raise
+        [{ maximumBytes: 6 * GiB, maximumBytesFor: () => 6 * GiB }, 4 * GiB], // a hook at the ceiling raises nothing
+        [{ maximumBytesFor: () => 4 * GiB }, 4 * GiB], // nor below it
+      ];
+      for (const [policy, reserved] of quiet) expect(await booted(policy, reserved), JSON.stringify([policy?.maximumBytes, reserved])).toEqual([]);
+    } finally { warn.mockRestore(); }
+  });
+
   it("a runtime boot failure keeps its message and gains a runtime-stage cause", async () => {
     const { s } = session();
     vi.mocked(s.lean.boot).mockImplementation(async () => { throw Object.assign(new Error("Memory64 reservation of 6 GiB refused"), { code: "MEMORY_FAILED" }); });

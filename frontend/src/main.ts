@@ -530,7 +530,9 @@ async function main() {
   const indexPolicy = makeEditorPolicy(artifacts.snapshots);
   // The commit: an api.restart({initialBytes}) sticks until the next explicit
   // restart (across crash reboots and header changes alike), then ?memory=,
-  // then the index policy.
+  // then the index policy. The ceiling is the index policy's, kept by the
+  // spread: an entry's `maximumBytes` raises it for the sessions that load
+  // that entry (HARDENING #99).
   let sessionMemory: number | null = null;
   const policy: ResidentPolicy = {
     ...indexPolicy,

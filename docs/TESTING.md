@@ -770,7 +770,10 @@ product, and a run that cannot boot must refuse rather than fail scenarios.
   and still exits 0, while another file's error or a probe.lean warning prints
   nothing; and HARDENING #96's region check: a `.snap` that is not one whole
   v3 region exits 1 with `not-a-region` before D6's notice, and nothing is
-  compressed or indexed). `tests/unit/region-file.test.ts` checks the layout
+  compressed or indexed; and HARDENING #99's `--maximum-bytes`: written right
+  after `initialBytes`, anything but whole 64 KiB pages up to 16 GiB refused
+  with exit 2 before any side effect, and the key refused in
+  `--entry-fields`). `tests/unit/region-file.test.ts` checks the layout
   to the file's end, including a sparse 2.15 GB region, and
   `tests/unit/nodefs-hardening.test.ts` pins the runner's 1 GiB NODEFS slices
   and its EIO fallback (HARDENING #96).
