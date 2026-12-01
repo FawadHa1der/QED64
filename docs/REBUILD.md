@@ -362,10 +362,13 @@ two concurrent runs kill each other's browsers. The kernel commit must be on
 
 **Two lanes pin the glue internals the worker reads** (docs/ARCHITECTURE.md
 "Glue internals the worker reads"; a drift there logs a `[boot] WARNING` or
-nothing): `tests/adversarial/liveness-faults.mjs --url <the isolated tree's dev url> --only 'mailbox-mode|exit-detected'`
+nothing): `tests/adversarial/liveness-faults.mjs --url <the isolated tree's dev url> --only 'mailbox-mode|exit-detected|thread-guard|thread-tripwire'`
 through the host's browser lock, and
 `QED64_LEAN_ARTIFACT=$W/artifact QED64_INIT_SNAP=$W/snapshot/init.snap npx vitest run tests/integration/fileworker-exit.test.ts`.
-Both must pass on the new runtime before it lands.
+Both must pass on the new runtime before it lands. The second reads
+`$W/artifact/release.json`: from `kernel.patch` 0049 on (the kernel's W1
+fix) its null-thread cases expect Lean's out-of-memory panic instead of the
+thread guard's death (HARDENING #98).
 
 **What one promote moves.** `promote-staging.mjs --staging work/staging/<buildId>`
 verifies everything staged before it touches `public/` (sizes, SHA-256,

@@ -264,7 +264,8 @@ function residentFrame(json) {
 
 /** Open the resident loop: ring + callMain("--worker"), for the front door
  * (§2.4 Ready → Open); the caller writes the opening sequence. Throws before
- * any state change. */
+ * any state change, except for a start that exited (a non-zero status from
+ * callMain), after which the runtime is spent and the caller dies. */
 function residentOpenLoop() {
   if (state !== "ready") throw new Error(`Worker is '${state}', not ready.`);
   // One worker, one session (W2): after `died` the runtime's session is gone
@@ -287,7 +288,14 @@ function residentOpenLoop() {
   if (Number(status) !== 0) throw new Error(`resident stdin ring rejected (${status})`);
   residentMode = true;
   // Fixed at boot (R3); a loop opened without a boot (the unit harnesses) runs the defaults.
-  M.callMain([...(loopArgv ?? Qed64WorkerConstants.RESIDENT_ARGV)]);
+  const started = M.callMain([...(loopArgv ?? Qed64WorkerConstants.RESIDENT_ARGV)]);
+  // HARDENING #98: callMain starts Lean's main thread (PROXY_TO_PTHREAD) and returns 0 while the loop runs there.
+  // When that thread cannot be created, the glue swallows the exit and returns its status instead: 6 (EAGAIN) with
+  // no panic line on a runtime with the kernel's W1 fix (on an earlier one the thread guard has already died). The
+  // loop never ran, so this is the session's death now, not a 22 s wedge verdict later.
+  if (typeof started === "number" && started !== 0) {
+    throw Object.assign(new Error(`Lean's main thread was not created: lean --worker exited with code ${started} as it started`), { exitStatus: started });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -451,7 +459,9 @@ const EXIT_ENTRY_NAMES = Object.freeze(["_proc_exit", "exitOnMainThread"]);
  * static constructor, arms the first waiter and reads the mode then). The
  * glue is a classic script, so its top-level vars are properties of this
  * global; a MODULARIZE glue keeps them factory-local, and then everything
- * is left as built (logged; the probe still applies). */
+ * is left as built (logged; the probe still applies). It also puts the
+ * thread guard on the glue's spawnThread (HARDENING #98) before any thread
+ * exists. */
 function instrumentRuntimeMailbox() {
   const T = self.proxiedFunctionTable;
   if (Array.isArray(T)) {
@@ -475,6 +485,7 @@ function instrumentRuntimeMailbox() {
     self.waitAsyncPolyfilled = true;
     runtimeMailbox.mode = "message";
   }
+  guardThreadSpawns(); // HARDENING #98
   return runtimeMailbox;
 }
 
@@ -488,6 +499,113 @@ function mailboxBootLine(m) {
   return m.mode === "message" && m.exitHooked
     ? `[boot] runtime mailbox: message notifications (no Atomics.waitAsync); FileWorker exit hooked (${where})`
     : `[boot] WARNING: runtime mailbox partly instrumented (mode ${m.mode}; exit hook: ${where})`;
+}
+
+// ---------------------------------------------------------------------------
+// Thread guard (docs/HARDENING.md #98; the kernel's W1). At the wasm heap's
+// cap, Emscripten's __pthread_create (pthread_create.c:160-161, emsdk 6.0.5
+// and 7.0.0 alike) gets NULL for the new thread's ~8 MiB block and zeroes it
+// anyway: the start of memory, with the runtime's native-symbol table header
+// (kernel 0039) in it. It builds the thread at address 0, reports success,
+// and the glue's spawnThread gets pthread_ptr 0. No allocation returns
+// address 0, so pthread_ptr 0 IS that failure, and the memory is already
+// overwritten: the session dies (reason "crash", in words lib/failure.ts reads
+// as `oom`) and nothing is spawned (6 = EAGAIN, the glue's own answer when it
+// has no Worker; __pthread_create undoes its bookkeeping for it). The
+// tripwire is a backup for the guard: each liveness tick reads the table's
+// entry count through the runtime's own export and dies when it has left its
+// boot value, which catches a wipe that no spawn reported. A runtime with the
+// kernel's fix (EAGAIN before the memset: Lean's own out-of-memory panic, or
+// an abort where libuv starts its threadpool) trips neither.
+// ---------------------------------------------------------------------------
+const NULL_THREAD_DEATH = "out of memory: a new thread got no memory (pthread_ptr 0)";
+const THREAD_GUARD_ODD_SPAWN = "[boot] WARNING: thread guard: a spawn without a numeric pthread_ptr (the glue changed shape); passed through unguarded";
+/** `spawns`: spawnThread calls the wrapper saw; `nullSpawns`: those with pthread_ptr 0; `oddSpawns`: those without a
+ * number or BigInt pthread_ptr (passed through); `armedCount`: the table count at boot, null without a tripwire. */
+const threadGuard = { wrapped: false, spawns: 0, nullSpawns: 0, oddSpawns: 0, armedCount: null };
+
+/** Wrap the glue's spawnThread where the glue reads it: a classic script's top-level `var` is a property of this
+ * global, and the glue calls it by its free name at call time (___pthread_create_js; the pthread message handler's
+ * spawn command), so the wrapper sees every spawn, a pthread's own (proxied to this thread) included. Once, from
+ * instrumentRuntimeMailbox. A glue without a writable global spawnThread is left as built (the boot line warns). */
+function guardThreadSpawns() {
+  const spawn = self.spawnThread;
+  if (threadGuard.wrapped || typeof spawn !== "function") return threadGuard;
+  const guarded = function guardedSpawnThread(threadParams) {
+    threadGuard.spawns += 1;
+    const ptr = threadParams !== null && threadParams !== undefined ? threadParams.pthread_ptr : undefined;
+    if (typeof ptr !== "number" && typeof ptr !== "bigint") {
+      // A glue that renamed or moved the field: nothing here can tell a NULL block, so the spawn goes on as built,
+      // counted and named once rather than guarded by a guess.
+      threadGuard.oddSpawns += 1;
+      if (threadGuard.oddSpawns === 1) {
+        try {
+          event(null, "log", { stream: "stderr", text: THREAD_GUARD_ODD_SPAWN });
+        } catch { /* a log line must never cost the spawn */ }
+      }
+      return spawn.apply(this, arguments);
+    }
+    if (Number(ptr) !== 0) return spawn.apply(this, arguments);
+    threadGuard.nullSpawns += 1;
+    try {
+      memCheckpoint("null-thread"); // posted before `died`: a line after it is lost once the page disposes the session
+      die(null, "crash", NULL_THREAD_DEATH);
+    } catch {
+      /* the creating thread waits on this reply inside a proxied call: it gets 6 whatever the death's own report did */
+    }
+    return 6; // EAGAIN: no Worker taken, PThread.pthreads untouched, no thread on the zeroed block
+  };
+  try {
+    self.spawnThread = guarded;
+  } catch {
+    /* a read-only binding: left as built */
+  }
+  threadGuard.wrapped = self.spawnThread === guarded;
+  return threadGuard;
+}
+
+/** The runtime's native-symbol table entry count: kernel 0039's `lean_wasm_symtab_count` through the export
+ * `lean_wasm_symtab_stats(8)`, a lock-free read from any thread; null without the export or on a failed read. The
+ * export finds the count where each runtime linked it (0x400 on lean-v4.36.0-e4ef493; 0x520 on b081e7c and 0x540 on
+ * 0bf1fb2, whose 0x400 holds the runtime thread's live TLS), so no address is assumed and no heap view outlives a
+ * memory growth. */
+function symtabCount(mod) {
+  const stats = mod && typeof mod._lean_wasm_symtab_stats === "function" ? mod._lean_wasm_symtab_stats : null;
+  if (stats === null) return null;
+  try {
+    const n = Number(stats(8));
+    return Number.isFinite(n) ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Boot (the runtime-initialized hook, before Lean starts a thread): arm with the count the runtime starts with. No
+ * export, or no positive count: no tripwire. */
+function armThreadTripwire(mod = M) {
+  const n = symtabCount(mod);
+  threadGuard.armedCount = n !== null && n > 0 ? n : null;
+  return threadGuard;
+}
+
+/** The liveness tick's first check, the guard's backup: true when the count has left its boot value, which is the
+ * session's death. A read that fails is not a trip. */
+function threadTripwire(mod = M) {
+  if (died || threadGuard.armedCount === null) return false;
+  const n = symtabCount(mod);
+  if (n === null || n === threadGuard.armedCount) return false;
+  memCheckpoint("tripwire");
+  die(null, "crash", `out of memory: the runtime's memory at address 0 was overwritten (native-symbol table ${threadGuard.armedCount} → ${n} entries)`);
+  return true;
+}
+
+/** The guard's boot line (one per boot, from the runtime-initialized hook). Only a glue it cannot wrap is a WARNING,
+ * the prefix the showcase's capture and the heavy lanes match. */
+function threadGuardBootLine(g) {
+  const tripwire = g.armedCount === null ? "no tripwire (the runtime reports no native-symbol table)" : `tripwire armed at ${g.armedCount} native-symbol table entries`;
+  return g.wrapped
+    ? `[boot] thread guard: spawnThread wrapped; ${tripwire}`
+    : `[boot] WARNING: thread guard: the glue has no writable global spawnThread, left as built; ${tripwire}`;
 }
 
 /** Serve this (Emscripten main) thread's mailbox now: the work a lost
@@ -539,6 +657,7 @@ function livenessLog(text) {
 }
 function livenessStep() {
   if (died || liveness === null) return;
+  if (threadTripwire()) return; // HARDENING #98: first; a trip is the session's death
   kickMailbox(); // every tick (R7a): what heals a lost wakeup, uncounted
   if (died) return;
   const st = frontDoor && typeof Qed64LspFrontDoor !== "undefined" ? Qed64LspFrontDoor.statusOf(frontDoor) : null;
@@ -636,7 +755,7 @@ function frontDoorApply(frame) {
     } catch (error) {
       // The loop never opened: that is a session death, not a request error.
       event(null, "log", { stream: "stderr", text: `[front-door] loop start failed: ${error && error.message}` });
-      die(null, "start", error && error.message ? error.message : String(error));
+      die(error && typeof error.exitStatus === "number" ? error.exitStatus : null, "start", error && error.message ? error.message : String(error));
       return;
     }
   }
@@ -757,6 +876,24 @@ function die(code, reason, message) {
   const cause = new Error(`resident FileWorker died (${reason}${code === null || code === undefined ? "" : ` ${code}`}): ${message}`);
   for (const item of stranded) if (item.abort) item.abort(cause);
   event(null, "died", { code, reason, message, mode });
+}
+
+/** Lean called exit() inside a host call (`_lean_wasm_compile`, `_lean_wasm_load_snapshot_mem`; HARDENING #98): its
+ * out-of-memory panic is status 1, which is how a thread created at the heap's cap ends on a runtime with the kernel's
+ * W1 fix (0049), and a pthread's exit that reaches this thread while the call waits ends the same way. The glue holds
+ * the runtime keepalive, so it calls no onExit: it throws an ExitStatus out of the call. Emscripten 7.0.1 no longer
+ * makes it an Error, so it is told by its name. */
+function isExitStatus(error) {
+  return error !== null && typeof error === "object" && error.name === "ExitStatus";
+}
+/** The runtime cannot run again after such an exit: the request fails unrecoverable and the worker dies once, as
+ * after a post-boot onAbort (an error reply first, then `died`). */
+function hostCallExited(requestId, exit, code, during) {
+  const status = Number(exit.status);
+  const message = `Lean exited with code ${status} during ${during}`;
+  state = "dead";
+  fail(requestId, new Error(message), code, false);
+  die(Number.isFinite(status) ? status : null, "exit", message);
 }
 
 // A rejection nobody awaits (e.g. an allocation failure inside Emscripten's
@@ -1546,6 +1683,9 @@ async function boot(msg) {
         try {
           progress(requestId, "initialize", "Initializing the Lean runtime");
           M = self.Module;
+          // HARDENING #98: the tripwire arms with the table count this runtime starts with, before Lean starts a
+          // thread; the boot line says what guards the session.
+          event(null, "log", { stream: "stderr", text: threadGuardBootLine(armThreadTripwire(M)) });
           // After initRuntime's FS.init (the standard streams exist) and
           // before any Lean output: the per-byte stdout sink (W1).
           installStdoutTap();
@@ -1681,6 +1821,10 @@ function compile(msg) {
   }
   if (state === "dead") {
     // onAbort already reported the failure; do not also post a result.
+    return;
+  }
+  if (isExitStatus(runtimeError)) {
+    hostCallExited(msg.requestId, runtimeError, "COMPILE_CRASHED", "a compile"); // HARDENING #98
     return;
   }
 
@@ -2015,6 +2159,11 @@ async function loadSnapshot(msg) {
     // An errored stream's cancel() rejects with its error: caught, not an unhandled rejection.
     try { reader?.cancel().catch(() => {}); } catch { /* stream already dead */ }
     try { rawSource?.handle.close(); } catch { /* already closed */ }
+    if (isExitStatus(error)) {
+      // HARDENING #98: Lean exited inside the load. The region is already the runtime's, and the runtime is spent.
+      hostCallExited(msg.requestId, error, "SNAPSHOT_FAILED", `the load of snapshot '${safeName}'`);
+      return;
+    }
     if (heapPtr !== null) { try { M._free(heapPtr); } catch { /* best effort */ } }
     // Whatever the decoder or the size check made of a short body, it was the transfer.
     fail(msg.requestId, endedEarly || error, "SNAPSHOT_FAILED", true);
@@ -2121,6 +2270,10 @@ self.__qed64TestExports = {
   // bookkeeping with a fake clock, the mailbox kick, the boot instrumentation,
   // and the live loop (start, one step, stop) with its state.
   liveness: { LIVENESS, LIVENESS_PROBE_PREFIX, createLiveness, livenessClientRequest, livenessServerFrame, livenessTick, kickMailbox, instrumentRuntimeMailbox, mailboxBootLine, EXIT_ENTRY_NAMES, runtimeMailbox, state: () => liveness, step: () => livenessStep(), start: () => startLiveness(), stop: () => stopLiveness() },
+  // The thread guard under test (tests/unit/thread-guard.test.ts, HARDENING #98): the spawnThread wrapper, the
+  // tripwire and the boot line, and a copy of their state, which tests/adversarial/liveness-faults.mjs and the
+  // fileworker-exit probe read in a live worker.
+  threadGuard: { NULL_THREAD_DEATH, state: () => ({ ...threadGuard }), guardThreadSpawns, armThreadTripwire, threadTripwire, threadGuardBootLine },
   // Runtime lifetime locks under test (tests/unit/runtime-locks.test.ts): the
   // lock names and the pthread prelude.
   lifetime: { ALIVE_LOCK, WANTED_LOCK, pthreadPrelude },

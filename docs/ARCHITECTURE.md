@@ -240,13 +240,16 @@ e4ef493's glue `_free`, `_main`, every `_lean_*`, `getValue`, `setValue`,
 | `TTY.ttys` (or `Module.TTY`) | `installStdoutTap` | the boot fails loudly |
 | `runtimeKeepalivePush` | `onRuntimeInitialized` | `[boot] WARNING: runtimeKeepalivePush not in scope`; the first proxied call exits the runtime |
 | `ABORT` | `kickMailbox` guard | none (a guard) |
+| `spawnThread` (a top-level `var`, called by its free name from `___pthread_create_js` and the pthread message handler) | `guardThreadSpawns`, from `instrumentRuntimeMailbox` (preRun) | no thread guard: a thread created at the heap's cap overwrites the start of memory and threads start on the zeroed block (a TLS trap); while the loop is open only the tripwire's next tick ends the session, before it opens the session goes on (HARDENING #98); a `[boot] WARNING` |
 
 The kernel's `runtime-contract.mjs` checks the first four rows statically
 (K6, kernel side; its gate's `S6 K6` line cites them as rows 1-4, so a new
 row goes below them). Its `waitAsyncPolyfilled` check (the flag present and
 mutable) also covers the fifth (`EMBED-RUNTIME.md` §5), and S6's other line
-checks the last three. QED64 checks the hook and message mode at every
-runtime change with two lanes (docs/REBUILD.md "Test before landing").
+checks the last four (its `spawnThread` check, made for node-runner's thread
+count, holds the binding the guard wraps). QED64 checks the hook, message
+mode and the thread guard at every runtime change with two lanes
+(docs/REBUILD.md "Test before landing").
 
 ## Transport (resident; the page's only transport since 2026-09-04)
 

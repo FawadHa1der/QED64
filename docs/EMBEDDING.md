@@ -952,7 +952,7 @@ interface FailureCause { kind: FailureKind; httpStatus?: number; stage?: BootSta
 | `missing` | the server does not have it: a deploy problem, so retrying cannot help | every 4xx except 408/425/429; an HTML answer where JSON or binary belongs (the workers and the index loader sniff it); `SNAPSHOT_NOT_IN_INDEX` |
 | `corrupt` | it arrived in full but is wrong | chunk length or SHA-256 mismatch; a runtime chunk served with a `Content-Encoding`, refused on its response headers, before the body is read (`<label> chunk <n> was transformed by Content-Encoding: <enc>.`; `RUNTIME_FETCH_FAILED`); a gzip/DecompressionStream error of a body that arrived in full; "not a compacted-region file"; a size the index does not declare; "raw size mismatch"; `SNAPSHOT_LOAD_RESULT` (the Lean loader refused the region); `RUNTIME_MANIFEST_MISMATCH` (a runtime manifest whose `buildId` is not `wasm64-` + the first 16 hex digits of its own `files["lean.wasm"].sha256`: the runtime/v1 and v2 invariant (over the decoded `lean.wasm`) every reader may check; the page refuses it before fetching, the worker before booting; also a manifest whose `schema`, or a file's `encoding`, this worker does not read (`closure.json` `runtime.manifestSchemas`, §7.7), or a v2 manifest whose parts' `decodedBytes` break the format, refused before anything is fetched); a v2 runtime part that passed its SHA-256 but does not inflate, or inflates to another size than its `decodedBytes` (`RUNTIME_FETCH_FAILED`; not refetched: it was served as pinned) |
 | `unpaired` | a snapshot baked by another runtime build | `SNAPSHOT_UNPAIRED` |
-| `oom` | an allocation or reservation failed | `MEMORY_FAILED`, `could not allocate`, `Cannot enlarge memory` |
+| `oom` | an allocation or reservation failed | `MEMORY_FAILED`, `could not allocate`, `Cannot enlarge memory`; a death at the heap's cap whose words begin `out of memory:` (a thread that got no memory, HARDENING #98) |
 | `storage` | OPFS or quota | `QuotaExceededError` |
 | `stale` | the site was deployed under this page: the worker scripts it loaded are of different revisions (§7.7), or a lazily imported chunk of the page's own bundle (`/assets/<name>-<hash>.js`) could not be fetched (the browser's `Failed to fetch dynamically imported module: …/assets/…`; a deploy that replaced the assets under the open page explains it, and a connection cut during that import reads the same; HARDENING #74). **Reload the page.** A lost chunk is a boot failure (`stage: "failed"`, `boot.failed`, every `settled()` waiter rejects): nothing serves until the reload. For the worker scripts, retrying in place does not help: the relay heals by itself (its replacement worker loads the new scripts, and the relay replays `initialize` and the document, so the language client never re-initializes), but it then serves under this page's older bundle, which holds only while the worker protocol changes additively | `WORKER_DEP_MISMATCH` (`code` is always the string `"WORKER_DEP_MISMATCH"`: compare with the literal) |
 | `other` | the checker's own failure, with **one exception**: `code: "WORKER_SCRIPT_LOAD_FAILED"` means a worker script never ran, which looks the same offline as on a 404, so probe the link | `abort`, `wedged`, `SNAPSHOT_URL_REFUSED`, `ENGINE_STACK_OVERFLOW` |
@@ -2331,5 +2331,45 @@ reads them there, because `docs/history/` is not in the package's `files`.
     a `.raw` of the wrong size.
   - **Consumers** get both at their next pin, with nothing to change: a
     `prefetchRaw` caller already handles `error`.
+  - `API_REVISION`, the worker `REVISION` and `EMBED_API_REVISION` are
+    unchanged.
+- **A thread created at the heap's cap ends the session (2026-12-01, worker
+  tier; HARDENING #98):** at the wasm heap's cap, Emscripten's thread creation
+  overwrote the start of memory, the runtime's native-symbol table included,
+  and reported success (every runtime so far). The session then wedged,
+  trapped, or went on checking with the table wiped. The worker now kills it
+  at once.
+  - **What you see:** a death with reason `crash` and a cause of kind `oom`
+    (`code: "crash"`). Its message is `out of memory: a new thread got no
+    memory (pthread_ptr 0)`, or the tripwire's `out of memory: the runtime's
+    memory at address 0 was overwritten (native-symbol table N → M entries)`.
+    The relay reboots as for any crash, and three deaths in 120 s halt it
+    (§7.2).
+  - **A request in flight** gets no error reply of its own, as with every
+    crash death, and the death does not stop it: a compile or a snapshot load
+    running when the guard fired can still finish and post its normal result,
+    computed on the overwritten memory, and a session still attached resolves
+    it. So dispose the session synchronously inside `onDied`, as the relay
+    does: that settles every pending request (`DISPOSED`), and a disposed
+    session ignores what its worker posts later. Discard anything a request
+    of that session settles after `onDied`. A later worker error or an
+    unrecoverable reply still rejects pending requests; only the death itself
+    is reported once.
+  - **The boot log** gains `[boot] thread guard: spawnThread wrapped;
+    tripwire armed at N native-symbol table entries`. A glue the worker
+    cannot wrap logs a `[boot] WARNING` instead.
+  - **On a runtime with the kernel's fix** (its next release) neither fires:
+    a thread created at the cap ends in Lean's "out of memory" panic, a death
+    with reason `exit` and code 1. Where libuv starts its threadpool, the same
+    failure is a clean abort instead (`RUNTIME_ABORTED`, kind `other`).
+  - **Two exits are no longer missed, on every runtime.** Lean exiting inside
+    a compile or a snapshot load (its panic there) used to come back as a
+    recoverable `COMPILE_CRASHED` or `SNAPSHOT_FAILED`. Now that reply is
+    unrecoverable, and the session dies with reason `exit` and the status. A
+    loop whose start exited, because Lean's main thread was not created
+    (status 6 on the kernel's fix), used to sit until the 22 s `wedged`
+    verdict. Now it dies at once, with reason `start` and code 6. Both are
+    kind `other`.
+  - **Consumers** get it at their next pin, with nothing to change.
   - `API_REVISION`, the worker `REVISION` and `EMBED_API_REVISION` are
     unchanged.

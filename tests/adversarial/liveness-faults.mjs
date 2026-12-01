@@ -48,6 +48,17 @@
 //                         never seen and the page stayed "ready" with nothing
 //                         checking. A kill that lands after a beat is reported
 //                         as a failed precondition, never as a pass.
+//   thread-guard          HARDENING #98: the glue's spawnThread is wrapped and
+//                         has seen this session's spawns, the tripwire is armed
+//                         with the runtime's table count; the glue's own create
+//                         path given pthread_ptr 0 (a thread that got no
+//                         memory) returns 6, takes no Worker, and the session
+//                         dies at once as crash/oom; the relay reboots to the
+//                         same messages.
+//   thread-tripwire       the first 9,726 bytes of the heap zeroed, as a NULL
+//                         thread block does (the table count reads 0): the
+//                         session dies within two ticks as crash/oom, and the
+//                         relay reboots to the same messages.
 //
 // Usage: node tests/adversarial/liveness-faults.mjs [--url http://localhost:5197/]
 //          [--only <scenario>] [--run-dir <dir>] [--boot-budget-ms 300000]
@@ -406,6 +417,73 @@ try {
         `${!atReady.ok ? "the restarted session never reached ready" : !before ? `PRECONDITION: the kill landed after ${kill?.beats} heartbeat(s) (${JSON.stringify(kill)}), so it did not test the window` : `killed at the first ready before any beat (session ${kill.session})`}; death ${sawDeath ? `'${sawDeath.reason}' at ${sawDeath.ms} ms (${sawDeath.message})` : "NEVER seen (the page stayed ready with nothing checking)"}; the replayed edit settled (3 messages, '8') ${recovered.ok} at ${recovered.ms} ms on a new session; breaker window clear ${calm.ok} after ${calm.ms} ms; stats ${JSON.stringify(d)}`,
         { kill, death: sawDeath, recoveryMs: recovered.ms, calmMs: calm.ms, stats: d });
       await edit(DOC, 2, 120000);
+    }
+
+    // ---------- thread-guard (HARDENING #98) ----------
+    if (runs("thread-guard")) {
+      // Earlier deaths count toward the breaker's 3 in 120 s (see early-death-detected): wait until this one cannot be the third.
+      const calm = await waitFor(() => page.evaluate(() => { const t = Date.now(); return globalThis.qed64.relay.deaths.filter((d) => t - d < 120000).length < 2; }).catch(() => false), 130000, 1000);
+      const s0 = await stats();
+      const session0 = (await status())?.session;
+      const t0 = Date.now();
+      // The glue's own create path on this thread, as __pthread_create calls it after a NULL block (BigInt arguments,
+      // pthread_ptr 0): ___pthread_create_js reaches spawnThread by its free name, i.e. the guard. Nothing is overwritten
+      // here; the guard cannot tell, and kills the session as it must after a real NULL block.
+      const g = await inWorker(() => {
+        const G = globalThis;
+        const guard = G.__qed64TestExports.threadGuard;
+        const P = G.PThread ?? G.Module?.PThread;
+        const pool = () => ({ unused: P.unusedWorkers.length, running: Object.keys(P.pthreads).length, zero: Object.hasOwn(P.pthreads, "0") });
+        const before = { guard: guard.state(), pool: pool(), count: Number(G.Module._lean_wasm_symtab_stats(8)) };
+        const rc = G.___pthread_create_js(0n, 0n, 0n, 0n);
+        return { before, rc, after: { guard: guard.state(), pool: pool() } };
+      });
+      let sawDeath = null;
+      const recovered = await waitFor(async () => {
+        const s = await status();
+        if (s?.lastDeath && s.lastDeath.session === session0 && !sawDeath) sawDeath = { ms: Date.now() - t0, reason: s.lastDeath.reason, message: s.lastDeath.message, cause: s.lastDeath.cause?.kind ?? null };
+        if (!(sawDeath && s?.phase === "ready" && s.session !== session0)) return null;
+        return (await badge()) === "2" && (await diagText()).split("\n").includes("42") ? s : null;
+      }, 300000, 200);
+      const d = delta(s0, await stats());
+      const { before: b, after: a } = g;
+      const installed = b.guard.wrapped === true && b.guard.spawns >= 1 && b.guard.nullSpawns === 0 && b.guard.oddSpawns === 0 && b.count > 0 && b.guard.armedCount === b.count;
+      const refused = g.rc === 6 && a.guard.nullSpawns === 1 && a.guard.spawns === b.guard.spawns + 1 && a.pool.unused === b.pool.unused && a.pool.running === b.pool.running && !a.pool.zero;
+      const died = sawDeath?.reason === "crash" && sawDeath.message === "out of memory: a new thread got no memory (pthread_ptr 0)" && sawDeath.cause === "oom" && sawDeath.ms <= 5000;
+      const ok = calm.ok && installed && refused && died && recovered.ok && d?.workerDeaths === 1 && d?.reboots === 1 && d?.breakerTrips === 0;
+      record("thread-guard", ok,
+        `guard at the trigger ${JSON.stringify(b.guard)} (table ${b.count}); create(pthread_ptr 0) → ${g.rc}, pool ${JSON.stringify(b.pool)} → ${JSON.stringify(a.pool)}; death ${sawDeath ? `'${sawDeath.reason}' at ${sawDeath.ms} ms (${sawDeath.message}; cause ${sawDeath.cause})` : "NEVER seen"}; ready again ${recovered.ok} at ${recovered.ms} ms on a new session; breaker window clear ${calm.ok} after ${calm.ms} ms; stats ${JSON.stringify(d)}`,
+        { guard: g, death: sawDeath, recoveryMs: recovered.ms, calmMs: calm.ms, stats: d });
+    }
+
+    // ---------- thread-tripwire (HARDENING #98) ----------
+    if (runs("thread-tripwire")) {
+      const calm = await waitFor(() => page.evaluate(() => { const t = Date.now(); return globalThis.qed64.relay.deaths.filter((d) => t - d < 120000).length < 2; }).catch(() => false), 130000, 1000);
+      const s0 = await stats();
+      const session0 = (await status())?.session;
+      const t0 = Date.now();
+      // What a NULL thread block's memset does to an idle session (the first 9,726 bytes on lean-v4.36.0-e4ef493), and
+      // nothing else: no spawn tells the guard, so only the tripwire's next tick can. `after` proves the export reads it.
+      const w = await inWorker(() => {
+        const G = globalThis;
+        const count = () => Number(G.Module._lean_wasm_symtab_stats(8));
+        const before = count();
+        new Uint8Array(G.Module.wasmMemory.buffer, 0, 9726).fill(0);
+        return { before, after: count(), armed: G.__qed64TestExports.threadGuard.state().armedCount };
+      });
+      let sawDeath = null;
+      const recovered = await waitFor(async () => {
+        const s = await status();
+        if (s?.lastDeath && s.lastDeath.session === session0 && !sawDeath) sawDeath = { ms: Date.now() - t0, reason: s.lastDeath.reason, message: s.lastDeath.message, cause: s.lastDeath.cause?.kind ?? null };
+        if (!(sawDeath && s?.phase === "ready" && s.session !== session0)) return null;
+        return (await badge()) === "2" && (await diagText()).split("\n").includes("42") ? s : null;
+      }, 300000, 200);
+      const d = delta(s0, await stats());
+      const words = `out of memory: the runtime's memory at address 0 was overwritten (native-symbol table ${w.armed} → 0 entries)`;
+      const ok = calm.ok && w.before > 0 && w.armed === w.before && w.after === 0 && sawDeath?.reason === "crash" && sawDeath.message === words && sawDeath.cause === "oom" && sawDeath.ms <= 2500 && recovered.ok && d?.workerDeaths === 1 && d?.reboots === 1 && d?.breakerTrips === 0;
+      record("thread-tripwire", ok,
+        `table ${w.before} → ${w.after} after the wipe (armed at ${w.armed}); death ${sawDeath ? `'${sawDeath.reason}' at ${sawDeath.ms} ms (${sawDeath.message}; cause ${sawDeath.cause})` : "NEVER seen"}; ready again ${recovered.ok} at ${recovered.ms} ms on a new session; breaker window clear ${calm.ok} after ${calm.ms} ms; stats ${JSON.stringify(d)}`,
+        { wipe: w, death: sawDeath, recoveryMs: recovered.ms, calmMs: calm.ms, stats: d });
     }
   }
 } catch (e) {
