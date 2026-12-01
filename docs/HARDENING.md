@@ -1482,3 +1482,46 @@ Gates:
   - Whole Mathlib baked by the new default runner is 2,156,246,605 bytes and passes the check. It is byte-identical to Phase 0's chunked bake, with the same `.snapz` digest (`f7f0ed31c8aa39c1`).
   - The new bake driving c1be73c's unhardened runner reproduces the incident (2,960,045 bytes, no header) and refuses it: `not-a-region`, exit 1, nothing compressed.
   - snapshot-probe's by-path load of that 2.16 GB region passes with the new probe: the region loaded, and the probe compiled with 0 errors. With c1be73c's probe it fails (`failed to read file …, invalid header`).
+
+### 97. A Chromium private window committed a torn region over 2000 MiB, then silently discarded it on every boot (fixed: every OPFS write is checked, and a discard is logged)
+
+Found on 2026-11-30 by the Phase 0 lanes: Playwright's default browser context keeps OPFS in memory, as a Chromium Incognito window does. No live region is that large (the largest, the showcase's, is 1.26 GB; QED64's is 1.09 GB), so no visitor met it. Lesson 6 already warned that embedders lie about storage.
+- **What happened.** Chromium's in-memory OPFS caps one file at 2,097,152,000 bytes. A write that crosses the cap stores the part below it, a write wholly past it stores nothing, and both answer 4294967288 instead of throwing. In the Phase 0 `opfs-big` probe, the crossing 64 MiB write left the file at exactly 2000 MiB.
+  - `snapshot-prefetch.worker.js` never read `write()`'s result. It counted the bytes as written, so its size check passed, and it committed a torn region.
+  - `lean.worker.js` `openRawSnapshot` saw the wrong size, discarded it without a word, and streamed the region. The next boot did the same.
+  - Each boot fetched the 663 MB `.snapz` twice and wrote 2 GB into memory, and nothing said why.
+  - Disk profiles and release Firefox stored the 2.16 GB region whole. Firefox private windows have no OPFS (SecurityError) and stream.
+
+Fix:
+- **`snapshot-prefetch.worker.js`** checks each write's count. A write whose count is not its length throws `OPFS answered N to a M-byte write at offset X of the T-byte region, so the region stays uncached (…)`, and then:
+  - nothing is committed and the partial is removed;
+  - a compressed source copy stays;
+  - the page logs `[qed64] raw prefetch error: …` once per boot (`lib/qed64-boot.ts`).
+  The words fall in `lib/failure.ts`'s `storage` class, not `corrupt`.
+- **`lean.worker.js` `openRawSnapshot`** logs `[boot] raw cache discarded: <key> holds N bytes, the index says M; streaming the snapshot instead` when it discards (EMBEDDING §7.4).
+- A private window still cannot keep such a region, because the limit is the browser's. Each boot there still downloads it twice (the prefetch's attempt, then the Lean worker's stream), but nothing torn is stored and the console says why. Skipping the futile attempt would need a remembered refusal per region, left for when a region that large ships.
+
+Rules:
+- Check the count of every storage write. The File System Standard reports a partial write through it, and an engine can answer a bogus one.
+- A self-healing discard must log, or it hides a loop.
+
+Gates:
+- `tests/unit/short-transfer.test.ts` "a short OPFS write is never committed". It runs a fake OPFS capped as Chromium's is: a write that crosses the cap stores the part below it and answers 4294967288. It checks:
+  - the prefetch fails with the storage words and leaves no raw region and no partial;
+  - a write that stores only part and says so (a count below its length) fails the same way;
+  - from a compressed source it keeps that copy and fetches nothing;
+  - a cap of exactly the region's size commits as before.
+- `tests/unit/raw-cache-busy.test.ts` "a cached region of the wrong size is discarded, and says so":
+  - one line naming both sizes, the file removed, the region streamed once;
+  - an empty file gets the same;
+  - a region of the right size logs nothing.
+- Verified on 2026-12-01 in browsers, on a served build of the branch over Phase 0's served tree; the lanes ran in the worktree's gitignored `work/lanes/browser/`.
+  - **Chromium in Playwright's default context (in-memory OPFS), with the 2.16 GB whole-Mathlib overlay:**
+    - each boot logs `[qed64] raw prefetch error: OPFS answered 4294967288 to a 65536-byte write at offset 2097146530 of the 2156246605-byte region, …` once;
+    - OPFS keeps only the init region, with no partial;
+    - both boots end `ready`, and each still fetches the region twice;
+    - Phase 0's run of the same lane on main showed the same two fetches per boot and printed no line at all.
+  - **Chromium with an on-disk profile, and release Firefox 158 with one** (Playwright's `moz-firefox` channel): the 2.16 GB region is stored whole, and the reload boots from it in 1.3 s and 1.8-2.6 s with no download.
+  - **The live curated pairing (a 1.09 GB region), in Chromium's in-memory context and in release Firefox:** it is stored whole, reloads in 1.0-1.5 s and 1.3 s with no download, and prints no new console line.
+  - After the review's fixes, the in-memory, release-Firefox and curated-Chromium lanes ran again on the final code, with the same outcomes.
+  - The lanes' only other console lines are the infoview's JSON.parse TODO warning and an empty error at ready. main c1be73c's page prints them too.

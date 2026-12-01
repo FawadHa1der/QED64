@@ -1779,8 +1779,10 @@ async function openRawSnapshot(rawKey, expectedBytes) {
   }
   const size = handle.getSize();
   if (size === 0 || (expectedBytes > 0 && size !== expectedBytes)) {
-    // Stale (different bake) or torn — self-heal by discarding.
+    // Stale (different bake) or torn — self-heal by discarding, and say so: a discard on every boot looked like a
+    // slow network until it was logged (HARDENING #97).
     handle.close();
+    event(null, "log", { stream: "stderr", text: `[boot] raw cache discarded: ${rawKey} holds ${size} bytes, the index says ${expectedBytes}; streaming the snapshot instead` });
     dir.removeEntry(rawKey).catch(() => {});
     return null;
   }

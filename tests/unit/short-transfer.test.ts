@@ -105,8 +105,11 @@ function sandboxBase(fetchImpl: () => unknown) {
 // ------------------------------------------------------------ snapshot-prefetch.worker.js
 
 /** A fake OPFS directory: what rawPrefetch touches (file handles, a sync access handle, move, removeEntry).
- * `seed`: files already there (an old compressed `<cacheKey>` entry, which rawPrefetch prefers to the network). */
-function fakeOpfs(seed: Record<string, Uint8Array> = {}) {
+ * `seed`: files already there (an old compressed `<cacheKey>` entry, which rawPrefetch prefers to the network).
+ * `capBytes`: a write that would take a file past it stores the part below the cap and answers 4294967288, as
+ * Chromium's in-memory OPFS does at 2000 MiB (HARDENING #97). With `partial`, it answers the bytes it stored instead
+ * (the File System Standard's partial write: a count below the write's length). */
+function fakeOpfs(seed: Record<string, Uint8Array> = {}, { capBytes, partial }: { capBytes?: number; partial?: boolean } = {}) {
   const files = new Map<string, Uint8Array>(Object.entries(seed));
   const notFound = () => Object.assign(new Error("not found"), { name: "NotFoundError" });
   const dir = {
@@ -119,10 +122,12 @@ function fakeOpfs(seed: Record<string, Uint8Array> = {}) {
         async createSyncAccessHandle() {
           return {
             write(v: Uint8Array, { at }: { at: number }) {
+              const fits = capBytes === undefined ? v.length : Math.max(0, Math.min(v.length, capBytes - at));
               const old = files.get(cur)!;
-              const next = new Uint8Array(Math.max(old.length, at + v.length));
-              next.set(old); next.set(v, at); files.set(cur, next);
-              return v.length;
+              const next = new Uint8Array(Math.max(old.length, at + fits));
+              next.set(old); next.set(v.subarray(0, fits), at); files.set(cur, next);
+              if (fits === v.length) return v.length;
+              return partial ? fits : 4294967288;
             },
             flush() {}, close() {},
           };
@@ -138,8 +143,8 @@ function fakeOpfs(seed: Record<string, Uint8Array> = {}) {
 type Report = { status: string; error?: string; bytes?: number };
 /** Run the real prefetch worker once: post one request, resolve with its final report. `served: null` = a fetch
  * would fail the test (counted in `fetches`). */
-async function prefetch(served: Served | null, extra: Record<string, unknown> = {}, seed: Record<string, Uint8Array> = {}): Promise<{ last: Report; files: Map<string, Uint8Array>; fetches: number }> {
-  const opfs = fakeOpfs(seed);
+async function prefetch(served: Served | null, extra: Record<string, unknown> = {}, seed: Record<string, Uint8Array> = {}, opfsOptions: { capBytes?: number; partial?: boolean } = {}): Promise<{ last: Report; files: Map<string, Uint8Array>; fetches: number }> {
+  const opfs = fakeOpfs(seed, opfsOptions);
   let fetches = 0;
   const sandbox = sandboxBase(() => { fetches++; if (!served) throw new Error("fetch must not be called"); return respond(served); });
   sandbox.navigator = opfs.navigator;
@@ -207,6 +212,42 @@ describe("snapshot-prefetch.worker.js: a short transfer is network, a full one t
     const { last } = await prefetch({ bytes: HALF, headers: announced(GZ.length), error: new TypeError("network error") });
     expect(last.error).toBe("network error");
     expect(failureKindOf(undefined, last.error!)).toBe("network");
+  });
+});
+
+describe("snapshot-prefetch.worker.js: a short OPFS write is never committed (HARDENING #97)", () => {
+  const CAP = 300_000; // below the 400,000-byte region, as 2000 MiB is below the whole-Mathlib region
+  const ANSWER = /^OPFS answered 4294967288 to a \d+-byte write at offset \d+ of the 400000-byte region, so the region stays uncached \(Chromium answers so past 2000 MiB per file in a private window's in-memory storage\)$/;
+
+  it("a write past the cap fails the prefetch in the page's storage words, and leaves neither a raw region nor a partial", async () => {
+    const { last, files } = await prefetch({ bytes: GZ, headers: announced(GZ.length) }, {}, {}, { capBytes: CAP });
+    expect(last.status).toBe("error");
+    expect(last.error).toMatch(ANSWER);
+    expect(failureKindOf(undefined, last.error!)).toBe("storage");
+    expect([...files.keys()]).toEqual([]);
+  });
+
+  it("from a compressed cache entry: the failure keeps that entry (only a commit reclaims it), and fetches nothing", async () => {
+    const { last, files, fetches } = await prefetch(null, {}, { "init.k": GZ }, { capBytes: CAP });
+    expect(last.error).toMatch(ANSWER);
+    expect(fetches).toBe(0);
+    expect([...files.keys()]).toEqual(["init.k"]);
+  });
+
+  it("a write that stores only part and says so (a count below its length) fails the same way, with its own words", async () => {
+    const { last, files } = await prefetch({ bytes: GZ, headers: announced(GZ.length) }, {}, {}, { capBytes: CAP, partial: true });
+    expect(last.status).toBe("error");
+    expect(last.error).toMatch(/^OPFS answered \d+ to a (\d+)-byte write at offset \d+ of the 400000-byte region, so the region stays uncached \(the storage took part of the write\)$/);
+    const [, answered, asked] = /^OPFS answered (\d+) to a (\d+)-byte write/.exec(last.error!)!;
+    expect(Number(answered)).toBeLessThan(Number(asked));
+    expect(failureKindOf(undefined, last.error!)).toBe("storage");
+    expect([...files.keys()]).toEqual([]);
+  });
+
+  it("a cap of exactly the region's size commits it as before", async () => {
+    const { last, files } = await prefetch({ bytes: GZ, headers: announced(GZ.length) }, {}, {}, { capBytes: RAW.length });
+    expect(last).toEqual({ status: "done", bytes: RAW.length });
+    expect(files.get("init.k.raw")).toEqual(RAW);
   });
 });
 

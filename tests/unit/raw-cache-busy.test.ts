@@ -215,3 +215,36 @@ describe("lean.worker.js openRawSnapshot: a busy raw-cache handle is retried bef
     expect(w.busyLines()).toHaveLength(0);
   });
 });
+
+describe("lean.worker.js openRawSnapshot: a cached region of the wrong size is discarded, and says so (HARDENING #97)", () => {
+  // A torn region (Chromium's in-memory OPFS once let the prefetch commit one at 2000 MiB) or a stale bake: the
+  // discard used to be silent, so a discard on every boot read as a slow network.
+  const discardLines = (w: ReturnType<typeof leanWorker>) => w.posted.filter((m) => m.type === "event" && m.kind === "log" && /raw cache discarded/.test(m.text ?? ""));
+
+  it("one byte short: one '[boot] raw cache discarded' line naming both sizes, the file removed, the region streamed", async () => {
+    const w = leanWorker({ [RAW_NAME]: { bytes: RAW.subarray(0, RAW.length - 1) } }, SHORT);
+    const r = await w.load();
+    expect(r.error!.message).toBe("stop: the region arrived");
+    const lines = discardLines(w);
+    expect(lines.map((m) => m.text)).toEqual([`[boot] raw cache discarded: ${RAW_NAME} holds ${RAW.length - 1} bytes, the index says ${RAW.length}; streaming the snapshot instead`]);
+    await expect.poll(() => w.opfs.removed, { timeout: 2_000, interval: 10 }).toEqual([RAW_NAME]);
+    expect(w.fetches).toHaveLength(1);
+    expect(arrived(w)).toEqual(RAW);
+    expect(w.busyLines()).toHaveLength(0);
+  });
+
+  it("an empty file is discarded the same way", async () => {
+    const w = leanWorker({ [RAW_NAME]: { bytes: new Uint8Array(0) } }, SHORT);
+    await w.load();
+    expect(discardLines(w).map((m) => m.text)).toEqual([`[boot] raw cache discarded: ${RAW_NAME} holds 0 bytes, the index says ${RAW.length}; streaming the snapshot instead`]);
+    expect(w.fetches).toHaveLength(1);
+  });
+
+  it("a region of the expected size logs nothing of the kind", async () => {
+    const w = leanWorker({ [RAW_NAME]: { bytes: RAW } }, SHORT);
+    await w.load();
+    expect(discardLines(w)).toHaveLength(0);
+    expect(w.opfs.removed).toEqual([]);
+    expect(w.fetches).toHaveLength(0);
+  });
+});

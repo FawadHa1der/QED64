@@ -1187,6 +1187,19 @@ function prefetchRaw(entry, opts?: { onProgress?; signal?; silenceMs?; workerUrl
   `[boot] raw cache busy: …` and streams the `.snapz` itself. A missing
   `.raw` streams at once. This wait is independent of `busyWaitMs`, which
   bounds the wait for another tab's write.
+- **A `.raw` of the wrong size** (another bake's, or a torn one) is
+  discarded with one line, `[boot] raw cache discarded: <key> holds N bytes,
+  the index says M; streaming the snapshot instead`, and the region is
+  streamed (HARDENING #97). It is a worker log line, as `raw cache busy` is:
+  the stock page prints those with `console.debug`, which Chrome shows only
+  at the Verbose level.
+- **Every write is checked (HARDENING #97).** A write whose returned count
+  is not its length ends the prefetch with `error` and a `storage` cause;
+  nothing is committed, and the partial is removed. Chromium keeps a private
+  window's OPFS in memory and caps one file there at 2000 MiB: a write that
+  crosses the cap stores the part below it and answers a bogus count
+  (4294967288) instead of an error. Such a window cannot cache a larger
+  region, so the Lean worker streams it.
 - **Silence or abort.**
   1. The worker is terminated.
   2. `<key>.raw.partial` is removed (never `.raw`).
@@ -2305,3 +2318,18 @@ reads them there, because `docs/history/` is not in the package's `files`.
     served index does not use (§7.4).
   - `API_REVISION` and the worker `REVISION` are unchanged.
   - `EMBED_API_REVISION` → `1.4.0`.
+- **The raw prefetch checks every OPFS write (2026-12-01, worker tier;
+  HARDENING #97):** a write that stores fewer bytes than it was given now ends
+  the prefetch with `error` and a `storage` cause; before, the region was
+  committed torn and then discarded without a word at every boot (§7.4).
+  - **Where it shows:** Chromium keeps a private window's OPFS in memory and
+    caps one file at 2000 MiB. A larger region (none is served today: the
+    largest, the showcase's, is 1.26 GB) cannot be cached there, so
+    `prefetchRaw` resolves
+    `error` and the Lean worker streams it.
+  - **The Lean worker** logs `[boot] raw cache discarded: …` when it discards
+    a `.raw` of the wrong size.
+  - **Consumers** get both at their next pin, with nothing to change: a
+    `prefetchRaw` caller already handles `error`.
+  - `API_REVISION`, the worker `REVISION` and `EMBED_API_REVISION` are
+    unchanged.

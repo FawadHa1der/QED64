@@ -55,6 +55,20 @@ function transferEndedEarly(target, received, expected) {
   return new Error(`the transfer of ${file} ended early: received ${received} of ${expected} bytes`);
 }
 
+/** OPFS did not store one write as asked (HARDENING #97). The File System Standard reports a write that fails partway
+ * by returning the bytes it wrote, and throws only when that count is unknown, so the count is checked on every engine.
+ * Chromium's in-memory OPFS (a private window's, and Playwright's default context's) caps one file at 2,097,152,000
+ * bytes: a write that crosses the cap stores the part below it, and every such write answers 4294967288, more than it
+ * was given, instead of throwing. Unchecked, the region was committed torn, the Lean worker discarded it unseen, and
+ * every boot downloaded it again. The words keep "OPFS" for the page's `storage` rule (lib/failure.ts) and none of the
+ * `corrupt` rule's: the bytes were good, the storage refused them. */
+function storageRefused(at, wrote, asked, rawBytes) {
+  const why = wrote > asked
+    ? "Chromium answers so past 2000 MiB per file in a private window's in-memory storage"
+    : "the storage took part of the write";
+  return new Error(`OPFS answered ${wrote} to a ${asked}-byte write at offset ${at} of the ${rawBytes}-byte region, so the region stays uncached (${why})`);
+}
+
 async function rawPrefetch(url, cacheKey, rawBytes, report, target, transferBytes) {
   let dir;
   try {
@@ -148,7 +162,9 @@ async function rawPrefetch(url, cacheKey, rawBytes, report, target, transferByte
         const magic = [0x6f, 0x6c, 0x65, 0x61, 0x6e]; // "olean"
         if (value.length < 5 || magic.some((b, i) => value[i] !== b)) throw new Error("not a compacted-region snapshot");
       }
-      handle.write(value, { at });
+      // Every write is checked: a short one is never committed (HARDENING #97).
+      const wrote = handle.write(value, { at });
+      if (wrote !== value.length) throw storageRefused(at, wrote, value.length, rawBytes);
       at += value.length;
       const now = Date.now();
       if (now - reportedAt >= 500) {
