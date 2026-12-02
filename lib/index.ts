@@ -17,7 +17,7 @@
 
 /** Semver of the library contract (docs/EMBEDDING.md §1, §7), final since 1.0.0:
  * minor = additive; a break is the next major, with a migration note in §12. */
-export const EMBED_API_REVISION = "1.5.0";
+export const EMBED_API_REVISION = "1.6.0";
 
 // runtime
 export { LeanSession, MEMORY64_PROBE, probeMemory64 } from "./client";
@@ -29,22 +29,22 @@ export type {
 // snapshots
 export {
   loadSnapshotIndex, snapshotCacheKey,
-  BASE_SNAPSHOTS, chooseSnapshots, coversModule, entryLabel, initialBytesForEntries, maximumBytesForEntries, widenTarget,
+  BASE_SNAPSHOTS, chooseSnapshots, coversModule, entryLabel, initialBytesForEntries, libraryView, maximumBytesForEntries, widenTarget,
 } from "./snapshots";
 /** @internal */
 export { LEGACY_UMBRELLA_ROOTS } from "./snapshots";
-export type { IndexOptions, SnapshotEntry, SnapshotIndex } from "./snapshots";
+export type { IndexOptions, LibraryView, SnapshotEntry, SnapshotIndex } from "./snapshots";
 
 // boot
 export { installArtifacts, loadSnapshotByName, resolveRuntimeManifest, fetchSnapshotIndexFor } from "./qed64-boot";
 export type { InstallOptions, LoadSnapshotOptions, ProgressInfo, Qed64Artifacts, Qed64Session, StatusSink } from "./qed64-boot";
 
 // the raw snapshot region cache (docs/EMBEDDING.md §7.4)
-export { PREFETCH_SILENCE_MS, SNAPSHOT_CACHE_DIR, isCacheKeyOf, isRawCached, prefetchRaw, removeRawRegion, sweepStaleRegions } from "./raw-cache";
+export { PREFETCH_SILENCE_MS, SNAPSHOT_CACHE_DIR, isCacheKeyOf, isRawCached, isRawRegionWriting, prefetchRaw, removeRawPartial, removeRawRegion, sweepStaleRegions } from "./raw-cache";
 export type { PrefetchRawOptions, PrefetchRawResult } from "./raw-cache";
 
 // structured progress and failure causes (docs/EMBEDDING.md §7.1, §7.2)
-export { deathCause, failureCauseOf, ENGINE_STACK_OVERFLOW, WORKER_SCRIPT_LOAD_FAILED } from "./failure";
+export { deathCause, failureCauseOf, ENGINE_STACK_OVERFLOW, SNAPSHOT_CACHE_BUSY, SNAPSHOT_NOT_CACHED, WORKER_SCRIPT_LOAD_FAILED } from "./failure";
 export type { BootStage, BootStep, FailureCause, FailureKind } from "./failure";
 
 // offline URL list (docs/EMBEDDING.md §7.5)

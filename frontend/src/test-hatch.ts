@@ -7,7 +7,11 @@ import type { LspRelay } from "../../lib/lsp-relay";
 import type { LspMessage, RelayTaps } from "./relay-taps";
 import type { ResidentSession } from "../../lib/resident-session";
 
-export const TEST_HATCH_REVISION = "0.1.1"; // 0.1.1: a timed-out lsp.request sends $/cancelRequest and keeps swallowing its reply
+export const TEST_HATCH_REVISION = "0.2.0"; // 0.2.0: library(), the stock page's library choice (HARDENING #100); 0.1.1: a timed-out lsp.request sends $/cancelRequest and keeps swallowing its reply
+/** The stock page's library choice (HARDENING #100): this load's library, the stored choice, the offered opt-in
+ * entries, the note on screen and the load's note (library-choice.ts NoteKind), and this page's download. */
+export interface LibraryFacts { active: string | null; choice: string | null; offers: string[]; note: string | null; loadNote: string | null; download: { state: string; loaded: number; total: number } | null }
+const NO_LIBRARY: LibraryFacts = Object.freeze({ active: null, choice: null, offers: [], note: null, loadNote: null, download: null }) as LibraryFacts;
 
 export interface TestHatch {
   readonly revision: string;
@@ -18,6 +22,7 @@ export interface TestHatch {
   /** The worker's telemetry (memory). */
   telemetry(): Promise<unknown>;
   session(): { id: string; snapshots: string[]; initialBytes: number; maximumBytes: number };
+  library(): LibraryFacts;
   readonly lsp: {
     /** Observe client → relay ("in") or relay → client ("out") frames; returns unsubscribe. */
     on(direction: "in" | "out", fn: (msg: LspMessage) => void): () => void;
@@ -32,7 +37,7 @@ export interface TestHatch {
   };
 }
 
-export function createTestHatch(relay: LspRelay, taps: RelayTaps): TestHatch {
+export function createTestHatch(relay: LspRelay, taps: RelayTaps, library: () => LibraryFacts = () => NO_LIBRARY): TestHatch {
   let seq = 0;
   const session = () => relay.session as ResidentSession;
   return Object.freeze({
@@ -41,6 +46,7 @@ export function createTestHatch(relay: LspRelay, taps: RelayTaps): TestHatch {
     rawStatus: () => relay.status(),
     telemetry: () => session().lean.telemetry(),
     session: () => ({ id: session().id, snapshots: [...session().snapshots], initialBytes: session().initialBytes, maximumBytes: session().maximumBytes }),
+    library: () => { const f = library(); return { ...f, offers: [...f.offers], download: f.download ? { ...f.download } : null }; },
     lsp: Object.freeze({
       on: (direction: "in" | "out", fn: (msg: LspMessage) => void) => (direction === "in" ? taps.onIn(fn) : taps.onOut(fn)),
       request(method: string, params?: unknown, timeoutMs = 30000): Promise<LspMessage> {

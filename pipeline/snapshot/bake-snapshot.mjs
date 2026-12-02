@@ -34,7 +34,7 @@
 // no bake uses --work). QED64 owns the bake and the snapshot index (architecture
 // review D4 a); the writer rules are docs/SNAPSHOT-INDEX.md.
 //
-// Usage: node pipeline/snapshot/bake-snapshot.mjs [--name init] [--probe '#check 2+2'] [--artifact <dir>] [--lib <olean tree>] [--reserve <bytes>] [--work <dir>] [--out <dir>] [--roots <A,B,…>] [--label <text>] [--initial-bytes <bytes>] [--maximum-bytes <bytes>] [--entry-fields <json object>] [--allow-legacy-imports] [--runner <script>] [--stable-ms <ms>] [--quiet-ms <ms>] [--give-up-ms <ms>]
+// Usage: node pipeline/snapshot/bake-snapshot.mjs [--name init] [--probe '#check 2+2'] [--artifact <dir>] [--lib <olean tree>] [--reserve <bytes>] [--work <dir>] [--out <dir>] [--roots <A,B,…>] [--label <text>] [--initial-bytes <bytes>] [--maximum-bytes <bytes>] [--opt-in] [--entry-fields <json object>] [--allow-legacy-imports] [--runner <script>] [--stable-ms <ms>] [--quiet-ms <ms>] [--give-up-ms <ms>]
 // Paths: each flag, else its variable (QED64_LEAN_ARTIFACT, QED64_WORK,
 // QED64_STAGING), else exit 2 (docs/CLI-CONTRACT.md "Path resolution").
 // (--help; the contract — flags, exit codes, stable output — is docs/CLI-CONTRACT.md)
@@ -130,7 +130,7 @@ function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
 }
-const USAGE = "bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <dir>] [--lib <olean tree>] [--reserve <bytes>] [--work <dir>] [--out <dir>] [--roots <A,B,…>] [--label <text>] [--initial-bytes <bytes>] [--maximum-bytes <bytes>] [--entry-fields <json object>] [--allow-legacy-imports] [--runner <script>] [--stable-ms <ms>] [--quiet-ms <ms>] [--give-up-ms <ms>]";
+const USAGE = "bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <dir>] [--lib <olean tree>] [--reserve <bytes>] [--work <dir>] [--out <dir>] [--roots <A,B,…>] [--label <text>] [--initial-bytes <bytes>] [--maximum-bytes <bytes>] [--opt-in] [--entry-fields <json object>] [--allow-legacy-imports] [--runner <script>] [--stable-ms <ms>] [--quiet-ms <ms>] [--give-up-ms <ms>]";
 // The supervision's clock (R5a; supervised-run's names): the poll interval of the completion rule,
 // the failure guard's quiet window and the give-up deadline (6 h, a backstop only).
 const TIMING = [["stable-ms", 5000], ["quiet-ms", 120000], ["give-up-ms", 21600000]];
@@ -151,7 +151,7 @@ const failureKind = (line) => FAILURE_KINDS.find(([, re]) => re.test(line))[0];
 const LINE_MAX = 65536;
 // Overlay metadata (docs/EMBEDDING.md §8), written into the entry only when
 // given: the module roots the environment serves, a label, an initial commit,
-// a memory ceiling (HARDENING #99).
+// a memory ceiling (HARDENING #99), and whether it is opt-in (HARDENING #100).
 const ROOT = /^[A-Za-z_][\w']*(?:\.[A-Za-z_][\w']*)*$/;
 // --maximum-bytes: a whole number of wasm pages, at most the 262144 pages (16 GiB) the runtime's lean.wasm declares.
 const WASM_PAGE_BYTES = 65536;
@@ -160,14 +160,15 @@ const RUNTIME_MAXIMUM_BYTES = 262144 * WASM_PAGE_BYTES;
 const SNAPSHOT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 // The entry keys docs/SNAPSHOT-INDEX.md gives a meaning: --entry-fields may add any other key.
 const CORE_KEYS = ["name", "url", "digest", "bytes", "transfer", "imports", "runtime"];
-const PAGE_FIELD_FLAGS = { roots: "roots", label: "label", initialBytes: "initial-bytes", maximumBytes: "maximum-bytes" };
+const PAGE_FIELD_FLAGS = { roots: "roots", label: "label", initialBytes: "initial-bytes", maximumBytes: "maximum-bytes", optIn: "opt-in" };
 const RESERVED_KEYS = ["raw", "lib", "bakedBy"];
 
 /**
  * --entry-fields: one JSON object whose keys go after the core keys and the page fields, in the
  * object's order → { fields } or { refusal }. Refused: not a JSON object, a core key, roots / label
- * / initialBytes / maximumBytes (only through their validating flags: one malformed entry makes the
- * page refuse the whole index), and the reserved keys.
+ * / initialBytes / maximumBytes / optIn (only through their validating flags: one malformed entry makes
+ * the page refuse the whole index, and an optIn it does not understand keeps that entry from being
+ * offered), and the reserved keys.
  */
 function parseEntryFields(text) {
   const refuse = (why) => ({ refusal: `bake-snapshot: refusing --entry-fields ${JSON.stringify(text)}: ${why}` });
@@ -433,6 +434,18 @@ async function main() {
     console.error(`bake-snapshot: refusing --maximum-bytes ${JSON.stringify(maximumBytesArg)}: expected a positive whole number of 64 KiB pages in bytes, at most ${RUNTIME_MAXIMUM_BYTES} (16 GiB, the runtime's declared maximum)`);
     return 2;
   }
+  // HARDENING #100: an opt-in entry (docs/SNAPSHOT-INDEX.md, the page fields; docs/EMBEDDING.md §8 "Opt-in entries"),
+  // written as optIn: true, the one value the page's reader understands. It needs --roots (a chosen opt-in entry
+  // replaces the entries whose roots its own cover) and is refused for the base, which every session loads.
+  const optIn = process.argv.includes("--opt-in");
+  if (optIn && name === "init") {
+    console.error("bake-snapshot: refusing --opt-in for --name init: every session loads the base entry, so it cannot be opt-in");
+    return 2;
+  }
+  if (optIn && roots === null) {
+    console.error("bake-snapshot: refusing --opt-in without --roots: an opt-in entry is chosen for the roots it serves");
+    return 2;
+  }
   const entryFieldsArg = arg("entry-fields", null);
   let fields = null;
   if (entryFieldsArg !== null) {
@@ -673,6 +686,7 @@ async function main() {
     ...(label ? { label } : {}),
     ...(initialBytes ? { initialBytes } : {}),
     ...(maximumBytes ? { maximumBytes } : {}),
+    ...(optIn ? { optIn: true } : {}),
     ...(fields ?? {}), // --entry-fields, in the object's order (docs/SNAPSHOT-INDEX.md)
   };
   state.unindexed = entry; // printed by the 'exit' handler on any exit before the index has it

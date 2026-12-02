@@ -33,6 +33,10 @@ export interface Capabilities {
   protocolRevision?: string;
   /** Every request type this worker answers: feature-detect with `requests?.includes(type)`. */
   requests?: string[];
+  /** The worker honours loadSnapshot's `stream: false`, a cached-only load (docs/EMBEDDING.md §7.4): it reads the raw
+   * region from storage or fails SNAPSHOT_NOT_CACHED / SNAPSHOT_CACHE_BUSY, and never fetches. Absent from older
+   * workers, which ignore the option and stream: check it first (ResidentSession does, before its runtime boots). */
+  cachedOnlyLoads?: boolean;
   ok: boolean;
 }
 
@@ -423,9 +427,14 @@ export class LeanSession {
      * expectation for a gzip body without a usable Content-Length, so a body
      * that ends short of it is a network failure, not corrupt (HARDENING #63).
      * Optional and additive (docs/EMBEDDING.md §7.7): an older worker ignores it. */
-    transferBytes?: number
+    transferBytes?: number,
+    /** `{ stream: false }`: a cached-only load (docs/EMBEDDING.md §7.4): the worker reads the raw cache or fails
+     * SNAPSHOT_NOT_CACHED / SNAPSHOT_CACHE_BUSY, and never fetches. Sent only when false, so any other call posts the
+     * same input as before. An older worker ignores it: check `ReadyInfo.capabilities.cachedOnlyLoads` first. */
+    options?: { stream?: boolean },
   ): Promise<{ success: boolean; elapsedMs: number }> {
-    return this.exclusive(() => this.request("loadSnapshot", { input: { url, name, expectedBytes, cacheKey, runtime, ...(transferBytes ? { transferBytes } : {}) } }));
+    return this.exclusive(() => this.request("loadSnapshot", { input: { url, name, expectedBytes, cacheKey, runtime,
+      ...(transferBytes ? { transferBytes } : {}), ...(options?.stream === false ? { stream: false } : {}) } }));
   }
 
   /** Write files into the worker's filesystem (absolute paths; parent

@@ -313,6 +313,14 @@ fetching and writing nothing):
     the same staging promoted into it (`promote-staging.mjs --staging
     work/staging/$BID --public <checkout>/public`: verified, additive).
 
+    While the served index serves All of Mathlib (an opt-in entry, §3c), the
+    landing prints a WARNING after step 0: the isolated tree's snapshot index,
+    which step 3 copies, has no `full`, so landing it as printed removes All of
+    Mathlib from the site. Before step 1, add `full` to this pairing with
+    `adopt-full.sh` (§3c, "Later pairings": its stage, its lanes, its promote;
+    the WARNING prints the two commands), or ask the user. `adopt-release.sh`
+    never runs `adopt-full.sh` itself.
+
 Disk: the script refuses with less than 12 GB free under `work/` (16 GB with
 the fat tree; `QED64_ADOPT_IGNORE_DISK=1` overrides; in a fresh clone
 without `work/` it measures the checkout); the measured need is 6-9 GB. Without `--keep`, the release's chunks and pack parts under
@@ -419,7 +427,15 @@ touches, in this order:
    `snapshot-probe.mjs`) is required at every new pin and recorded in
    docs/SERVER-SLIM-REBAKE.md; if the messages differ, the adoption does not
    land and the way out is the user's call (a fat snapshot no longer bakes
-   on this runtime).
+   on this runtime). With All of Mathlib served, `adopt-full.sh` (§3c) audits
+   the whole tree the same way at every pairing and drops `full` while
+   `tests/fixtures/full-edges.lean` does not list an `import all` importer
+   beyond curated. The check is per importer: a new edge of an importer
+   already listed shows only in the edge count, so compare
+   `$W/logs/full-edges.tsv` with the previous pairing's. At a new pin, add a
+   case for each new edge, list each new importer on a `-- importer:` line,
+   and record the audit in docs/SERVER-SLIM-REBAKE.md, "The whole-Mathlib
+   entry".
 4. Page: the import-completion list and the covered-module set read the
    manifests, so they follow; the compiler battery's golden messages and the
    e2e corpus may need re-goldening where upstream changed message text.
@@ -439,6 +455,233 @@ touches, in this order:
 6. lean4game installs qed64 at its own pin (a git dependency in
    `client/package.json`) and has its own kernel pin and build lane
    (`wasm/build-from-source.sh` there); it is a separate bump.
+
+## 3c. All of Mathlib (`full`): the opt-in entry
+
+`full` is whole Mathlib: closure(`Mathlib`) with Init, plus the curated
+umbrella (11,546 modules at Mathlib fc4f59e in Phase 0's bake). It is served
+as one opt-in snapshot entry beside `init` and `mathlib` (docs/EMBEDDING.md §8
+"Opt-in entries"). A visitor turns it on in the page's settings; nothing
+boots, widens to or downloads it by itself. `pipeline/release/adopt-full.sh`
+adds it to a pairing QED64 has already adopted, as its own re-entrant step: a
+failure never costs the curated adoption (HARDENING #100).
+
+**Inputs.** The pinned record must list `mathlib-game-extra` and
+`mathlib-rest` at `kernel.patch` 0050 or later (the stage2 core). lean-core,
+mathlib-essential, mathlib-game-extra and mathlib-rest hold all of Mathlib.
+Run the step in the checkout that ran the curated adoption of that pairing: it
+reads `work/adopt/<id>/`, `work/staging/<buildId>/` and the `--public` tree
+that adoption promoted into. That checkout needs the All of Mathlib code: the
+step serves `full` only where `lib/snapshots.ts` exports `OPT_IN_RULES` and
+`frontend/src/library-choice.ts` exports `OPT_IN_PAGE`, each 1 or more.
+
+```sh
+L=<the host lock script>
+MIN_FREE_GB=16 "$L" qed64-adopt-full-stage pipeline/release/adopt-full.sh --stage --id <id> --digest sha256:<hex> \
+  (--from <url> | --from-dir <dir>) --public <isolated tree> --tools <the release's own tools> [--keep] [--dry-run]
+# the lanes on the candidate it prints (docs/TESTING.md "All of Mathlib")
+MIN_FREE_GB=16 "$L" qed64-adopt-full-promote pipeline/release/adopt-full.sh --promote --id <id> --digest sha256:<hex> --public <isolated tree>
+```
+
+There is no remove mode: to take `full` out, use the kill switch
+(docs/DEPLOY.md, "All of Mathlib"), one edit of the tracked index.
+
+**`--stage`, in order.** Each step logs to `$W/logs/full-<step>.log`. First,
+before anything is written, the refusals: one stderr line (`adopt-full: …`,
+or `adopt-release: …` from its helper), exit 2, and no `DROPPED` line. They
+cover usage (a `--public` that is not an isolated tree too), the
+`lean4-wasm64` tools, the umbrella roots read from `lib/snapshots.ts`, the
+host lock, a symlink under `work/`, no adoption of `<id>` in this checkout, the record's
+pin (`--id`, `--digest` and its self-digest), the completed adoption (its
+runtime manifest in the staging dir and in `--public`, its curated set
+promoted there, `init.snap` of the init entry's size) and the umbrella that
+`$W/base-tree.json` names. Every later failure, from step 1 on, prints one
+`DROPPED full (<reason>)` and exits 1; nothing under `work/staging` or
+`--public` changes.
+1. **checks**: the opt-in gate, the record (above), and 20 GB free under
+   `work/`. A re-run then removes the previous `$W/full`: a failed one counts
+   as free, a `STAGED` or `PROMOTED` one is removed only when the 20 GB is
+   free without it ("Disk, time, memory" below). A drop before that removal
+   leaves the earlier `VERDICT` alone, so a staged set can still be promoted.
+2. **fetch** the four packs and the lists into `$W/full/release`, pinned by
+   `--id` and `--digest`. The record must be byte-identical to the
+   adoption's. The adoption's lean-core and essential files are cloned in
+   first where still present, and the fetch keeps them.
+3. **receipt**: each manifest's digest re-derives, and its release, Lean
+   version, raw digest and size, roots and module count are the record's. The
+   four packs carry one `-wasm64-<16 hex>` build suffix; the three Mathlib
+   packs one compiler and one Mathlib commit. The packs are disjoint and
+   closed over each other, `Mathlib` is in mathlib-rest, and
+   `lists/rest-modules.txt` and `lists/extra-modules.txt` are the packs'
+   module sets. It computes closure(Mathlib) and the module count the region
+   must hold.
+4. **slim tree**: the four packs `unpack --slim`ed into
+   `$W/full/lib-tree-slim`, plus the curated umbrella.
+5. **audit**: `olean-imports --audit … --edges-out $W/logs/full-edges.tsv`.
+6. **coverage**: the edge list must not be empty, and every importer of an
+   `import all` edge that is beyond curated, Init/Std/Lean/Lake ones
+   included, must be listed on a `-- importer:` line of
+   `tests/fixtures/full-edges.lean`. It checks the list, not the cases: an
+   importer that no case reaches is listed with `(no case: <why>)`, and the
+   step prints how many are listed and how many have a case. It is per
+   importer, so a new edge of a listed importer shows only in the edge count
+   (§3b, step 3).
+7. **bake**, after 14 GB free is checked again: `bake-snapshot --name full`
+   with QED64's own runner (`QED64_RUNNER` unset), the probe
+   `import QED64.Essential` + `import Mathlib`, the umbrella roots, and
+   `--reserve 3221225472 --initial-bytes 3758096384 --maximum-bytes 8589934592`
+   `--opt-in --label "All of Mathlib (experimental)"`. It writes into
+   `$W/full/staging/snapshots`, a copy of the curated set, so bake-snapshot
+   stays the only index writer.
+8. **entry**: the written entry read back: its exact keys in order, `optIn`
+   true, 8 GiB, roots equal to mathlib's, more bytes than mathlib, raw at most
+   2.9e9 B, `.snapz` at most 0.9e9 B, and the file's sha256. It estimates the
+   compactor headroom at 37.45 B per object.
+9. **fat tree**, after 11 GB free is checked again: the same four packs
+   without `--slim`, removed right after D1.
+10. **D1**: one probe (the entry's header, a module-count line, then the
+    bodies of `full-edges.lean` and `slim-stress.lean`) through
+    `snapshot-probe --via-mem` on `full.snap` and `--fresh-import` of the fat
+    tree. The messages must be byte-identical, none on a header line, with an
+    error on each line the fixtures mark `-- expect: error` and on no other
+    line, and no unknown constant, identifier or namespace (a case that
+    stopped elaborating fails alike on both arms). The region must hold the
+    receipt's module count.
+11. **resident**: `resident-probe --snapshots init,full --mathlib` passes (the
+    resident load of both regions).
+12. **candidate**: a clone of `--public` with the merged set promoted into it
+    (`$W/full/candidate`), plus the overlays `full-alone` and `full-plain`,
+    whose `full` has no `optIn`, for lanes that drive `full` by `api.restart`.
+    A stage that drops after the candidate's copy began removes it.
+
+Then `STAGED full: …`. A watchdog stops the running step's process, and only
+it, when reclaimable memory stays under 2 GiB for 30 s; the step then drops
+`full`.
+
+**The lanes' shell.** The hardened edge answers `/snapshots/index.json` and
+`/profiles/index.json` from the shell build, so a lane over the candidate
+needs a shell built from a worktree whose tracked files are the landing's. At
+the first landing, rebase the branch onto the pairing's curated landing first;
+then only `public/snapshots/index.json` changes (the candidate's). Otherwise
+apply adopt-release's landing steps 1-3 to that worktree too: the record, the
+base tree, and the candidate's runtime manifest, profile index and snapshot
+index. `--stage` prints this.
+
+**`--promote`** checks that the staged and curated sets are those `--stage`
+recorded, by their index files' bytes: a set moved aside keeps its
+fingerprint. (The `.snapz` bytes are checked through the digests those
+indexes name.) When nothing is staged or a set changed, it refuses: one
+stderr line, exit 2. It moves the curated set aside as `snapshots.curated`;
+at a pairing already promoted, that set is there already, and the earlier
+merged set is removed. It copies the staged set in and runs
+`promote-staging` (dry run, then real) into `--public`. A failure puts the
+curated set back in `work/staging/<buildId>/snapshots` and re-promotes it
+into `--public`, which then serves no `full` until a promote succeeds.
+`--promote` can then be retried as it is, also after a promote killed with
+no chance to put it back (power loss, `kill -9`). A signal during that
+put-back still ends with the one `DROPPED full` line: it says what the
+put-back finished, or, when a signal cut it short (a second Ctrl-C), that it
+may be unfinished; then rerun `--promote`, which puts the set back again if
+it fails again. After a success it prints the landing, and then only
+`VERDICT`, `receipt.json` and `staged.sha256` stay in `$W/full` (`--keep`
+keeps everything); it exits 0 even when a removal there fails. A signal
+after the promote keeps it: one line, exit 0. Everything else left in
+`$W/full` may then be removed by hand.
+
+**Later pairings.** While the served index serves `full`, `adopt-release.sh`
+(§3) adopts a new pairing as always and never touches `full`. Its landing then
+prints a WARNING after step 0: landing as printed removes All of Mathlib from
+the site. Before landing step 1, in the same checkout and each under the host
+lock, run `adopt-full.sh --stage` for that pairing, the later-pairing lanes on
+the candidate it prints (docs/TESTING.md "All of Mathlib"), and
+`adopt-full.sh --promote`. Then land with adopt-release's steps, whose step 3
+now copies an index with `full`. Landing without it needs the user's OK: it is
+the kill switch.
+
+**Disk, time, memory** (estimates from Phase 0's sizes; this step's own run
+has not measured them yet). About 20 GB free under `work/`: release files 2.6
+GB, slim tree 3.1 GB, `full.snap` 2.2 GB, the staged copy and the candidate 1.3
+GB, and the fat tree 8.3 GB while D1 runs. Each floor measures the volume its
+write lands on:
+- A re-run first removes the previous `$W/full` (about 9 GB after a stage,
+  more with `--keep`). A set that failed (its `VERDICT` says DROPPED, or
+  there is none) counts as free at the 20 GB floor, which measures again once
+  it is gone: `du` counts an APFS clone's blocks in full, so the first count
+  can be too high, and `--stage --dry-run` can then pass where the run drops
+  after the removal. A `STAGED` or `PROMOTED` set never counts: with less
+  than 20 GB free besides it, the run drops before the removal and keeps the
+  set and its verdict. Promote a staged set, free the space, or remove
+  `$W/full` by hand before re-staging on a tight disk.
+- The candidate is an APFS clone of `--public`. With `--public` on another
+  volume it is a full copy under `work/`, and its 2 GB floor adds `--public`'s
+  size.
+- The 20 GB start floor does not count `--public`'s size on another volume,
+  and with `--keep` the fat tree (8.3 GB) still holds its space at the
+  candidate. With both, have 20 GB plus `--public`'s size free under `work/`
+  before the run, or it may drop at the candidate, after the bake.
+- `--promote` needs 2 GB on `--public`'s volume, where full's `.snapz` (about
+  0.66 GB) lands.
+
+About 10-15 minutes, and a 10 GiB peak during the bake. The fat-tree unpack
+of mathlib-rest holds about 4.7 GB in memory.
+
+**Fills.** While `full` is served,
+`npm run -s fetch:artifacts -- --out <tree> --with-manifests` downloads
+`full.<d16>.snapz` too: about 0.66 GB more download and disk per isolated
+tree.
+
+**First landing** (the first commit that serves `full`), after the lanes:
+- The lanes are docs/TESTING.md's first-landing row, with the three runs
+  HARDENING #99 names for the entry: a death near 8 GiB on `full-alone`,
+  with the renderer sampled every 0.5 s through the relay's reboots; a
+  reload storm on full (Chromium in a persistent profile, and release
+  Firefox); and one heavy F5 and one heavy Restart File into full. Landing
+  without them needs the user's OK (HARDENING #100 Part 3).
+- Before `--promote`, the user's answers (HARDENING #100 Part 3 records
+  them):
+  - The footprint gate (≤ 3.5 GiB at ready) covers cold boots. Phase 0
+    recorded switches above it (Chromium's reloads from `full` back to
+    curated, Firefox's switches to `full`). Give the user this run's switch
+    footprints and promote only after the answer.
+  - The page lane's quit probe: record each browser's
+    `library-settings: quit probe: …` line under HARDENING #100 Part 2. Any
+    line but `pagehide ran` goes to the user: a `read as a crash` (a browser
+    quit must not count as a crash), or an `inconclusive (…)` that a rerun
+    with `--only quit` did not settle.
+  - The page's two open questions (HARDENING #100 Part 2): whether a dot
+    after the gear, rather than the name, may mark a library in use at
+    720 px or less; and whether a screen reader (NVDA, VoiceOver) must first
+    be heard reading the dialog in Chromium and release Firefox.
+- Beside the printed steps: docs/SNAPSHOT-INDEX.md's served example gains the
+  entry; docs/ARCHITECTURE.md's "Exactly two snapshots ship" becomes two plus
+  the opt-in `full`; docs/PROVENANCE.md gains its rows; docs/SERVER-SLIM-REBAKE.md
+  records the audit; DEPLOY's live checks name full's url and size;
+  HARDENING #100's gates get their numbers. Two more, true until then:
+  - README.md's `fetch:artifacts` figures ("about 1.6 GB", "the two
+    snapshots, 344 MB", and "~1.6 GB" under "Build from source") and
+    docs/TESTING.md's "~1.6 GB" ("A fresh clone") gain full's `.snapz`,
+    about 0.66 GB ("Fills" above), with the landed sizes.
+  - docs/ARCHITECTURE.md's boot memory (the Memory step's commit, "a 2 GiB
+    initial commit under a 6 GiB cap" in the ResidentSession paragraph, and
+    the load-bearing "boot 2 GiB initial / 6 GiB cap") gains the opt-in
+    entry's own: 3.5 GiB under 8 GiB for a session that loads `full`.
+- Relay to the widgets showcase (the user does). Its stock pair copies
+  `public/snapshots/index.json` and every `.snapz` it names, so its next pin
+  takes `full` with it. That costs about 0.66 GB more per pairing in its
+  uploads (copy-only, under its own prefix in `qed64-artifacts`, the bucket
+  QED64 uses, so against the same 10 GB free tier) and in each
+  `fetch-artifacts` bootstrap of such a pin. Its stock page then shows
+  the All of Mathlib chip, where its visitors can store the 2.2 GB region.
+  Its `--no-stock-snapshots` variant avoids the upload and the chip but
+  drops the whole stock page (a bootstrap still downloads the `.snapz`).
+  Leaving `full` out of what its pin copies avoids all of it: both the
+  entry in its copy of the index and the `.snapz`, which its pin clones and
+  its deploy uploads with every file under its `public/snapshots/`. Its pin,
+  fetch and gates then change to match. Dropping only the entry from its
+  copy of the index removes the chip, not the upload.
+- After the kill switch, `full` comes back the same way, by hand: `--stage`,
+  the first-landing lanes, `--promote`. Once the landed index stops serving
+  it, no later adoption warns about it.
 
 ## 4. Serve
 

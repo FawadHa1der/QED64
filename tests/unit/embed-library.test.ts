@@ -51,6 +51,12 @@ describe("failureKindOf: the worker's real messages", () => {
     [undefined, "error loading dynamically imported module: https://qed64.example/assets/editor-Ab12Cd34.js", "stale"],
     [undefined, "Failed to fetch dynamically imported module: https://cdn.example/lib/index.js", "network"],
     [undefined, "error loading dynamically imported module: https://cdn.example/lib/index.js", "network"],
+    // A cached-only load (HARDENING #100): its two codes are storage, whatever the words; the click guard is other.
+    ["SNAPSHOT_NOT_CACHED", "cached-only load: full.0123456789abcdef.snapz.raw held 2097152000 bytes, not 2156246605, and was discarded; nothing was fetched", "storage"],
+    ["SNAPSHOT_NOT_CACHED", "cached-only load: full.0123456789abcdef.snapz.raw is not stored in this browser; nothing was fetched", "storage"],
+    ["SNAPSHOT_CACHE_BUSY", "cached-only load: full.0123456789abcdef.snapz.raw was held by another tab or worker for 3012 ms (31 tries, NoModificationAllowedError); nothing was fetched", "storage"],
+    ["SNAPSHOT_NOT_CACHED", "the transfer of x ended early … truncated … gzip", "storage"],
+    ["SNAPSHOT_OPT_IN", "snapshot 'full' is opt-in: it downloads only on the visitor's click (prefetchRaw's optIn)", "other"],
   ] as const)("%s %s → %s", (code, message, kind) => {
     expect(failureKindOf(code, message)).toBe(kind);
   });
@@ -62,6 +68,9 @@ describe("failureKindOf: the worker's real messages", () => {
       .toEqual({ kind: "missing", httpStatus: 404, stage: "snapshot", subject: "mathlib", code: "SNAPSHOT_FAILED", message: "snapshot fetch: HTTP 404" });
     expect(failureCauseOf(Object.assign(new Error("snapshot fetch: HTTP 503"), { code: "SNAPSHOT_FAILED" }))).toMatchObject({ kind: "network", httpStatus: 503 });
     expect(failureCauseOf("plain string").kind).toBe("other");
+    // A cached-only miss's code survives as the cause's (HARDENING #100).
+    expect(failureCauseOf(Object.assign(new Error("m"), { code: "SNAPSHOT_NOT_CACHED" }), { stage: "snapshot", subject: "full" }))
+      .toEqual({ kind: "storage", stage: "snapshot", subject: "full", code: "SNAPSHOT_NOT_CACHED", message: "m" });
   });
 
   it("deathCause: null only for a bare error event; a script that never ran is WORKER_SCRIPT_LOAD_FAILED; codes go through the table; the rest is the checker's own", () => {
@@ -158,9 +167,13 @@ class FakePrefetch {
   emit(data: unknown) { this.onmessage?.({ data }); }
 }
 const entry = { name: "mathlib", url: "/snapshots/mathlib.x.snapz", bytes: 1000, transfer: 400, digest: `sha256:${"ab".repeat(32)}`, imports: [] };
-/** OPFS stub: `cached` = the size of an existing raw file, or null for none; `opfs: false` = no OPFS at all. */
+/** OPFS stub: `cached` = the size of an existing raw file, or null for none; `opfs: false` = no OPFS at all. No partial
+ * is stored: a give-up's removal of one finds nothing (NotFoundError, as browsers name it). */
 function opfs(cached: number | null, available = true) {
-  const dir = { getFileHandle: async () => { if (cached === null) throw new Error("NotFoundError"); return { getFile: async () => ({ size: cached }) }; } };
+  const dir = {
+    getFileHandle: async () => { if (cached === null) throw new Error("NotFoundError"); return { getFile: async () => ({ size: cached }) }; },
+    removeEntry: async () => { throw new DOMException("absent", "NotFoundError"); },
+  };
   vi.stubGlobal("navigator", { storage: { getDirectory: async () => { if (!available) throw new Error("SecurityError"); return { getDirectoryHandle: async () => dir }; } } });
 }
 async function spawned(): Promise<FakePrefetch> {

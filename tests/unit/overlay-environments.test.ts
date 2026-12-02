@@ -6,7 +6,9 @@
 // index, and an overlay that renamed its region to "mathlib"), and with roots
 // the choice is the base plus one covering entry, on component boundaries.
 // The page's self-widen (frontend/src/self-widen.ts) is driven at the end over
-// the REAL relay and editor policy; only the kernel is modelled.
+// the REAL relay and editor policy; only the kernel is modelled. So is the
+// visitor's opt-in choice (HARDENING #100): it reaches every session the relay
+// builds through the policy, never through restart options.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   LEGACY_UMBRELLA_ROOTS, RUNTIME_MAXIMUM_BYTES, chooseSnapshots, coversModule, entryLabel, entryRoots, fetchSnapshotIndex, initialBytesForEntries,
@@ -214,6 +216,7 @@ const INIT_CLOSURE = ["Init", "Init.Prelude", "Init.Data.List"];
 const UMBRELLA_CLOSURE = ["Mathlib", "Mathlib.Tactic", "Mathlib.Data.Real.Basic", "Mathlib.Basic.Real.Basic", "Batteries", "MIL.Common", "Aesop", "Qq", "Lean", "Lean.Elab.Command"];
 const CLOSURES: Record<string, readonly string[]> = {
   init: INIT_CLOSURE, mathlib: UMBRELLA_CLOSURE, widgets8: [...UMBRELLA_CLOSURE, "HasseView", "ProofWidgets", "SimpLens.Core"], hasse: ["HasseView"],
+  full: [...UMBRELLA_CLOSURE, "Mathlib.CategoryTheory.Category.Basic"],
 };
 
 /** A session as the relay drives it: ResidentSession's boot inputs (restart options, else the policy over the header
@@ -258,16 +261,20 @@ class KernelSession implements RelaySession {
   terminate() { this.gone = true; }
 }
 
+const BODY = "\nexample : True := trivial\n";
+const INIT_DOC = `theorem t : 1 + 1 = 2 := rfl\n`;
+const MATHLIB_DOC = `import Mathlib.Basic.Real.Basic\n${BODY}`;
+
 /** main.ts's wiring: the policy over the index, the factory's header (`relay?.lastText || initialText`), the
  * self-widen as a status sink with its "loading <label>…" callback. */
-function page(index: SnapshotIndex | null, initialText: string) {
-  const policy = makeEditorPolicy(index);
+function page(index: SnapshotIndex | null, initialText: string, options: { choice?: string | null; widen?: boolean } = {}) {
+  const policy = makeEditorPolicy(index, options.choice ?? null);
   const widens: string[] = [];
   let version = 1;
   let relay: LspRelay; // as in main.ts: the relay builds its first session before `relay` is assigned
   relay = new LspRelay(
     (opts) => new KernelSession(policy, relay?.lastText || initialText, opts ?? {}),
-    { status: selfWiden(() => relay, index, (target) => widens.push(entryLabel(target))) },
+    { status: options.widen === false ? () => {} : selfWiden(() => relay, index, (target) => widens.push(entryLabel(target)), options.choice ?? null) },
     () => new Promise((r) => setImmediate(r)),
   );
   const quiet = async () => { for (let i = 0; i < 30; i += 1) await new Promise((r) => setImmediate(r)); };
@@ -287,9 +294,6 @@ function page(index: SnapshotIndex | null, initialText: string) {
 }
 
 describe("the page's self-widen over the real relay (frontend/src/self-widen.ts)", () => {
-  const BODY = "\nexample : True := trivial\n";
-  const INIT_DOC = `theorem t : 1 + 1 = 2 := rfl\n`;
-  const MATHLIB_DOC = `import Mathlib.Basic.Real.Basic\n${BODY}`;
   let pages: Array<ReturnType<typeof page>> = [];
   const open = async (index: SnapshotIndex | null, text: string) => { const p = page(index, text); pages.push(p); await p.open(); return p; };
   afterEach(() => { for (const p of pages) p.close(); pages = []; });
@@ -349,6 +353,90 @@ describe("the page's self-widen over the real relay (frontend/src/self-widen.ts)
     await p.edit(`import Mathlib.Tactic\nimport HasseView\n${BODY}-- an edit\n`);
     await p.crash();
     expect([p.relay.stats.userRestarts, p.session().snapshots, p.relay.status().phase]).toEqual([0, ["init", "hasse"], "headerRefused"]);
+  });
+});
+
+// HARDENING #100: the visitor's opt-in choice lives in the policy (makeEditorPolicy(index, choice)), which the relay asks
+// at every session it builds; restart options, which it forgets when the imports change, carry none. No self-widen here
+// (`widen: false`): the page's selfWiden takes the choice in the page slice's own cases.
+describe("the visitor's choice reaches every session through the policy (HARDENING #100)", () => {
+  const INDEX_OPT: SnapshotIndex = { ...STOCK_ROOTS, snapshots: [...STOCK_ROOTS.snapshots, entry("full", 2056 * MiB, { roots: [...LEGACY_UMBRELLA_ROOTS], optIn: true })] };
+  let pages: Array<ReturnType<typeof page>> = [];
+  const open = async (index: SnapshotIndex | null, text: string, options: { choice?: string | null; widen?: boolean } = {}) => {
+    const p = page(index, text, options);
+    pages.push(p);
+    await p.open();
+    return p;
+  };
+  const settle = async () => { for (let i = 0; i < 30; i += 1) await new Promise((r) => setImmediate(r)); };
+  afterEach(() => { for (const p of pages) p.close(); pages = []; });
+
+  it("1. choice full, a restored Mathlib document: the session boots init + full, with no restart", async () => {
+    const p = await open(INDEX_OPT, MATHLIB_DOC, { choice: "full", widen: false });
+    expect([p.session().snapshots, p.relay.status().phase, p.relay.stats.userRestarts]).toEqual([["init", "full"], "ready", 0]);
+  });
+
+  it("2. no choice, the same document: curated", async () => {
+    const p = await open(INDEX_OPT, MATHLIB_DOC, { choice: null, widen: false });
+    expect([p.session().snapshots, p.relay.status().phase]).toEqual([["init", "mathlib"], "ready"]);
+  });
+
+  it("3. choice full, an Init document: init alone; a Mathlib import is refused there, and a crash reboots onto full", async () => {
+    const p = await open(INDEX_OPT, INIT_DOC, { choice: "full", widen: false });
+    expect(p.session().snapshots).toEqual(["init"]);
+    await p.edit(MATHLIB_DOC);
+    expect(p.relay.status().phase).toBe("headerRefused");
+    await p.crash();
+    expect([p.session().snapshots, p.relay.status().phase]).toEqual([["init", "full"], "ready"]);
+  });
+
+  it("4. restart options carry no choice: once the imports change, a crash reboots on the policy's list", async () => {
+    const p = await open(INDEX_OPT, MATHLIB_DOC, { choice: null, widen: false });
+    p.relay.restart({ snapshots: ["init", "full"] });
+    await settle();
+    expect([p.session().snapshots, p.relay.status().phase]).toEqual([["init", "full"], "ready"]);
+    await p.edit(`import Mathlib.Tactic\n${BODY}`);
+    await p.crash();
+    expect([p.session().snapshots, p.relay.status().phase]).toEqual([["init", "mathlib"], "ready"]);
+  });
+});
+
+// HARDENING #100, the page's side: selfWiden (frontend/src/self-widen.ts) passes the visitor's choice to widenTarget, so
+// a light session under the library widens to it (from this browser's storage), and a refusal under a loaded entry's
+// roots never widens, whatever the choice (loaded roots come from the whole index: lib review #19).
+describe("the self-widen under the visitor's choice (HARDENING #100)", () => {
+  const INDEX = { ...STOCK_ROOTS, snapshots: [...STOCK_ROOTS.snapshots, entry("full", 2056 * MiB, { roots: [...LEGACY_UMBRELLA_ROOTS], label: "All of Mathlib (experimental)", optIn: true })] };
+  let pages: Array<ReturnType<typeof page>> = [];
+  const open = async (index: SnapshotIndex | null, text: string, options: { choice?: string | null; widen?: boolean } = {}) => {
+    const p = page(index, text, options);
+    pages.push(p);
+    await p.open();
+    return p;
+  };
+  const settle = async () => { for (let i = 0; i < 30; i += 1) await new Promise((r) => setImmediate(r)); };
+  afterEach(() => { for (const p of pages) p.close(); pages = []; });
+
+  it("1. choice full: a light session's refused Mathlib import widens to All of Mathlib", async () => {
+    const p = await open(INDEX, INIT_DOC, { choice: "full" });
+    expect(p.session().snapshots).toEqual(["init"]);
+    await p.edit(MATHLIB_DOC);
+    expect([p.widens, p.session().snapshots, p.relay.status().phase]).toEqual([["All of Mathlib (experimental)"], ["init", "full"], "ready"]);
+  });
+
+  it("2. no choice: the same refusal widens to curated Mathlib", async () => {
+    const p = await open(INDEX, INIT_DOC, { choice: null });
+    await p.edit(MATHLIB_DOC);
+    expect([p.widens, p.session().snapshots, p.relay.status().phase]).toEqual([["Mathlib"], ["init", "mathlib"], "ready"]);
+  });
+
+  it("3. choice full, but curated loaded by a restart: a module curated leaves out is refused, never widened (a loaded entry claims the root)", async () => {
+    const p = await open(INDEX, MATHLIB_DOC, { choice: "full" });
+    expect(p.session().snapshots).toEqual(["init", "full"]);
+    p.relay.restart({ snapshots: ["init", "mathlib"] });
+    await settle();
+    expect(p.session().snapshots).toEqual(["init", "mathlib"]);
+    await p.edit(`import Mathlib.CategoryTheory.Category.Basic\n${BODY}`);
+    expect([p.relay.status().phase, p.widens]).toEqual(["headerRefused", []]);
   });
 });
 

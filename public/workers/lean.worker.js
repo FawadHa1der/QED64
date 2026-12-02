@@ -1030,6 +1030,9 @@ function capabilities() {
     // request type by `requests.includes(type)` before using it.
     protocolRevision: WORKER_REVISION,
     requests: WORKER_REQUESTS,
+    // loadSnapshot's `stream: false` is honoured, a cached-only load (docs/EMBEDDING.md §7.4; HARDENING #100): an
+    // optional input an older worker ignores, so a page checks this field before it relies on it.
+    cachedOnlyLoads: true,
     ok:
       memory64 &&
       typeof SharedArrayBuffer === "function" &&
@@ -1876,6 +1879,10 @@ function compile(msg) {
 // short mid-read or is not a compacted region fails the load (`corrupt`),
 // and so does a read the browser itself throws on (classified by its
 // message, often `other`).
+//
+// A cached-only load (`input.stream === false`; docs/EMBEDDING.md §7.4, HARDENING #100: an opt-in entry, which the
+// page never streams) takes path 1 or fails before any fetch or allocation: SNAPSHOT_NOT_CACHED when there is no
+// region to read, SNAPSHOT_CACHE_BUSY when it is there but stayed held past RAW_BUSY.waitMs. It never takes path 2.
 
 async function snapshotCacheDir() {
   try {
@@ -1894,15 +1901,29 @@ async function rawOpenIsBusy(file, error, expectedBytes) {
   if (error && error.name === "NoModificationAllowedError") return true;
   try { return expectedBytes > 0 && (await file.getFile()).size === expectedBytes; } catch { return false; }
 }
+/** A cached-only load's miss (HARDENING #100): SNAPSHOT_NOT_CACHED when there is no region to read (no storage, not
+ * stored, the wrong size, unopenable at another size), SNAPSHOT_CACHE_BUSY when it is there at its size but stayed held
+ * past RAW_BUSY.waitMs. The page tells them apart: only the first means the region is gone. */
+function cachedOnlyMiss(code, what, why) {
+  return Object.assign(new Error(`cached-only load: ${what} ${why}; nothing was fetched`), { code });
+}
 /** Sync-readable RAW (inflated) snapshot region cache entry, or null.
  * browser64's audited finding: OPFS sync-handle reads land directly in the
  * wasm heap at near-memory speed (~1.5 GB in ~200 ms of read service) — a
- * warm boot from a raw cache skips gunzip AND every per-chunk JS buffer. */
-async function openRawSnapshot(rawKey, expectedBytes) {
+ * warm boot from a raw cache skips gunzip AND every per-chunk JS buffer.
+ * With `cachedOnly`, every miss throws its coded error (`cachedOnlyMiss`) instead of answering null. */
+async function openRawSnapshot(rawKey, expectedBytes, cachedOnly = false) {
+  const instead = cachedOnly ? "the load is cached-only, so it fails" : "streaming the snapshot instead";
   const dir = await snapshotCacheDir();
-  if (!dir || !rawKey) return null;
+  if (!dir || !rawKey) {
+    if (cachedOnly) throw cachedOnlyMiss("SNAPSHOT_NOT_CACHED", rawKey || "the region", "cannot be read: this browser's storage (OPFS) could not be opened");
+    return null;
+  }
   let file;
-  try { file = await dir.getFileHandle(rawKey); } catch { return null; } // not cached (NotFoundError): stream at once
+  try { file = await dir.getFileHandle(rawKey); } catch {
+    if (cachedOnly) throw cachedOnlyMiss("SNAPSHOT_NOT_CACHED", rawKey, "is not stored in this browser");
+    return null; // not cached (NotFoundError): stream at once
+  }
   const started = performance.now();
   let handle;
   for (let tries = 1; ; tries++) {
@@ -1912,10 +1933,14 @@ async function openRawSnapshot(rawKey, expectedBytes) {
       handle = await file.createSyncAccessHandle({ mode: "read-only" });
       break;
     } catch (error) {
-      if (!(await rawOpenIsBusy(file, error, expectedBytes))) return null;
+      if (!(await rawOpenIsBusy(file, error, expectedBytes))) {
+        if (cachedOnly) throw cachedOnlyMiss("SNAPSHOT_NOT_CACHED", rawKey, `could not be opened (${error && error.name}), and its size is not the ${expectedBytes} bytes the index says`);
+        return null;
+      }
       const waited = performance.now() - started;
       if (waited >= RAW_BUSY.waitMs) {
-        event(null, "log", { stream: "stderr", text: `[boot] raw cache busy: ${rawKey} was held by another tab or worker for ${Math.round(waited)} ms (${tries} tries, ${error && error.name}); streaming the snapshot instead` });
+        event(null, "log", { stream: "stderr", text: `[boot] raw cache busy: ${rawKey} was held by another tab or worker for ${Math.round(waited)} ms (${tries} tries, ${error && error.name}); ${instead}` });
+        if (cachedOnly) throw cachedOnlyMiss("SNAPSHOT_CACHE_BUSY", rawKey, `was held by another tab or worker for ${Math.round(waited)} ms (${tries} tries, ${error && error.name})`);
         return null;
       }
       await new Promise((resolve) => setTimeout(resolve, RAW_BUSY.retryMs));
@@ -1926,8 +1951,9 @@ async function openRawSnapshot(rawKey, expectedBytes) {
     // Stale (different bake) or torn — self-heal by discarding, and say so: a discard on every boot looked like a
     // slow network until it was logged (HARDENING #97).
     handle.close();
-    event(null, "log", { stream: "stderr", text: `[boot] raw cache discarded: ${rawKey} holds ${size} bytes, the index says ${expectedBytes}; streaming the snapshot instead` });
+    event(null, "log", { stream: "stderr", text: `[boot] raw cache discarded: ${rawKey} holds ${size} bytes, the index says ${expectedBytes}; ${instead}` });
     dir.removeEntry(rawKey).catch(() => {});
+    if (cachedOnly) throw cachedOnlyMiss("SNAPSHOT_NOT_CACHED", rawKey, `held ${size} bytes, not ${expectedBytes}, and was discarded`);
     return null;
   }
   return { handle, size };
@@ -1958,7 +1984,10 @@ async function loadSnapshot(msg) {
     fail(msg.requestId, new Error("Malformed loadSnapshot input."), "INVALID_MESSAGE", true);
     return;
   }
-  const { url, name, expectedBytes, cacheKey, runtime, transferBytes } = msg.input;
+  const { url, name, expectedBytes, cacheKey, runtime, transferBytes, stream } = msg.input;
+  // A cached-only load (`stream: false`; docs/EMBEDDING.md §7.4, HARDENING #100): an opt-in environment the page
+  // loads only from a complete raw region. Never fetched or inflated here; any other value, or none, keeps path 2.
+  const cachedOnly = stream === false;
   const safeName = String(name || "boot.snap").replace(/[^A-Za-z0-9._-]/g, "_");
   // Same origin only (HARDENING #57): a region is committed to this site's
   // cache under the key the index names and loaded on every later visit.
@@ -2013,7 +2042,9 @@ async function loadSnapshot(msg) {
   let endedEarly = null; // set when the network body ended short of its Content-Length
   try {
     const rawKey = cacheKey ? `${cacheKey}.raw` : null;
-    rawSource = rawKey ? await openRawSnapshot(rawKey, total) : null;
+    // Before the fetch and the region's allocation: a cached-only miss frees nothing and fetches nothing.
+    if (cachedOnly && !rawKey) throw cachedOnlyMiss("SNAPSHOT_NOT_CACHED", `snapshot '${safeName}'`, "names no cache key");
+    rawSource = rawKey ? await openRawSnapshot(rawKey, total, cachedOnly) : null;
     let response = null;
     if (!rawSource) {
       // Fail on HTTP status BEFORE allocating a multi-GB region, so a bad URL
@@ -2166,7 +2197,8 @@ async function loadSnapshot(msg) {
     }
     if (heapPtr !== null) { try { M._free(heapPtr); } catch { /* best effort */ } }
     // Whatever the decoder or the size check made of a short body, it was the transfer.
-    fail(msg.requestId, endedEarly || error, "SNAPSHOT_FAILED", true);
+    const missed = error && (error.code === "SNAPSHOT_NOT_CACHED" || error.code === "SNAPSHOT_CACHE_BUSY") ? error.code : null;
+    fail(msg.requestId, endedEarly || error, missed || "SNAPSHOT_FAILED", true); // a cached-only miss keeps its code (HARDENING #100)
   } finally {
     if (prevSinkRef) sink = prevSinkRef.sink;
     if (state === "compiling") state = "ready";

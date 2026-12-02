@@ -164,3 +164,34 @@ Differential half, on `work/slim-stress-436.lean`: the 4.35 file plus `cases'` a
 - The `cases'` and `induction'` proofs elaborate without a message on both sides.
 
 Repeat this audit at every Mathlib pin.
+
+## The whole-Mathlib entry (`full`, HARDENING #100)
+
+`full` is baked from slim trees too: lean-core, mathlib-essential,
+mathlib-game-extra and mathlib-rest, 11,546 modules at fc4f59e in Phase 0's
+bake, with far more `import all` edges than curated's.
+`pipeline/release/adopt-full.sh` runs its audit itself at every pairing that
+serves it:
+- the static half: `olean-imports --audit --edges-out`;
+- a coverage check: every importer beyond curated, Init/Std/Lean/Lake ones
+  included, must be listed on an `-- importer:` line of
+  `tests/fixtures/full-edges.lean`, or the step drops `full` (an empty edge
+  list too). It checks the list, not the cases: an importer no case reaches
+  is listed with `(no case: <why>)`, and the step prints how many are listed
+  and how many have a case. It is per importer, so a new edge of a listed
+  importer shows only in the edge count: compare `full-edges.tsv` with the
+  previous pairing's;
+- the differential on the region visitors load: `snapshot-probe --via-mem` on
+  `full.snap` against a fresh import of the fat tree, both on one probe whose
+  header is the entry's own (`import QED64.Essential`, `import Mathlib`), with
+  the bodies of `full-edges.lean` and `slim-stress.lean`, and the region's
+  module count. Both must print an error on each line the fixtures mark
+  `-- expect: error` (at fc4f59e, `decide` stuck at `Nat.bitwise` and at
+  `Nat.toDigits`) and on no other line, and no unknown name: two arms that
+  agree on a case that stopped elaborating prove nothing.
+
+Phase 0 (fc4f59e on e4ef493 with stage2 oleans, a measurement): 340
+`import all` edges, 46 outside Init/Std/Lean/Lake, 30 of them new in 17
+importers beyond curated. Two fresh imports printed identical messages, and so
+did the region with its scope. Record each Mathlib pin's numbers below, as for
+curated.

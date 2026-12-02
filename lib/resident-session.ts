@@ -13,11 +13,11 @@
 // environment passes its own snapshot map and a tighter memory cap). The
 // header text the policy reads is the document this session will serve:
 // the initial text at first boot, the relay's last full text on a reboot.
-import { downloadBeforeBoot, loadSnapshotForBoot, noteBootNetworkFailure, refuseUnpairedSnapshot, type Qed64Artifacts, type Qed64Session, type StatusSink } from "./qed64-boot";
+import { downloadBeforeBoot, loadSnapshotForBoot, noteBootNetworkFailure, refuseUncachedOptIn, refuseUnpairedSnapshot, type Qed64Artifacts, type Qed64Session, type StatusSink } from "./qed64-boot";
 import type { RelaySession, RestartOptions } from "./lsp-relay";
-import { LeanSession, memoryCandidates, type JsonRpcMessage, type WorkerStatus } from "./client";
+import { LeanSession, memoryCandidates, type Capabilities, type JsonRpcMessage, type WorkerStatus } from "./client";
 import { deathCause, failureCauseOf, stageOfWorkerPhase, ENGINE_STACK_OVERFLOW, WORKER_DEP_MISMATCH, type BootStage, type FailureCause } from "./failure";
-import { LEGACY_UMBRELLA_ROOTS, RUNTIME_MAXIMUM_BYTES, chooseSnapshots, coversModule, initialBytesForEntries, maximumBytesForEntries, type SnapshotIndex } from "./snapshots";
+import { BASE_SNAPSHOTS, LEGACY_UMBRELLA_ROOTS, RUNTIME_MAXIMUM_BYTES, chooseSnapshots, coversModule, initialBytesForEntries, isOptIn, maximumBytesForEntries, type SnapshotIndex } from "./snapshots";
 import { CANCELLED, createEditCoalescer, DEFAULT_EDIT_COALESCE_MS, type BackPressureEvent, type BackPressureOptions, type EditCoalescer } from "./edit-coalescer";
 
 const MiB = 1048576;
@@ -89,7 +89,8 @@ export interface ResidentHost {
    * docs/EMBEDDING.md §7.3, §7.4) before this session's Lean worker streams
    * the region itself. Default PREFETCH_SILENCE_MS (3 min); 0 does not wait
    * for the writer (the worker's read of a finished region still retries a
-   * busy handle for about 3 s, docs/EMBEDDING.md §7.4). */
+   * busy handle for about 3 s, docs/EMBEDDING.md §7.4). An opt-in entry never
+   * waits for a writer: its load reads storage or fails (docs/EMBEDDING.md §7.4). */
   busyWaitMs?: number;
   /** Lean options for the FileWorker, `name=value` ("autoImplicit=false"), applied on EVERY boot like `files`;
    * never through RestartOptions, which the relay forgets when the header changes (docs/EMBEDDING.md §7.3). Merged
@@ -174,11 +175,15 @@ export const EDITOR_POLICY: ResidentPolicy = {
  * ceiling DEFAULT_MAXIMUM_BYTES, raised to the largest `maximumBytes` a loaded
  * entry declares (§8 "Caps", HARDENING #99). On an index without `roots` or
  * `maximumBytes` this decides exactly as EDITOR_POLICY (the entry named
- * `mathlib` serves the umbrella roots); without an index, it IS EDITOR_POLICY. */
-export function makeEditorPolicy(index: SnapshotIndex | null): ResidentPolicy {
+ * `mathlib` serves the umbrella roots); without an index, it IS EDITOR_POLICY.
+ * With `choice`, the name of a choosable opt-in entry the visitor chose (§8 "Opt-in entries"), headers boot that
+ * entry wherever it covers them, in place of the entries it shadows; the commit and the ceiling still read `index` by
+ * the names a session loads, whatever chose them. The choice lives here, not in RestartOptions: the relay forgets
+ * those when the imports change or the breaker trips. A choice that names no choosable opt-in entry changes nothing. */
+export function makeEditorPolicy(index: SnapshotIndex | null, choice: string | null = null): ResidentPolicy {
   if (!index) return EDITOR_POLICY;
   return {
-    snapshotsFor: (headerText) => chooseSnapshots(index, importedModulesOf(headerText)),
+    snapshotsFor: (headerText) => chooseSnapshots(index, importedModulesOf(headerText), BASE_SNAPSHOTS, choice),
     initialBytesFor: (_header, snapshots) => initialBytesForEntries(index, snapshots),
     maximumBytes: DEFAULT_MAXIMUM_BYTES,
     maximumBytesFor: (_header, snapshots) => maximumBytesForEntries(index, snapshots),
@@ -351,6 +356,14 @@ export class ResidentSession implements RelaySession {
       const cause = refuseUnpairedSnapshot(a, name, ui);
       if (cause) throw Object.assign(new Error(`snapshot '${name}' failed to load`), { cause });
     }
+    // HARDENING #100: an opt-in entry boots only from a complete raw region (docs/EMBEDDING.md §7.4 "Cached-only
+    // loads"), checked here, before any download and before the runtime commits memory. A session never downloads or
+    // streams one: only the visitor's click does (prefetchRaw's `optIn`). A stored region whose size this page cannot
+    // read now passes: it may be held, not gone, and the worker's open decides it (a bounded wait while it is held).
+    for (const name of this.snapshots) {
+      const cause = await refuseUncachedOptIn(a, name, ui);
+      if (cause) throw Object.assign(new Error(`snapshot '${name}' failed to load`), { cause });
+    }
     // The previous boot of this page failed with a network-kind cause
     // (HARDENING #63): download each pre-open snapshot the cache lacks BEFORE
     // the runtime, and reject with the download's network cause before any
@@ -370,6 +383,17 @@ export class ResidentSession implements RelaySession {
       else if (r) throw Object.assign(new Error(`snapshot '${name}' failed to load`), { cause: r });
     }
     this.#bootStage = "runtime";
+    // HARDENING #100: a worker older than cached-only loads ignores `stream: false` and would stream an opt-in region.
+    // Ask this session's fresh worker before its runtime commits a byte (an opt-in commit is gigabytes, lib #15), and
+    // refuse an older one as the stale page it is, as R3's guard below refuses one that ignored leanOptions. The relay's
+    // replacement session loads the current scripts.
+    const cachedOnly = this.snapshots.filter((n) => { const e = a.snapshots?.snapshots.find((s) => s.name === n); return e !== undefined && isOptIn(e); });
+    if (cachedOnly.length > 0) {
+      const caps = await this.lean.request<Capabilities>("capabilities");
+      if (caps?.cachedOnlyLoads !== true) {
+        throw Object.assign(new Error(`lean.worker.js cannot load ${cachedOnly.join(", ")} from this browser's storage only: the served worker scripts predate cached-only loads (a deploy mixed versions; reload)`), { code: WORKER_DEP_MISMATCH });
+      }
+    }
     // The device-derived reservation ladder under the cap; a cap below every
     // rung becomes the sole candidate, so a small cap never yields an empty
     // ladder (which would make boot fail instead of reserving less).

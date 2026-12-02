@@ -97,6 +97,24 @@ describe("checkLiveSnapshots", () => {
     expect(r.lines.at(-1)).toBe(`deploy-guard: OK 2 snapshot(s) live on ${origin}`);
   });
 
+  test("an opt-in entry (HARDENING #100) gets no exemption", async () => {
+    const FULL = "/snapshots/full.00112233445566aa.snapz";
+    const three = () => indexFile({ schema: "qed64.snapshot-index/v1", snapshots: [
+      entry("init", INIT, 1000), entry("mathlib", MATHLIB, 5000), { ...entry("full", FULL, 9000), roots: ["Mathlib"], optIn: true },
+    ] });
+    answers.set(INIT, { statuses: [200], length: 1000 });
+    answers.set(MATHLIB, { statuses: [200], length: 5000 });
+    answers.set(FULL, { statuses: [200], length: 9000 });
+    const r = await check(three());
+    expect(r.ok, r.lines.join("\n")).toBe(true);
+    expect(seen.map((s) => s.path)).toEqual([INIT, MATHLIB, FULL]);
+    answers.delete(FULL);
+    seen.length = 0;
+    const missing = await check(three());
+    expect(missing.ok).toBe(false);
+    expect(missing.lines.at(-1)).toContain(FULL);
+  });
+
   test("the size is transfer, else bytes", async () => {
     const noTransfer = { ...entry("init", INIT, 1000), transfer: undefined, bytes: 777 };
     answers.set(INIT, { statuses: [200], length: 777 });

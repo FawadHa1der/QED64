@@ -21,7 +21,9 @@ export type BootStep = "check" | "download" | "inflate" | "commit" | "verify" | 
  * region the loader refuses), or a runtime chunk came with a Content-Encoding
  * (refused on its response headers, before the body is read);
  * unpaired: a snapshot of another runtime build; oom: an
- * allocation or memory reservation failed; storage: OPFS/quota; stale: the
+ * allocation or memory reservation failed; storage: OPFS/quota, or a
+ * cached-only load that found no usable region (SNAPSHOT_NOT_CACHED,
+ * SNAPSHOT_CACHE_BUSY); stale: the
  * site was updated under this page (its worker scripts are of another
  * revision than each other: WORKER_DEP_MISMATCH; or a lazily imported chunk of
  * its own bundle is gone) — reload the page; other: the
@@ -54,6 +56,7 @@ export function failureKindOf(code: string | undefined, message: string): Failur
   if (code === "SNAPSHOT_UNPAIRED" || /was baked for runtime/.test(message)) return "unpaired";
   if (code === "SNAPSHOT_URL_REFUSED" || /SNAPSHOT_URL_REFUSED/.test(message)) return "other";
   if (code === "SNAPSHOT_NOT_IN_INDEX") return "missing";
+  if (code === SNAPSHOT_NOT_CACHED || code === SNAPSHOT_CACHE_BUSY) return "storage"; // a cached-only load (HARDENING #100): the code beats the words
   if (code === "RUNTIME_MANIFEST_MISMATCH") return "corrupt"; // a manifest whose buildId is not the id of its own lean.wasm, or whose schema, file encoding or v2 part sizes the worker does not read (M3)
   const status = httpStatusOf(message);
   // The server does not have it (or will not give it): 404/410 and every other
@@ -83,6 +86,14 @@ export const TRANSFER_ENDED_EARLY = /\bthe transfer of .+ ended early\b/;
  * `stale`: the relay's replacement worker loads the new scripts and usually
  * serves again, but under this page's older bundle — reload the page. */
 export const WORKER_DEP_MISMATCH = "WORKER_DEP_MISMATCH";
+/** A cached-only snapshot load (an opt-in entry, docs/EMBEDDING.md §7.4 "Cached-only loads"; HARDENING #100) found no
+ * region to read: not stored, the wrong size (discarded first), unopenable at a size other than the index's, no
+ * OPFS, or no cache key. Nothing was fetched. Kind `storage`. A page may treat the region as gone. */
+export const SNAPSHOT_NOT_CACHED = "SNAPSHOT_NOT_CACHED";
+/** A cached-only snapshot load found the region at its size but could not open it within the worker's busy bound
+ * (about 3 s): another tab or worker held it, or the browser refused the open. Nothing was fetched. Kind `storage`.
+ * Not "gone": the region may still be good, and the relay's reboot retries it. */
+export const SNAPSHOT_CACHE_BUSY = "SNAPSHOT_CACHE_BUSY";
 /** The refusal's own words (lean.worker.js checkSibling), for the same throw's
  * uncaught error event, which carries the message but no code; and the
  * browser's words for a lazily imported chunk of the page's own bundle (Vite's

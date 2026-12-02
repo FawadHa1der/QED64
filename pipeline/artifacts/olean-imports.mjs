@@ -20,10 +20,12 @@
 //               oleanImports(bytes)        → sorted unique module names | null
 //               oleanExtEntryCounts(bytes) → { constNames, entries: { <extension>: count } } | null
 //               (null = not a region this reader understands; callers decide)
-// As a CLI:     node pipeline/artifacts/olean-imports.mjs --audit <olean tree>
+// As a CLI:     node pipeline/artifacts/olean-imports.mjs --audit <olean tree> [--edges-out <file>]
 //               the `import all` edges of a tree — the static half of the
 //               slim-bake audit (docs/SERVER-SLIM-REBAKE.md): `import all M`
 //               needs M.olean.private, which a slim tree does not have.
+//               --edges-out also writes every `import all` edge, `<importer>\t<imported>` per line, sorted by
+//               byte order (temp file, then rename): adopt-full.sh's input (HARDENING #100).
 //               node pipeline/artifacts/olean-imports.mjs --entries <olean file>
 //               one line, `entries of <file>: <JSON of oleanExtEntryCounts>`.
 
@@ -166,13 +168,19 @@ if (invokedDirectly) {
     return i >= 0 && process.argv[i + 1] ? path.resolve(process.argv[i + 1]) : null;
   };
   if (process.argv.includes("--audit") && process.argv.includes("--entries")) {
-    console.error("usage: olean-imports.mjs (--audit <olean tree> | --entries <olean file>)");
+    console.error("usage: olean-imports.mjs (--audit <olean tree> [--edges-out <file>] | --entries <olean file>)");
+    process.exit(2);
+  }
+  // --edges-out (HARDENING #100): with --audit only, a value, and a directory that exists; checked before any work.
+  const edgesOut = process.argv.includes("--edges-out") ? valueOf("edges-out") : null;
+  if (process.argv.includes("--edges-out") && (process.argv.includes("--entries") || !edgesOut || !fs.existsSync(path.dirname(edgesOut)))) {
+    console.error("usage: olean-imports.mjs (--audit <olean tree> [--edges-out <file>] | --entries <olean file>)");
     process.exit(2);
   }
   if (process.argv.includes("--entries")) {
     const file = valueOf("entries");
     if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
-      console.error("usage: olean-imports.mjs (--audit <olean tree> | --entries <olean file>)");
+      console.error("usage: olean-imports.mjs (--audit <olean tree> [--edges-out <file>] | --entries <olean file>)");
       process.exit(2);
     }
     const counts = oleanExtEntryCounts(fs.readFileSync(file));
@@ -185,7 +193,7 @@ if (invokedDirectly) {
   }
   const tree = valueOf("audit");
   if (!tree || !fs.existsSync(tree)) {
-    console.error("usage: olean-imports.mjs (--audit <olean tree> | --entries <olean file>)");
+    console.error("usage: olean-imports.mjs (--audit <olean tree> [--edges-out <file>] | --entries <olean file>)");
     process.exit(2);
   }
   const files = walkOleans(tree).sort();
@@ -196,6 +204,13 @@ if (invokedDirectly) {
     const entries = oleanImportEntries(fs.readFileSync(file));
     if (!entries) { unreadable += 1; continue; }
     for (const e of entries) if (e.importAll) edges.push({ importer, imported: e.module });
+  }
+  if (edgesOut) {
+    // Every edge, one line each, sorted by byte order: the whole list the printed summary caps at 40 (adopt-full.sh).
+    const lines = edges.map(({ importer, imported }) => `${importer}\t${imported}\n`).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+    const tmp = `${edgesOut}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, lines.join(""));
+    fs.renameSync(tmp, edgesOut);
   }
   const byLibrary = {};
   for (const { importer } of edges) {

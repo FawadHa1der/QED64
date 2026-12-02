@@ -519,6 +519,51 @@ describe("adopt-release.sh: its own work dirs, the URL record and the patch orde
     expect(empty.stdout).toMatch(/umbrella: .*Essential\.olean is absent or empty/);
   });
 
+  test("full_warning (HARDENING #100): silent unless the served index serves an opt-in entry; then one WARNING with adopt-full.sh's stage and promote for this pairing; adopt-release never runs adopt-full", () => {
+    const fn = spawnSync("sed", ["-n", "/^full_warning()/,/^}$/p", script], { encoding: "utf8" }).stdout;
+    expect(fn).toMatch(/^full_warning\(\)/);
+    const DIG = `sha256:${"ab".repeat(32)}`;
+    let n = 0;
+    const warn = (index: unknown, fromDir = "1") => {
+      const SERVED = path.join(tmp, `fw-served-${n++}`);
+      fs.mkdirSync(path.join(SERVED, "snapshots"), { recursive: true });
+      if (index !== null) fs.writeFileSync(path.join(SERVED, "snapshots/index.json"), JSON.stringify(index));
+      return spawnSync("bash", ["-c", `${fn}\nfull_warning`], {
+        encoding: "utf8", env: { ...process.env, SERVED, ID, DIG, FROMDIR: fromDir, SRC: "/rel", PUB: "/pub", T: "/tools" },
+      });
+    };
+    for (const index of [null, { snapshots: [{ name: "init" }, { name: "mathlib" }] }]) {
+      const r = warn(index);
+      expect([r.status, r.stdout, r.stderr], JSON.stringify(index)).toEqual([0, "", ""]);
+    }
+    const served = (optIn: unknown) => ({ snapshots: [{ name: "init" }, { name: "mathlib" }, { name: "full", optIn }] });
+    const r = warn(served(true));
+    expect(r.status).toBe(0);
+    expect(r.stdout.startsWith(" WARNING: the served index serves All of Mathlib (full), and /pub/snapshots/index.json does not: step 3 would remove it\n")).toBe(true);
+    const stage = `pipeline/release/adopt-full.sh --stage --id ${ID} --digest ${DIG} --from-dir /rel --public /pub --tools /tools`;
+    const promote = `pipeline/release/adopt-full.sh --promote --id ${ID} --digest ${DIG} --public /pub`;
+    expect(r.stdout).toContain(`MIN_FREE_GB=16 <the host lock script> qed64-adopt-full-stage ${stage}\n`);
+    expect(r.stdout).toContain(`MIN_FREE_GB=16 <the host lock script> qed64-adopt-full-promote ${promote}\n`);
+    expect(r.stdout.endsWith("Landing without it needs the user's OK.\n")).toBe(true);
+    // the key's presence, as isOptIn reads it; a URL source is --from
+    expect(warn(served("yes")).stdout).toBe(r.stdout);
+    expect(warn(served(true), "0").stdout).toContain(stage.replace("--from-dir /rel", "--from /rel"));
+    // Source text: one definition and one call, on a line of its own after step 0's text and its EOF, before step 1.
+    const text = fs.readFileSync(script, "utf8");
+    expect(text.match(/full_warning/g)).toHaveLength(2);
+    const lines = text.split("\n");
+    const call = lines.indexOf("full_warning");
+    const step0 = lines.indexOf("       both outputs there and take it to the user (the fat-bake fallback went with the fat snapshot).");
+    expect(step0).toBeGreaterThan(0);
+    expect([lines[step0 + 1], call]).toEqual(["EOF", step0 + 2]);
+    expect(lines.indexOf(" 1. cp $W/release/release.json toolchain/lean4-wasm64-release.json")).toBeGreaterThan(call);
+    // adopt-release never runs adopt-full: its commands appear only inside the function's text
+    expect(text.split("adopt-full.sh --stage").length - 1).toBe(1);
+    expect(text.split("adopt-full.sh --promote").length - 1).toBe(1);
+    expect(fn).toContain("adopt-full.sh --stage");
+    expect(fn).toContain("adopt-full.sh --promote");
+  });
+
   test("patch_ge orders kernel patches like comparePatchIds: NNNN by number, then the suffix (\"\" first)", () => {
     const fn = spawnSync("sed", ["-n", "/^patch_ge()/,/; }$/p", script], { encoding: "utf8" }).stdout;
     expect(fn).toMatch(/^patch_ge\(\)/);

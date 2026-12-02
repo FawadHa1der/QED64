@@ -148,7 +148,7 @@ export const SPECS = {
     npm: "bake:snapshot",
     tier: 1,
     node: "node",
-    synopsis: "bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <dir>] [--lib <olean tree>] [--reserve <bytes>] [--work <dir>] [--out <dir>] [--roots <A,B,…>] [--label <text>] [--initial-bytes <bytes>] [--maximum-bytes <bytes>] [--entry-fields <json object>] [--allow-legacy-imports] [--runner <script>] [--stable-ms <ms>] [--quiet-ms <ms>] [--give-up-ms <ms>]",
+    synopsis: "bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <dir>] [--lib <olean tree>] [--reserve <bytes>] [--work <dir>] [--out <dir>] [--roots <A,B,…>] [--label <text>] [--initial-bytes <bytes>] [--maximum-bytes <bytes>] [--opt-in] [--entry-fields <json object>] [--allow-legacy-imports] [--runner <script>] [--stable-ms <ms>] [--quiet-ms <ms>] [--give-up-ms <ms>]",
     summary: "Bake an environment snapshot with the exact wasm64 runtime under Node: the runner, which never exits by itself, is stopped once <work>/<name>.snap is complete; gzip it content-addressed into the staging dir and upsert its index entry (docs/SNAPSHOT-INDEX.md); the index's per-build copy index.<buildId>.json is written beside it with the same bytes.",
     flags: [
       { name: "name", value: "<name>", default: "init", doc: "snapshot name, a letter or digit then letters, digits, '.', '_' or '-': <work>/<name>.snap, <name>.<digest16>.snapz and the index entry" },
@@ -162,7 +162,8 @@ export const SPECS = {
       { name: "label", value: "<text>", default: "none", doc: "the entry's human name for the page's pill and boot card" },
       { name: "initial-bytes", value: "<bytes>", default: "none (2 GiB with a non-base entry)", doc: "initial Memory64 commit when the entry is loaded" },
       { name: "maximum-bytes", value: "<bytes>", default: "none (the editor's 6 GiB)", doc: "the reservation ceiling of a session that loads the entry (HARDENING #99): a positive whole number of 64 KiB pages in bytes, at most 17179869184 (16 GiB, the runtime's declared maximum); declare a ladder rung (8, 12 or 16 GiB) on the heavy entry, never on the base (init), which every session loads; the editor's policy raises its 6 GiB to it, never lowers it" },
-      { name: "entry-fields", value: "<json object>", default: "none", doc: "more entry fields after the core keys and roots/label/initialBytes/maximumBytes, in the object's order; refused: not a JSON object, a core key, roots/label/initialBytes/maximumBytes (their flags validate them), and the reserved raw, lib and bakedBy (docs/SNAPSHOT-INDEX.md)" },
+      { name: "opt-in", doc: "mark the entry opt-in (optIn: true; docs/EMBEDDING.md §8 \"Opt-in entries\", HARDENING #100): no page boots, widens to or downloads it unless the visitor chose it, and a session loads it only from the browser's storage; needs --roots; refused for --name init, which every session loads" },
+      { name: "entry-fields", value: "<json object>", default: "none", doc: "more entry fields after the core keys and roots/label/initialBytes/maximumBytes/optIn, in the object's order; refused: not a JSON object, a core key, roots/label/initialBytes/maximumBytes/optIn (their flags validate them), and the reserved raw, lib and bakedBy (docs/SNAPSHOT-INDEX.md)" },
       { name: "allow-legacy-imports", doc: "sets QED64_ALLOW_LEGACY_IMPORTS=1 for the runner (an inherited QED64_ALLOW_LEGACY_IMPORTS does the same); no effect: wasm runtimes load legacy non-module packages without it (patch 0030), and from kernel 0045 on no runtime reads the variable; kept for callers that pass it" },
       { name: "runner", value: "<script>", default: "$QED64_RUNNER, else QED64's own pipeline/snapshot/node-runner.mjs (not deprecated)", doc: "the runner script, spawned as <this node> --stack-size=8192 <script> --work <dir> --artifact <dir> [--lib <tree>] -- …, and QED64's own node-runner.mjs (by realpath) only with --exit-with-parent --parent-pid <this bake's pid> first; a relative path resolves against the cwd" },
       { name: "stable-ms", value: "<ms>", default: "5000", doc: "the poll interval: the bake is done once <work>/<name>.snap has the same size at two polls this far apart; the runner is then stopped" },
@@ -173,7 +174,7 @@ export const SPECS = {
     exits: {
       0: "baked: the .snap complete, compressed, and the index upserted (the runner is stopped once its .snap is complete); NOT yet a verdict on Lean messages: a failure line adds the notice WARNING and a verdict line, and exits 1 after one downstream re-pin (D6)",
       1: "after the bake started: the runner exited non-zero, was killed by a signal this bake did not send or could not start; no .snap was produced (a failure line and then --quiet-ms of quiet, or nothing complete within --give-up-ms); the .snap is not one whole v3 region (not-a-region: nothing compressed or indexed, the .snap kept in --work); compressing failed; or the index could not be written (unreadable, corrupt, foreign or unpaired under the lock, its lock held past the wait, or a failed write): a written .snapz is kept and its entry printed (unindexed entry <json>)",
-      2: "refused before the runner: no --artifact, --out or --work and its variable unset; no lean.wasm under the artifact, --out inside public/, an index paired with another runtime or with none, a malformed --roots, --initial-bytes, --maximum-bytes, --stable-ms, --quiet-ms or --give-up-ms, a --runner (or QED64_RUNNER) script that does not exist, an unreadable or corrupt index.json (only a missing one is a new index), a bad --name or --entry-fields, a --lib that is not a directory, or a <work>/.bake.lock that is held or cannot be created",
+      2: "refused before the runner: no --artifact, --out or --work and its variable unset; no lean.wasm under the artifact, --out inside public/, an index paired with another runtime or with none, a malformed --roots, --initial-bytes, --maximum-bytes, --stable-ms, --quiet-ms or --give-up-ms, --opt-in without --roots or for --name init, a --runner (or QED64_RUNNER) script that does not exist, an unreadable or corrupt index.json (only a missing one is a new index), a bad --name or --entry-fields, a --lib that is not a directory, or a <work>/.bake.lock that is held or cannot be created",
       129: "SIGHUP received before the index was written: forwarded to the runner (SIGKILL 10 s later), no index write",
       130: "SIGINT, likewise",
       143: "SIGTERM, likewise",
@@ -552,10 +553,11 @@ export const SPECS = {
     npm: null,
     tier: 1,
     node: "node",
-    synopsis: "olean-imports.mjs (--audit <olean tree> | --entries <olean file>)",
-    summary: "--audit: the `import all` edges of an olean tree, by importing library: the static half of the slim-bake audit (`import all M` needs M.olean.private, which a slim tree lacks). --entries: one .olean's ModuleData entry counts (constant names; entries per environment extension) as one line of JSON. As a module it exports oleanImportEntries / oleanImports / oleanExtEntryCounts.",
+    synopsis: "olean-imports.mjs (--audit <olean tree> [--edges-out <file>] | --entries <olean file>)",
+    summary: "--audit: the `import all` edges of an olean tree, by importing library: the static half of the slim-bake audit (`import all M` needs M.olean.private, which a slim tree lacks). --entries: one .olean's ModuleData entry counts (constant names; entries per environment extension) as one line of JSON. With --edges-out, every edge also goes to a file. As a module it exports oleanImportEntries / oleanImports / oleanExtEntryCounts.",
     flags: [
       { name: "audit", value: "<olean tree>", doc: "the tree to audit (every *.olean under it)" },
+      { name: "edges-out", value: "<file>", doc: "with --audit: also write every `import all` edge of the tree to <file>, one <importer>\\t<imported> line each, sorted by byte order (a temp file, then a rename; its directory must exist); stdout is unchanged; refused with --entries (HARDENING #100: adopt-full.sh reads it)" },
       { name: "entries", value: "<olean file>", doc: "print the file's ModuleData entry counts instead (one JSON line)" },
     ],
     required: [["audit", "entries"]],
@@ -563,7 +565,7 @@ export const SPECS = {
     exits: {
       0: "audited, or the entry counts printed",
       1: "audited, but some .olean files had no readable import table; or the --entries file has no readable ModuleData",
-      2: "usage: neither --audit nor --entries, both, or the tree or file does not exist",
+      2: "usage: neither --audit nor --entries, both, or the tree or file does not exist; --edges-out with --entries, without a value, or in a directory that does not exist",
     },
     markers: [
       { id: "summary", stream: "stdout", prefix: true, template: ["import-all audit of ${tree}: ${files.length} modules, ${edges.length} \\`import all\\` edge(s)"],

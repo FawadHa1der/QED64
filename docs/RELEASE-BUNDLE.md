@@ -321,6 +321,14 @@ checks: every listed pack is the record's, and every tree but
 `core-lib-slim` carries exactly the umbrella files the top lists (a fat tree
 also `.olean.private`).
 
+The opt-in entry `full` (HARDENING #100) has no tree in `baseTree.trees`
+(decided 2026-12-01: no consumer reads one). Its tree is lean-core,
+mathlib-essential, mathlib-game-extra and mathlib-rest, each `unpack --slim`ed
+from the record's manifests in that order, plus the umbrella files
+`lib-tree-slim` lists: what `pipeline/release/adopt-full.sh` builds
+(docs/REBUILD.md §3c). `snapshots.entries` describes `full` like any entry; no
+field records `optIn`, and the index's own digest covers it.
+
 ## Garbage collection (not decided)
 
 `upload-artifacts.sh` uses `rclone copy`, never `sync`, so R2 only grows. Every

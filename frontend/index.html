@@ -33,6 +33,20 @@
     #pageactions[hidden] { display: none; }
     #pageactions button { white-space: nowrap; cursor: pointer; }
     #pageactions button:hover { color: #fff; }
+    /* The library chip (library-settings.ts; HARDENING #100): a gear after Copy link. Hidden in the markup; main.ts shows
+       it on the plain page while the served index offers an opt-in library. Its name shows only while that library is in
+       use, amber (#e2a63d on #262a3d: 6.6:1), and never at 720 px or less, where a dot after the gear stands for it
+       (below): the state is never colour alone. Forced colours drop the amber, so there its border is double as well.
+       Its own display needs a [hidden] rule. */
+    #librarybtn { display: inline-flex; align-items: center; gap: 5px; }
+    #librarybtn[hidden] { display: none; }
+    #librarybtn svg { width: 13px; height: 13px; flex: none; }
+    #librarybtn.optin { color: #e2a63d; border-color: #e2a63d; }
+    #librarybtn.optin:hover { color: #f2c46d; }
+    #librarybtn:focus-visible { outline: 2px solid #8da0ff; outline-offset: 2px; }
+    @media (forced-colors: active) { #librarybtn.optin { border-style: double; border-width: 3px; } }
+    /* Visually hidden but read (the #pstatus technique): never display:none, which would drop it from the name. */
+    .vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     #pill {
       /* min-width 13ch, not auto: a long label ends in an ellipsis (its whole text is the tooltip) instead of widening
          the bar, and the short ones (`ready`, `elaborating`) keep their room in a crowded bar, where the title gives way. */
@@ -40,9 +54,12 @@
       background: #262a3d; border: 1px solid #3a3f58; border-radius: 999px;
       padding: 3px 12px; font: 12px ui-monospace, monospace; max-width: 55%;
     }
+    /* Green at `ready` only, amber while something runs, red when nothing runs and the file is not checked (a halted
+       checker, a refused import, a failed start; main.ts `idle`). The label says it too, so it is never colour alone. */
     #pill .dot {
       width: 8px; height: 8px; border-radius: 50%; background: #52c47b; flex: none;
     }
+    #pill.stopped .dot { background: #e5604f; }
     #pill.busy .dot { background: #e2a63d; animation: pulse 1s ease-in-out infinite; }
     @keyframes pulse { 50% { opacity: .3; } }
     #pill #ptext { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -93,6 +110,11 @@
       #editor, #infoview { flex: 1 1 50%; min-height: 0; }
       #splitter { display: none; }
       #infoview { border-left: 0; border-top: 1px solid rgba(128, 128, 128, .35); }
+      /* The chip is icon-only here; its name stays in the accessible name (clip, never display:none). While a library is
+         in use a dot (U+25CF) follows the gear: not colour, and text, which forced colours keep. The chip's aria-label
+         is its name, so the dot is not read. */
+      #librarybtn #libraryname { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+      #librarybtn.optin::after { content: "\25CF"; font-size: 9px; line-height: 1; }
     }
     #boot {
       position: absolute; inset: 0; z-index: 10; display: flex;
@@ -156,11 +178,16 @@
       margin-top: 14px; padding: 7px 18px; border-radius: 6px; border: 1px solid #4664ee;
       background: #fff; color: #4664ee; font: 13px system-ui, sans-serif; cursor: pointer;
     }
+    /* A failed boot under the library also offers curated (HARDENING #100); no display here, so [hidden] works. */
+    #bootcurated {
+      margin-top: 14px; margin-left: 8px; padding: 7px 18px; border-radius: 6px; border: 1px solid #4664ee;
+      background: #fff; color: #4664ee; font: 13px system-ui, sans-serif; cursor: pointer;
+    }
     #boot.away { display: none; }
     /* UX B1.1: a browser without Memory64 (Safari, iOS) gets only the advice; the download note, the bar, the
        checklist and a Reload cannot help it, and the address bar already holds the link to open elsewhere. */
     #bootcard.unsupported #bootnote, #bootcard.unsupported #bootbar, #bootcard.unsupported #bootstages,
-    #bootcard.unsupported #bootreload { display: none; }
+    #bootcard.unsupported #bootreload, #bootcard.unsupported #bootcurated { display: none; }
     /* The share-link gate (main.ts sharedLinkGate; HARDENING #77): built only
        when the URL carries #code=/#codez=; centered over the page and the boot
        card (#boot is z-index 10 inside #split; the top bar keeps the boot
@@ -188,6 +215,49 @@
     #sharedlink #sharedlink-more { padding: 2px 8px; font-size: 12px; }
     #sharedlink #sharedlink-open { background: #4664ee; color: #fff; }
     #sharedlink-actions { display: flex; gap: 8px; margin-top: 10px; }
+    /* The library note (library-settings.ts; HARDENING #100): under the bar, until dismissed. Light in either OS scheme,
+       like the boot card (#7a4b00 on #fff6e5: 6.9:1). It wraps when narrow: its text keeps 16em (or the whole width),
+       its buttons go to the next line, none wider than the note, and the × stays at the right. So the text never
+       squeezes to a column of words, and the page never scrolls sideways. Its own display needs a [hidden] rule. */
+    #librarynote { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 5px 12px; background: #fff6e5;
+      color: #7a4b00; border-bottom: 1px solid #e8c98a; font: 13px/1.4 system-ui, sans-serif; }
+    #librarynote[hidden] { display: none; }
+    #librarynote-text { flex: 1 1 16em; min-width: 0; }
+    #librarynote button { flex: none; max-width: 100%; padding: 3px 10px; border-radius: 4px; border: 1px solid #b7791f; background: #fff;
+      color: #7a4b00; font: 12px system-ui, sans-serif; cursor: pointer; }
+    #librarynote button[hidden] { display: none; }
+    #librarynote #librarynote-close { margin-left: auto; border: 0; background: transparent; font-size: 16px; line-height: 1; padding: 2px 6px; }
+    /* The library dialog: a native modal <dialog> (the page behind is inert; Escape closes it), light in either OS scheme
+       like the share gate. No color-scheme (HARDENING #87). */
+    #librarydialog { box-sizing: border-box; width: min(720px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow: auto;
+      padding: 18px 22px; border: 1px solid #dfe2ec; border-radius: 12px; background: #fff; color: #2a2d3d;
+      font: 14px/1.5 system-ui, sans-serif; box-shadow: 0 12px 40px rgba(27, 29, 41, .22); }
+    #librarydialog::backdrop { background: rgba(27, 29, 41, .45); }
+    #librarydialog h2 { margin: 0 0 4px; font-size: 16px; color: #1b1d29; }
+    /* Focused on open so Enter hits no button, and #libnotice when a message appears in the open dialog: neither is a control. */
+    #libtitle:focus, #libnotice:focus { outline: none; }
+    #librarydialog p { margin: 6px 0; }
+    #libcards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0; }
+    @media (max-width: 720px) { #libcards { grid-template-columns: 1fr; } }
+    .libcard { border: 1px solid #dfe2ec; border-radius: 8px; padding: 12px 14px; }
+    .libcard.inuse { border-color: #4664ee; box-shadow: inset 0 0 0 1px #4664ee; }
+    .libcard h3 { margin: 0 0 6px; font-size: 15px; color: #1b1d29; }
+    /* The heading's space before the badge is the rest of the gap, and its name's separator ("Curated Mathlib Default"). */
+    .libbadge { margin-left: 2px; padding: 0 6px; border-radius: 999px; background: #eef0f7; color: #4a4f69; font: 11px/1.6 system-ui, sans-serif; vertical-align: middle; }
+    .libwarn { margin: 8px 0; padding: 8px 10px; border: 1px solid #b7791f; border-left-width: 4px; border-radius: 6px; background: #fff6e5; color: #7a4b00; }
+    .libwarn ul { margin: 4px 0 0; padding-left: 18px; }
+    .libstate { font-size: 13px; color: #5a5f78; }
+    #libprogressrow { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; font: 12px ui-monospace, monospace; color: #5a5f78; }
+    #libprogressrow[hidden] { display: none; }
+    #libprogress { width: 100%; height: 8px; accent-color: #4664ee; }
+    .libactions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    #librarydialog button { padding: 6px 14px; border-radius: 6px; border: 1px solid #4664ee; background: #fff; color: #4664ee; font: 13px system-ui, sans-serif; cursor: pointer; }
+    #librarydialog button.primary { background: #4664ee; color: #fff; }
+    #librarydialog button:disabled { border-color: #c9cddc; background: #f6f7fb; color: #5a5f78; cursor: not-allowed; }
+    #librarydialog button[hidden] { display: none; }
+    #librarydialog button:focus-visible { outline: 2px solid #1b1d29; outline-offset: 2px; }
+    .libfoot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+    .libfoot a { color: #4664ee; }
   </style>
 </head>
 <body>
@@ -202,6 +272,7 @@
       <button id="fileopen" type="button" title="Open a .lean file (Ctrl/Cmd+O)">Open…</button>
       <button id="filesave" type="button" title="Download this file as .lean (Ctrl/Cmd+S)">Download</button>
       <button id="sharebtn" type="button" title="Copy a link to this code">Copy link</button>
+      <button id="librarybtn" type="button" aria-haspopup="dialog" aria-controls="librarydialog" aria-label="Library: Curated Mathlib" hidden><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="4.25" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 .9v2.2M8 12.9v2.2M.9 8h2.2M12.9 8h2.2M2.98 2.98l1.56 1.56M11.46 11.46l1.56 1.56M2.98 13.02l1.56-1.56M11.46 4.54l1.56-1.56" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span id="libraryname" class="vh">Curated Mathlib</span><span id="libraryprogress" aria-hidden="true" hidden></span></button>
     </span>
     <div id="pill" class="busy"><span class="dot"></span><span id="ptext">booting…</span><span id="ptime"></span></div>
     <a id="mathlibnote" href="https://github.com/FawadHa1der/QED64#which-mathlib" target="_blank" rel="noopener noreferrer" hidden>not all of Mathlib is here</a>
@@ -210,6 +281,7 @@
       <a href="https://github.com/FawadHa1der/lean4/tree/qed64-wasm64" target="_blank" rel="noopener noreferrer" title="The Lean 4 fork with the wasm64 runtime (branch qed64-wasm64)">Lean wasm64 fork</a>
     </span>
   </div>
+  <div id="librarynote" hidden><span id="librarynote-text"></span><button id="librarynote-act1" type="button" hidden></button><button id="librarynote-act2" type="button" hidden></button><button id="librarynote-close" type="button" aria-label="Dismiss this note" title="Dismiss this note">×</button></div>
   <div id="split">
     <div id="editor"></div>
     <div id="splitter" role="separator" aria-orientation="vertical" aria-label="Resize the editor and the InfoView" title="Drag to resize the editor and the InfoView" hidden></div>
@@ -217,7 +289,7 @@
     <div id="boot">
       <div id="bootcard">
         <h1>Loading Lean 4 + Mathlib into your browser</h1>
-        <p id="bootnote">First visit downloads about <b>460&nbsp;MB</b> (the Lean runtime and a curated
+        <p id="bootnote">First visit downloads <span id="bootsize">about <b>460&nbsp;MB</b></span> (the Lean runtime and a curated
         Mathlib environment) and caches it in your browser &mdash; later visits start in
         <b>a few seconds</b>. Everything then runs locally: no servers, and your
         proofs never leave this tab. With the Mathlib environment loaded, this tab
@@ -234,9 +306,44 @@
         </ol>
         <button id="bootshow" type="button" hidden>Show the editor while Lean loads</button>
         <button id="bootreload" type="button" hidden>Reload</button>
+        <button id="bootcurated" type="button" hidden>Start with curated Mathlib</button>
       </div>
     </div>
   </div>
+  <dialog id="librarydialog" aria-labelledby="libtitle" aria-describedby="libintro">
+    <h2 id="libtitle" tabindex="-1">Which Mathlib?</h2>
+    <p id="libintro">QED64 checks your file against one Mathlib, loaded into this tab. Your choice is remembered in this
+    browser, and switching reloads the page and keeps your text.</p>
+    <p id="libnotice" class="libwarn" tabindex="-1" hidden></p>
+    <!-- What the settings say while the dialog is open (library-settings.ts): the modal makes #pstatus inert. -->
+    <p id="libstatus" class="vh" role="status"></p>
+    <div id="libcards">
+      <section id="libcard-curated" class="libcard" aria-labelledby="libcard-curated-title">
+        <h3 id="libcard-curated-title">Curated Mathlib <span class="libbadge">Default</span></h3>
+        <p id="libcard-curated-about"></p>
+        <p id="libcard-curated-facts" class="libstate"></p>
+        <p id="libcard-curated-state" class="libstate"></p>
+        <div class="libactions"><button id="libcurated" type="button" hidden>Use curated Mathlib</button></div>
+      </section>
+      <section id="libcard-optin" class="libcard" aria-labelledby="libcard-optin-title">
+        <h3 id="libcard-optin-title"></h3>
+        <p id="libcard-optin-about"></p>
+        <div id="libwarning" class="libwarn"><p><b>Large.</b> What it costs and what to expect:</p><ul id="libwarning-list"></ul></div>
+        <p id="libcard-optin-state" class="libstate"></p>
+        <div id="libprogressrow" hidden><progress id="libprogress" max="1000" value="0" aria-labelledby="libcard-optin-title" aria-describedby="libprogresstext"></progress><span id="libprogresstext"></span></div>
+        <div class="libactions">
+          <button id="libdownload" type="button" class="primary" aria-describedby="libwarning" hidden></button>
+          <button id="libcancel" type="button" hidden>Cancel download</button>
+          <button id="libswitch" type="button" class="primary" hidden></button>
+          <button id="libremove" type="button" hidden></button>
+        </div>
+      </section>
+    </div>
+    <div class="libfoot">
+      <a href="https://github.com/FawadHa1der/QED64#which-mathlib" target="_blank" rel="noopener noreferrer">About these choices</a>
+      <button id="libclose" type="button">Close</button>
+    </div>
+  </dialog>
   <div id="pstatus" role="status"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>

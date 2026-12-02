@@ -190,6 +190,9 @@ export const STACK_LABEL = "ready — 1 place not checked (browser stack limit)"
 export const NOTE_START = "QED64: this was not checked.";
 // lib/stack-limit.ts GUARD_CODE, the LSP code kernel 0044 gives both guard errors (tests/unit/page-ux.test.ts pins the two).
 export const GUARD_CODE = "wasm.stackExhausted";
+// The boot card's old words for later visits, "about 20&nbsp;seconds" (UX P1.15): `\s` matches the no-break space, a
+// literal space does not. Not a bare 20, which the computed first-visit figure may contain (HARDENING #100).
+export const OLD_LATER_VISITS = /\b20\s+seconds\b/;
 
 // ---------- helpers, copied from infoview-actions.mjs (lanes do not import each other's internals; `text` and
 // `cursorAt` are for the scenarios that follow) ----------
@@ -664,7 +667,8 @@ async function main() {
       const end = await page.evaluate(() => { const b = document.getElementById("boot"); return { text: globalThis.qed64.editor.getModel().getValue(), boot: b ? b.className : null, done: globalThis.qed64.api.status().boot.done }; });
       const checks = {
         "the button shows once the editor exists, the boot still running": !!shown && atShow.editor && atShow.boot?.done === false,
-        "the card says later visits start in a few seconds": /a few seconds/.test(atShow.note) && !/20/.test(atShow.note),
+        // Not the old "about 20 seconds" (OLD_LATER_VISITS).
+        "the card says later visits start in a few seconds": /a few seconds/.test(atShow.note) && !OLD_LATER_VISITS.test(atShow.note),
         "a click hides the card": afterClick.display === "none",
         "the boot is still running": afterClick.boot?.done === false,
         "the editor has the keyboard": afterClick.focus === true,

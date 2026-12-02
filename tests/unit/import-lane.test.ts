@@ -183,10 +183,14 @@ describe("olean-imports.mjs", () => {
     const junk = path.join(tmp, "junk.olean");
     fs.writeFileSync(junk, "olean but not really");
     expect([run(script, ["--entries", junk]).status, run(script, ["--entries", junk]).stdout]).toEqual([1, `no readable ModuleData in ${junk}\n`]);
-    for (const args of [["--entries", path.join(tmp, "absent.olean")], ["--entries", tmp], ["--entries", core, "--audit", tmp], []]) {
+    for (const args of [
+      ["--entries", path.join(tmp, "absent.olean")], ["--entries", tmp], ["--entries", core, "--audit", tmp], [],
+      ["--entries", core, "--edges-out", path.join(tmp, "e.tsv")], ["--audit", tmp, "--edges-out", path.join(tmp, "no-such-dir", "e.tsv")],
+    ]) {
       const x = run(script, args);
-      expect([x.status, x.stdout, x.stderr], args.join(" ")).toEqual([2, "", "usage: olean-imports.mjs (--audit <olean tree> | --entries <olean file>)\n"]);
+      expect([x.status, x.stdout, x.stderr], args.join(" ")).toEqual([2, "", "usage: olean-imports.mjs (--audit <olean tree> [--edges-out <file>] | --entries <olean file>)\n"]);
     }
+    expect(fs.existsSync(path.join(tmp, "e.tsv"))).toBe(false); // refused before any work
   });
 
   test("--audit lists the `import all` edges of a tree, by importer", () => {
@@ -200,6 +204,26 @@ describe("olean-imports.mjs", () => {
     expect(r.stdout).toMatch(/4 modules, 2 `import all` edge/);
     expect(r.stdout).toMatch(/outside Init\/Std\/Lean\/Lake: 1/);
     expect(r.stdout).toMatch(/Lib\.A → import all Init\.Core/);
+  });
+
+  test("--audit --edges-out writes every `import all` edge, sorted by byte order; stdout is the same without it", () => {
+    // HARDENING #100: adopt-full.sh reads the whole list (the printed summary caps the edges at 40).
+    const lib = path.join(tmp, "edges-lib");
+    writeModule(lib, "Init.Prelude", []);
+    writeModule(lib, "Init.Core", [{ module: "Init.Prelude", importAll: true }]);
+    writeModule(lib, "Lib.Z", [{ module: "Lib.A", importAll: true }]);
+    writeModule(lib, "Lib.A", [{ module: "Init.Core", importAll: true }, { module: "Lib.B" }]);
+    writeModule(lib, "Lib.B", [{ module: "Init.Prelude" }]);
+    const script = path.join(root, "pipeline/artifacts/olean-imports.mjs");
+    const out = path.join(tmp, "edges-out");
+    fs.mkdirSync(out);
+    const file = path.join(out, "edges.tsv");
+    const plain = run(script, ["--audit", lib]);
+    const withFile = run(script, ["--audit", lib, "--edges-out", file]);
+    expect([plain.status, withFile.status, withFile.stderr]).toEqual([0, 0, ""]);
+    expect(withFile.stdout).toBe(plain.stdout);
+    expect(fs.readFileSync(file, "utf8")).toBe("Init.Core\tInit.Prelude\nLib.A\tInit.Core\nLib.Z\tLib.A\n");
+    expect(fs.readdirSync(out)).toEqual(["edges.tsv"]); // no *.tmp left beside it
   });
 });
 

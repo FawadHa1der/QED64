@@ -63,7 +63,11 @@ compiler battery's FileWorker lane, `--transport fileworker`, R4, stays opt-in
 and tier 3), and `pipeline/release/release-manifest.mjs` (shipped since plan
 B2c), which writes `qed64.release/v1`, whose stable field paths are a
 contract of their own (docs/RELEASE-BUNDLE.md, "Stable field paths"); its
-flags are tier 3.
+flags are tier 3. `pipeline/release/adopt-full.sh` and its helper
+`pipeline/release/full-checks.mjs` (HARDENING #100, the whole-Mathlib adopt
+step) are QED64-internal and not shipped (not in `package.json` `files` or
+closure.json `pipeline`): no flag, line or exit of theirs is a contract, and no
+consumer or script parses them.
 (`pipeline/release/write-bundle.mjs`, which wrote the release bundle, was
 deleted on 2026-11-01: see the changelog. `header-switch-probe.mjs`, an edited copy of
 resident-probe, was folded into it on 2026-10-05 as `--snapshots <a,b>`,
@@ -420,7 +424,7 @@ regexes are exactly the ones in SPECS (`--print-specs` prints them as strings).
 **Tier 1.** `node pipeline/snapshot/bake-snapshot.mjs …` or `npm run bake:snapshot -- …`
 
 ```
-usage: bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <dir>] [--lib <olean tree>] [--reserve <bytes>] [--work <dir>] [--out <dir>] [--roots <A,B,…>] [--label <text>] [--initial-bytes <bytes>] [--maximum-bytes <bytes>] [--entry-fields <json object>] [--allow-legacy-imports] [--runner <script>] [--stable-ms <ms>] [--quiet-ms <ms>] [--give-up-ms <ms>]
+usage: bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <dir>] [--lib <olean tree>] [--reserve <bytes>] [--work <dir>] [--out <dir>] [--roots <A,B,…>] [--label <text>] [--initial-bytes <bytes>] [--maximum-bytes <bytes>] [--opt-in] [--entry-fields <json object>] [--allow-legacy-imports] [--runner <script>] [--stable-ms <ms>] [--quiet-ms <ms>] [--give-up-ms <ms>]
 ```
 
 | Flag | Default | Meaning |
@@ -436,7 +440,8 @@ usage: bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <di
 | `--label <text>` | none | The entry's human name for the page's pill and boot card. |
 | `--initial-bytes <bytes>` | none | The initial Memory64 commit when the entry is loaded (else 2 GiB with any non-base entry). |
 | `--maximum-bytes <bytes>` | none (the editor's 6 GiB) | The reservation ceiling of a session that loads the entry (HARDENING #99): a positive whole number of 64 KiB pages in bytes, at most 17179869184 (16 GiB, the runtime's declared maximum). Any other value refuses (exit 2) before any side effect. The editor's policy raises its 6 GiB to it, never lowers it, so declare a ladder rung above 6 GiB (8, 12 or 16 GiB: 8589934592, 12884901888, 17179869184), and declare it on the heavy entry, never on the base (`init`), which every session loads. QED64's whole-Mathlib entry is to pass `8589934592`. Since 2026-12-01. |
-| `--entry-fields <json object>` | none | More entry keys, written after the core keys and `roots`/`label`/`initialBytes`/`maximumBytes`, in the object's order; the page ignores them ([SNAPSHOT-INDEX.md](SNAPSHOT-INDEX.md), "Rules"). Refused (exit 2, before any side effect): text that is not a JSON object, a core key (`name`, `url`, `digest`, `bytes`, `transfer`, `imports`, `runtime`), `roots`, `label`, `initialBytes` or `maximumBytes` (their flags validate them; `maximumBytes` since 2026-12-01) and the reserved `raw`, `lib` and `bakedBy`. Since 2026-11-01. |
+| `--opt-in` | off | Writes the entry's `optIn: true` (docs/SNAPSHOT-INDEX.md, the page fields; docs/EMBEDDING.md §8 "Opt-in entries"): a library the visitor chooses, which no page boots, widens to or downloads by itself, and which a session loads only from the browser's storage. Written right after `maximumBytes`. It needs `--roots` and is refused for `--name init` (exit 2 before any side effect, one line each). QED64's whole-Mathlib entry passes it. Since 2026-12-01. |
+| `--entry-fields <json object>` | none | More entry keys, written after the core keys and `roots`/`label`/`initialBytes`/`maximumBytes`/`optIn`, in the object's order; the page ignores them ([SNAPSHOT-INDEX.md](SNAPSHOT-INDEX.md), "Rules"). Refused (exit 2, before any side effect): text that is not a JSON object, a core key (`name`, `url`, `digest`, `bytes`, `transfer`, `imports`, `runtime`), `roots`, `label`, `initialBytes`, `maximumBytes` or `optIn` (their flags validate them; `maximumBytes` and `optIn` since 2026-12-01) and the reserved `raw`, `lib` and `bakedBy`. Since 2026-11-01. |
 | `--allow-legacy-imports` | off | Sets `QED64_ALLOW_LEGACY_IMPORTS=1` for the runner. This changes nothing in the bake: the wasm runtime loads legacy non-module packages (the lean4game games) without it (patch 0030), and a runtime from kernel patch 0045 (lean-v4.36.0-e4ef493) on does not read the variable. The flag stays accepted and frozen because the proof sheets pass it. An inherited `QED64_ALLOW_LEGACY_IMPORTS` does the same and stays accepted. |
 | `--runner <script>` | `$QED64_RUNNER`, else QED64's own `pipeline/snapshot/node-runner.mjs` (not deprecated, no WARNING) | The runner script (contract 3, additive). It is spawned as `<this node> --stack-size=8192 <script> --work … --artifact … [--lib …] -- …`, so it must take node-runner's flags. QED64's own runner, compared by realpath (a symbolic link to it, a relative path), gets `--exit-with-parent --parent-pid <the bake's pid>` first, since contract 5 (side effect 5); a custom runner gets neither flag (an older node-runner would pass them to Lean). Resolves against the cwd; a script that does not exist refuses (`no-runner`, exit 2) before `<work>` is created. The default stays QED64's runner: a bake through the package's `node-runner.mjs` (which pins `LEAN_PATH=/lib/lean`, as QED64's does since 2026-11-21, mirrors only `bin/` and shadows `<artifact>/lib/lean` with `--lib`) was shown byte-identical on Lean 4.34 (2026-10-08) and has not been re-checked since (not on 4.35 or 4.36). |
 | `--stable-ms <ms>` | `5000` | The poll interval. The bake is done once `<work>/<name>.snap` has the same nonzero size at two polls this far apart; the runner is then stopped (side effect 6). Since 2026-11-01 (architecture review R5a). |
@@ -508,8 +513,8 @@ usage: bake-snapshot.mjs [--name <name>] [--probe <lean source>] [--artifact <di
     its runner is still running then, and left behind by a SIGKILLed bake.
   - `<out>/<name>.<digest16>.snapz`, gzip and content-addressed.
   - `<out>/index.json` with the entry `{name, url, digest, bytes, transfer,
-    imports, runtime}` upserted, plus `roots`, `label`, `initialBytes` and
-    `maximumBytes` when given, then the `--entry-fields` keys
+    imports, runtime}` upserted, plus `roots`, `label`, `initialBytes`,
+    `maximumBytes` and `optIn` when given, then the `--entry-fields` keys
     ([SNAPSHOT-INDEX.md](SNAPSHOT-INDEX.md) has the writer rules).
   - One `build environment: node …, zlib …, shared zlib …` stdout line after
     `baking`: the `.snapz` digest depends on the zlib build, so record a
@@ -562,7 +567,7 @@ The runner's output (node-runner and Lean) is interleaved on both streams.
 |---|---|
 | 0 | Baked: the `.snap` complete, compressed, and the index upserted (the runner is stopped once its `.snap` is complete, `completed`). **It is not yet a verdict on the probe's Lean messages:** the header snapshot is saved before Lean returns on errors. A failure line adds the `notice` WARNING and a `verdict` line (stderr); after one downstream re-pin such a bake exits 1 without indexing ("Lean failure lines", D6). Read the `verdict` line; the showcase's `judge-bake.mjs` judges the log. |
 | 1 | After the bake started: the runner exited non-zero (`runner-exit`), was killed by a signal this bake did not send (`runner-signal`) or could not start; no `.snap` was produced (`no-snap`, after a runner that exited 0 or after `failed-quiet`: a failure line and then `--quiet-ms` of quiet; or `gave-up` alone, with no `no-snap` line: nothing complete within `--give-up-ms`); the raw `.snap` is not one whole v3 region (`not-a-region`: nothing compressed or indexed, the `.snap` kept in `--work`, since 2026-12-01); compressing failed; or the index could not be written (unreadable, corrupt, foreign or unpaired under the lock, its lock held past the wait, or a failed write). A written `.snapz` is kept and its entry printed (`unindexed entry <json>` on stderr). |
-| 2 | Refused before the runner started: no `--artifact` and no `QED64_LEAN_ARTIFACT`, no `--out` and no `QED64_STAGING`, or no `--work` and no `QED64_WORK` (`no-path`; the last two since contract 5), no `lean.wasm` under the artifact, `--out` inside `public/`, an index paired with another runtime or with none, a malformed `--roots`, `--initial-bytes` or `--maximum-bytes`, or a malformed `--stable-ms` / `--quiet-ms` / `--give-up-ms` (each a positive whole number of milliseconds, at most 2147483647), a `--runner` / `QED64_RUNNER` script that does not exist (`no-runner`), an unreadable or corrupt `index.json` (`refuse-index-unreadable`, `refuse-index-corrupt`: only a missing one is a new index), a bad `--name` (`refuse-name`) or `--entry-fields`, an explicit `--lib` that is not a directory (`no-lib`), or a `<work>/.bake.lock` that is held (`work-locked`) or cannot be created. |
+| 2 | Refused before the runner started: no `--artifact` and no `QED64_LEAN_ARTIFACT`, no `--out` and no `QED64_STAGING`, or no `--work` and no `QED64_WORK` (`no-path`; the last two since contract 5), no `lean.wasm` under the artifact, `--out` inside `public/`, an index paired with another runtime or with none, a malformed `--roots`, `--initial-bytes` or `--maximum-bytes`, or a malformed `--stable-ms` / `--quiet-ms` / `--give-up-ms` (each a positive whole number of milliseconds, at most 2147483647), `--opt-in` without `--roots` or with `--name init` (since 2026-12-01), a `--runner` / `QED64_RUNNER` script that does not exist (`no-runner`), an unreadable or corrupt `index.json` (`refuse-index-unreadable`, `refuse-index-corrupt`: only a missing one is a new index), a bad `--name` (`refuse-name`) or `--entry-fields`, an explicit `--lib` that is not a directory (`no-lib`), or a `<work>/.bake.lock` that is held (`work-locked`) or cannot be created. |
 | 129 | SIGHUP received before the index was written: forwarded to the runner (SIGKILL 10 s later); no index write. A `.snapz` already in place is kept and its entry printed. |
 | 130 | SIGINT (Ctrl-C), likewise. |
 | 143 | SIGTERM, likewise. |
@@ -578,8 +583,9 @@ The runner's output (node-runner and Lean) is interleaved on both streams.
    exists and that an explicit `--lib` is a directory, and resolves `--work`
    (with neither it nor `QED64_WORK`: `no-path`, exit 2). Every refusal but the
    `--work` lock's happens here, before anything is written (`--name`,
-   `--roots`, `--initial-bytes`, `--maximum-bytes`, `--stable-ms`,
-   `--quiet-ms`, `--give-up-ms` and `--entry-fields` are checked first).
+   `--roots`, `--initial-bytes`, `--maximum-bytes`, `--opt-in`,
+   `--stable-ms`, `--quiet-ms`, `--give-up-ms` and `--entry-fields` are
+   checked first).
 3. Creates `<work>` (`mkdir -p`), takes `<work>/.bake.lock` (an exclusive
    create holding the bake's pid; the runner's pid is appended once it is
    spawned). A held lock is exit 2 (`work-locked`, naming the bake's and the
@@ -1079,17 +1085,18 @@ and the entry count of each environment extension: `{ constNames, entries:
 and importing it has no side effects.
 
 ```
-usage: olean-imports.mjs (--audit <olean tree> | --entries <olean file>)
+usage: olean-imports.mjs (--audit <olean tree> [--edges-out <file>] | --entries <olean file>)
 ```
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--audit <olean tree>` | — | The tree to audit (every `*.olean` under it). It must exist. One of `--audit` and `--entries` is **required**; both is a usage refusal. |
+| `--edges-out <file>` | none | With `--audit`: also writes every `import all` edge of the tree to `<file>`, one `<importer>\t<imported>` line each, sorted by byte order, through a temp file and a rename; its directory must exist. Stdout is unchanged. Refused with `--entries`. Since 2026-12-01 (HARDENING #100). |
 | `--entries <olean file>` | — | Prints one line, `entries of <file>: <JSON>`, the JSON being `oleanExtEntryCounts` of the file. It must be an existing file. |
 
 - **Environment:** none.
 - **Inputs:** the tree. The tool only reads it.
-- **Outputs:** stdout only.
+- **Outputs:** stdout; with `--edges-out`, that one file.
 
 | Marker | Stream | Regex |
 |---|---|---|
@@ -1102,9 +1109,9 @@ usage: olean-imports.mjs (--audit <olean tree> | --entries <olean file>)
 |---|---|
 | 0 | Audited, or (`--entries`) the counts printed. |
 | 1 | Audited, but some `.olean` files had no readable import table; or (`--entries`) the file has no readable ModuleData (`no readable ModuleData in <file>` on stdout). |
-| 2 | Usage: neither `--audit` nor `--entries`, both, or the tree or file does not exist. |
+| 2 | Usage: neither `--audit` nor `--entries`, both, or the tree or file does not exist; `--edges-out` with `--entries`, without a value, or in a directory that does not exist. |
 
-**Side effects:** none.
+**Side effects:** none, except `--edges-out`'s one file (a temp file, then a rename).
 
 **Consumers:**
 
@@ -1115,6 +1122,7 @@ usage: olean-imports.mjs (--audit <olean tree> | --entries <olean file>)
 - The showcase's `scripts/stage-trees.mjs` G5 (from the submodule). It parses
   `outside Init/Std/Lean/Lake: (\d+)` and the first line, under a 300 s
   watchdog.
+- QED64's `pipeline/release/adopt-full.sh` (HARDENING #100): `--audit <the whole-Mathlib slim tree> --edges-out <file>`, and the same two lines.
 
 ### node-runner
 
@@ -1395,7 +1403,7 @@ script by `tests/unit/cli-contract.test.ts`); each flag is in its SPEC.
 | the last line `supervised-run: <why> (<n> s)` (`^supervised-run: `) and exits 0 / 1 / 2 | supervised-run | `run-e2.sh` (`grep -E '^supervised-run: ' … \| tail -1`); `runtime-smoke.test.ts` |
 | `--url --no-boot --boot-budget-ms --run-dir` | preflight | the showcase's `scripts/preflight-overlays.sh` and `tests/experiments/x1-preflight.mjs`; `resident-gate.sh` |
 | `PREFLIGHT OK buildId=… mode=… snapshots=…` (exit 0), `PREFLIGHT REFUSED: …` (exit 3), the `ok`/`warn`/`FAIL` check lines | preflight | the same, and `run.mjs` through `runPreflight` |
-| `import-all audit of …` and `  outside Init/Std/Lean/Lake: N` | olean-imports `--audit` | the showcase's `scripts/stage-trees.mjs` G5; `adopt-release.sh --rebuild-umbrella` (QED64's own audit since 4c96af0, from the import after v4.36) |
+| `import-all audit of …` and `  outside Init/Std/Lean/Lake: N` | olean-imports `--audit` | the showcase's `scripts/stage-trees.mjs` G5; `adopt-release.sh --rebuild-umbrella` (QED64's own audit since 4c96af0, from the import after v4.36); QED64's `adopt-full.sh` (HARDENING #100) |
 
 ### Toolchain lines consumers parse
 
@@ -1521,6 +1529,8 @@ output, as QED64's own gate did.
 | 5 | 2026-12-01 | HARDENING #96, **node-runner and snapshot-probe split every NODEFS read and write at 1 GiB** and report a Node error code NODEFS cannot map as EIO (`pipeline/snapshot/nodefs-hardening.mjs`, shipped with its `.d.mts`), before their first mount. Over 2^31-1 bytes, one transfer used to "succeed" with the wrong bytes (Node's `ERR_OUT_OF_RANGE` reached wasm as errno 0). New stderr lines, no reserved substrings: `<tool>: Node error code <code> has no errno in this runtime's NODEFS; it is reported as EIO (29) (HARDENING #96)`, once per code, and a `<tool>: WARNING — this runtime's NODEFS has no …` line when a glue lacks what it wraps. A runtime whose glue already carries the fix (its `NODEFS.leanHardened` marker) is left alone. A custom `--runner` must split such transfers itself ("The region check"). `node-runner.mjs`'s bytes change, so the proof sheets' bake fingerprint rebakes every entry once at their re-pin; a bake's output does not change (the init and whole-Mathlib regions came out byte-identical, 2026-12-01). | fix |
 | 5 | 2026-12-01 | HARDENING #98, tier 3: **fileworker-exit-probe** reports the worker's thread guard in its verdict (`threadGuard`: `wrapped`, `spawns`, `nullSpawns`, `oddSpawns`, `armedCount`, read from the live worker; `guard`: whether the run kept it). It gains `--scenario null-thread`: the heap capped at `--cap-mib` (default 1024), and the kernel's M1 program as an `#eval` in the open document (`--threads` dedicated tasks, default 48, each holding its thread 6 s), so that a thread creation meets the cap for real, and records the run in the verdict's `nullThread`. What it expects follows the runtime, read before the run (`nullThread.w1Fix`: `fixed`, `source`): the `release.json` beside `--artifact`, when its `runtime.buildId` is this `lean.wasm`'s, at `kernel.patch` 0049 or later (the kernel's W1 fix), or `--w1-fixed` for a runtime without one (exit 2 when such a record says otherwise). Before the fix: one clean death, the guard's (`crash`; the tripwire's when its tick wins a race of a few ms), with each NULL block answered 6, the table at 0 and nothing unclean before it. With it: Lean's out-of-memory panic (`exit` 1), no NULL block, the table intact. A run that does not exercise this (before the fix no NULL block reached the glue; with it no death) exits 2 with its `why`, never 0. `--no-guard`, the control, puts the glue's own `spawnThread` back after the worker's preRun, as `--no-hook` does for the exit entries: before the fix it expects threads on the zeroed block, something unclean after them and the tripwire's death within two liveness ticks; with the fix, the same panic. Every scenario records its spawns through a pass-through wrapper. Fix: it no longer counts its own child, the `caffeinate` watcher the host lock leaves on macOS, as a heavy peer (run directly under the lock, it waited out its whole slot wait). | tier 3, no promise |
 | 5 | 2026-12-01 | HARDENING #99, **bake-snapshot `--maximum-bytes <bytes>`** writes the entry's `maximumBytes` page field (docs/SNAPSHOT-INDEX.md, docs/EMBEDDING.md §8 "Caps": the reservation ceiling of a session that loads the entry) right after `initialBytes`. The value must be a positive whole number of 64 KiB pages in bytes, at most 17179869184 (16 GiB, the runtime's declared maximum); anything else exits 2 before any side effect with one `bake-snapshot: refusing --maximum-bytes <json>: expected a positive whole number of 64 KiB pages in bytes, at most 17179869184 (16 GiB, the runtime's declared maximum)` line. `--entry-fields` now refuses the `maximumBytes` key (it goes through the flag, which validates it). No consumer passes either, and no served snapshot or index changes; QED64's whole-Mathlib entry is to pass `--maximum-bytes 8589934592` at its bake. | additive (a flag); a refusal (`--entry-fields` `maximumBytes`, exit 2; it narrows an input no consumer passes, checked 2026-12-01) |
+| 5 | 2026-12-01 | HARDENING #100, **bake-snapshot `--opt-in`** writes the entry's `optIn: true` page field (docs/SNAPSHOT-INDEX.md; docs/EMBEDDING.md §8 "Opt-in entries": a library the visitor chooses, never booted, widened to or downloaded by itself, and loaded only from the browser's storage) right after `maximumBytes`. It needs `--roots` and is refused for `--name init`: exit 2 before any side effect, with one line each, `bake-snapshot: refusing --opt-in for --name init: every session loads the base entry, so it cannot be opt-in` and `bake-snapshot: refusing --opt-in without --roots: an opt-in entry is chosen for the roots it serves`. `--entry-fields` now refuses the `optIn` key (it goes through the flag). No consumer passes either (grep of 2026-12-01 for `--opt-in` and `optIn`: lean4game wasm64-port 5a42976, the proof sheets' main, website-v4.34 and website-v4.35 branches, the showcase post-p12 591b3a2), and no served snapshot or index changes; QED64's whole-Mathlib entry passes `--opt-in` at its bake. | additive (a flag); a refusal (`--entry-fields` `optIn`, exit 2; it narrows an input no consumer passes) |
+| 5 | 2026-12-01 | HARDENING #100 (the adopt step of All of Mathlib), **olean-imports `--edges-out <file>`**: with `--audit`, every `import all` edge of the tree also goes to `<file>`, one `<importer>\t<imported>` line each, sorted by byte order, through a temp file and a rename. Stdout, the markers and exits 0 and 1 are unchanged; `--edges-out` with `--entries`, without a value, or in a directory that does not exist is a usage refusal (exit 2). No consumer passes it (grep of 2026-12-01 for `edges-out`, `adopt-full` and `full-checks`: lean4game wasm64-port 5a42976, the proof sheets' main ae7261a, website-v4.34 4aa54ce and website-v4.35 b9c90df, the showcase post-p12 591b3a2); QED64's new `pipeline/release/adopt-full.sh` does. Also new and tier 3, not shipped: `adopt-full.sh` and `full-checks.mjs` ("Tiers"). | additive (a flag, one written file); tier 3 (two internal scripts) |
 
 ## Open decisions
 

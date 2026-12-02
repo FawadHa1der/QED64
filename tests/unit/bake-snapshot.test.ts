@@ -12,7 +12,8 @@
 // line, and the bake still indexes and exits 0 (until the flip). And HARDENING #96: a save that is
 // not one whole v3 region is refused (exit 1) before anything is compressed or indexed, notice or not.
 // And HARDENING #99: --maximum-bytes writes the entry's ceiling after initialBytes, and refuses (exit 2)
-// anything but whole 64 KiB pages up to 16 GiB; --entry-fields refuses the key.
+// anything but whole 64 KiB pages up to 16 GiB; --entry-fields refuses the key. And HARDENING #100: --opt-in
+// writes optIn: true after maximumBytes, needs --roots, is refused for init; --entry-fields refuses the key.
 //
 // Safety: no test here loads a lean.js or a lean.wasm. Each bake runs from a SCRATCH CHECKOUT
 // (bake-snapshot.mjs, pipeline/toolchain/artifact-paths.mjs, pipeline/snapshot/cli.mjs and
@@ -477,6 +478,49 @@ describe("bake-snapshot refuses a bad --name, --lib or --entry-fields before any
       expect(reservedHit(refused.stderr), bad).toBeNull();
       expect(tree(s)).toEqual(before);
     }
+    expect(fs.existsSync(path.join(work, "runner.json"))).toBe(false);
+  }, 30_000);
+});
+
+// HARDENING #100: --opt-in writes the entry's optIn: true right after maximumBytes (the one value the page's reader
+// understands). It needs --roots and is refused for the base (init), each with one line and exit 2 before any side
+// effect; --entry-fields refuses the key.
+describe("bake-snapshot --opt-in (HARDENING #100)", () => {
+  const INIT_LINE = "bake-snapshot: refusing --opt-in for --name init: every session loads the base entry, so it cannot be opt-in";
+  const ROOTS_LINE = "bake-snapshot: refusing --opt-in without --roots: an opt-in entry is chosen for the roots it serves";
+
+  test("written right after maximumBytes, before the --entry-fields keys; absent without the flag", () => {
+    const { s, out, args } = bakeCheckout();
+    const base = args.slice(0, -2); // without the default --name init: a repeated flag keeps its first value
+    const entryOf = () => JSON.parse(fs.readFileSync(path.join(out, "index.json"), "utf8")).snapshots.find((e: { name: string }) => e.name === "full");
+    const flags = ["--name", "full", "--roots", "Mathlib,Batteries", "--label", "L", "--initial-bytes", "3758096384", "--maximum-bytes", "8589934592"];
+    const r = run(s, [...base, ...flags, "--opt-in", "--entry-fields", '{"course":"x"}']);
+    expect([r.status, r.stderr]).toEqual([0, ""]);
+    expect(Object.keys(entryOf())).toEqual(["name", "url", "digest", "bytes", "transfer", "imports", "runtime", "roots", "label", "initialBytes", "maximumBytes", "optIn", "course"]);
+    expect(entryOf().optIn).toBe(true);
+    const plain = run(s, [...base, ...flags, "--entry-fields", '{"course":"x"}']);
+    expect([plain.status, plain.stderr]).toEqual([0, ""]);
+    expect(Object.hasOwn(entryOf(), "optIn")).toBe(false);
+  }, 30_000);
+
+  test("refused without --roots and for --name init (the init line first), exit 2 with one line before any side effect; --entry-fields refuses the key", () => {
+    const { s, work, args } = bakeCheckout();
+    fs.writeFileSync(path.join(work, "init.snap"), "the paired raw snapshot");
+    const base = args.slice(0, -2);
+    for (const [argv, line] of [
+      [[...base, "--name", "full", "--opt-in"], ROOTS_LINE],
+      [[...args, "--roots", "Mathlib", "--opt-in"], INIT_LINE],
+      [[...args, "--opt-in"], INIT_LINE], // --name init and no --roots: the init line comes first
+      [[...base, "--name", "full", "--roots", "Mathlib", "--entry-fields", '{"optIn":true}'], 'bake-snapshot: refusing --entry-fields "{\\"optIn\\":true}": "optIn" goes through --opt-in, which validates it'],
+    ] as Array<[string[], string]>) {
+      const before = tree(s);
+      const refused = run(s, argv);
+      expect(refused.status, argv.join(" ")).toBe(2);
+      expect(refused.lines).toEqual([line]);
+      expect(reservedHit(refused.stderr), line).toBeNull();
+      expect(tree(s)).toEqual(before);
+    }
+    expect(fs.readFileSync(path.join(work, "init.snap"), "utf8")).toBe("the paired raw snapshot");
     expect(fs.existsSync(path.join(work, "runner.json"))).toBe(false);
   }, 30_000);
 });

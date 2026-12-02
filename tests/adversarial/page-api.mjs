@@ -12,7 +12,13 @@
 //                  `qed64:api` fired before boot, the plain page's own controls
 //                  (the examples menu, the bar's #pageactions, the
 //                  curated-Mathlib note #mathlibnote, the splitter
-//                  #splitter: UX L1.2) are not rendered, the
+//                  #splitter: UX L1.2; the library chip, note and dialog
+//                  #librarybtn, #librarynote, #librarydialog: HARDENING
+//                  #100, under an index that offers an opt-in library: the
+//                  served one's, or, where it offers none, a copy of curated
+//                  Mathlib's entry marked optIn that the lane adds; a stored
+//                  choice under ?embed=1 is library-settings.mjs `embed`) are
+//                  not rendered, the
 //                  file actions are not installed (no #fileinput, and a
 //                  Ctrl+Cmd+S keydown, the save key on any platform, is not
 //                  defaultPrevented: UX F1.5, F1.3),
@@ -59,8 +65,19 @@ const INIT_DOC = "theorem two : 1 + 1 = 2 := rfl\n";
 const BROKEN = "theorem two : 1 + 1 = 3 := rfl\n";
 const SENTINEL = "-- sentinel: embed mode must not read or write this\n";
 /** The plain page's own controls (docs/EMBEDDING.md §3): in the markup, never rendered under ?embed=1. */
-const PAGE_ONLY_IDS = ["examples", "pageactions", "mathlibnote", "splitter"];
+const PAGE_ONLY_IDS = ["examples", "pageactions", "mathlibnote", "splitter", "librarybtn", "librarynote", "librarydialog"];
 const withQuery = (q, hash = "") => { const u = new URL(url); for (const [k, v] of Object.entries(q)) u.searchParams.set(k, v); u.hash = hash; return u.toString(); };
+/** An index that offers no opt-in library gets one (HARDENING #100), so the library ids are checked where one is
+ * offered: a copy of curated Mathlib's entry, marked optIn (offered: it keeps its roots, lib/snapshots.ts
+ * isChoosableOptIn). Changes `index` in place; returns the opt-in entries it now offers, and whether the lane added one. */
+function offerOptIn(index) {
+  const all = Array.isArray(index?.snapshots) ? index.snapshots : [];
+  const offers = (e) => e?.optIn === true && Array.isArray(e.roots) && e.roots.length > 0;
+  const base = all.find((e) => e?.name === "mathlib");
+  const added = !all.some(offers) && !!base;
+  if (added) all.push({ ...base, name: "lane-optin", label: "A lane opt-in library", optIn: true });
+  return { offered: all.filter(offers).map((e) => e.name), added };
+}
 
 const results = [];
 let failed = 0;
@@ -74,9 +91,20 @@ function record(name, ok, detail) {
 const browser = await chromium.launch();
 /** A page with an embedder's recorder installed before any page script runs.
  * `framed`: load it as the only iframe of the same-origin /embed-host.html and
- * return that frame as `page` (evaluate/waitForFunction work the same). */
-async function open(pageUrl, { seed = null, setDocOnApi = null, framed = false, colorScheme = null } = {}) {
+ * return that frame as `page` (evaluate/waitForFunction work the same).
+ * `optIn`: serve the page an index that offers an opt-in library (offerOptIn);
+ * the returned `optIn` says what the page was given (null: no index fetched). */
+async function open(pageUrl, { seed = null, setDocOnApi = null, framed = false, colorScheme = null, optIn = false } = {}) {
   const context = await browser.newContext(colorScheme ? { colorScheme } : {});
+  let served = null;
+  if (optIn) {
+    await context.route("**/snapshots/index.json", async (route) => {
+      const r = await route.fetch();
+      const j = await r.json();
+      served = offerOptIn(j);
+      await route.fulfill({ response: r, json: j });
+    });
+  }
   await context.addInitScript(([seedText, doc]) => {
     if (seedText !== null) { try { localStorage.setItem("qed64.buffer", seedText); } catch { /* storage off */ } }
     window.__rec = { apiEvent: false, events: [], bootshow: "missing" };
@@ -100,15 +128,16 @@ async function open(pageUrl, { seed = null, setDocOnApi = null, framed = false, 
   const top = await context.newPage();
   const offOrigin = [];
   top.on("request", (r) => { if (new URL(r.url()).origin !== new URL(url).origin) offOrigin.push(r.url()); });
+  const given = () => served; // set when the page fetches its index
   if (!framed) {
     await top.goto(pageUrl, { waitUntil: "domcontentloaded" });
-    return { page: top, context, offOrigin };
+    return { page: top, context, offOrigin, optIn: given };
   }
   const u = new URL(pageUrl);
   await top.goto(`${u.origin}/embed-host.html?src=${encodeURIComponent(`${u.pathname}${u.search}${u.hash}`)}`, { waitUntil: "domcontentloaded" });
   const frame = await (await top.waitForSelector("#qed64-frame")).contentFrame();
   await frame.waitForFunction(() => !!globalThis.qed64?.api, null, { timeout: 60000 });
-  return { page: frame, context, offOrigin };
+  return { page: frame, context, offOrigin, optIn: given };
 }
 const settle = (page, opts = {}, ms = 300000) => page.evaluate(([o, t]) => Promise.race([
   globalThis.qed64.api.whenReady().then(() => globalThis.qed64.api.settled(o)),
@@ -127,7 +156,7 @@ try {
   }
 
   if (runs("embed-code")) {
-    const { page, context } = await open(withQuery({ embed: "1" }, `#code=${encodeURIComponent(INIT_DOC)}`), { seed: SENTINEL, framed: true, colorScheme: "dark" });
+    const { page, context, optIn } = await open(withQuery({ embed: "1" }, `#code=${encodeURIComponent(INIT_DOC)}`), { seed: SENTINEL, framed: true, colorScheme: "dark", optIn: true });
     const s = await settle(page);
     const doc = await page.evaluate(() => globalThis.qed64.api.getDocument());
     // The frame stays light in a dark OS, at start and after a change (HARDENING #87's 2026-11-07 note): it cannot
@@ -141,8 +170,11 @@ try {
     }));
     const lightEditor = scheme.dark && (/rgb\((\d+), (\d+), (\d+)\)/.exec(scheme.editorBg) ?? []).slice(1).every((c) => Number(c) >= 230);
     // The plain page's own controls are in the markup and never rendered here (EMBEDDING §3): a missing id counts as
-    // shown, so the check cannot pass on a page that lacks the control. Each change that adds one appends its id.
+    // shown, so the check cannot pass on a page that lacks the control. Each change that adds one appends its id. The
+    // library's ids are read with an opt-in library offered (open's `optIn`): on an index that offers none they would
+    // prove only their default hidden state.
     const shown = await page.evaluate((ids) => ids.filter((id) => { const el = document.getElementById(id); return !el || el.getClientRects().length > 0; }), PAGE_ONLY_IDS);
+    const offered = optIn();
     // The plain page's screen-reader echo stays silent: the embedder announces (UX A1.3).
     const announced = await page.evaluate(() => document.getElementById("pstatus")?.textContent ?? null);
     // "Show the editor while Lean loads" is the plain page's: in the markup, never unhidden here (UX P1.1).
@@ -159,8 +191,8 @@ try {
     const edit = await page.evaluate(() => globalThis.qed64.api.setDocument("theorem three : 1 + 2 = 3 := rfl\n"));
     await page.waitForTimeout(1200); // past the page's 400 ms save debounce
     const stored = await page.evaluate(() => localStorage.getItem("qed64.buffer"));
-    const ok = s.phase === "ready" && doc?.text === INIT_DOC && shown.length === 0 && apiEvent && JSON.stringify(s.snapshots) === JSON.stringify(["init"]) && stored === SENTINEL && edit.unchanged === false && announced === "" && bootshow === "hidden" && !files.input && !files.saveTaken && lightEditor;
-    record("embed-code", ok, `phase ${s.phase}, frame scheme ${JSON.stringify(scheme)} (light editor in a dark OS: ${lightEditor}), snapshots ${JSON.stringify(s.snapshots)}, document ${JSON.stringify(doc?.text)}, page-only controls rendered or missing ${JSON.stringify(shown)}, #pstatus ${JSON.stringify(announced)}, #bootshow during the boot ${bootshow}, #fileinput ${files.input ? "present" : "absent"}, Ctrl/Cmd+S ${files.saveTaken ? "taken" : "left alone"}, qed64:api ${apiEvent}, buffer after edit ${stored === SENTINEL ? "untouched" : JSON.stringify(stored)}`);
+    const ok = s.phase === "ready" && doc?.text === INIT_DOC && shown.length === 0 && (offered?.offered.length ?? 0) > 0 && apiEvent && JSON.stringify(s.snapshots) === JSON.stringify(["init"]) && stored === SENTINEL && edit.unchanged === false && announced === "" && bootshow === "hidden" && !files.input && !files.saveTaken && lightEditor;
+    record("embed-code", ok, `phase ${s.phase}, frame scheme ${JSON.stringify(scheme)} (light editor in a dark OS: ${lightEditor}), snapshots ${JSON.stringify(s.snapshots)}, document ${JSON.stringify(doc?.text)}, page-only controls rendered or missing ${JSON.stringify(shown)} with the opt-in libraries ${JSON.stringify(offered?.offered ?? null)} offered${offered?.added ? " (added by the lane)" : ""}, #pstatus ${JSON.stringify(announced)}, #bootshow during the boot ${bootshow}, #fileinput ${files.input ? "present" : "absent"}, Ctrl/Cmd+S ${files.saveTaken ? "taken" : "left alone"}, qed64:api ${apiEvent}, buffer after edit ${stored === SENTINEL ? "untouched" : JSON.stringify(stored)}`);
     await context.close();
   }
 

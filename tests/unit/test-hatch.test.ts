@@ -171,3 +171,19 @@ describe("test hatch: lsp.request", () => {
     });
   });
 });
+
+describe("test hatch: revision and library() (HARDENING #100)", () => {
+  it("is 0.2.0, and library() reports no library without a provider", () => {
+    expect(hatch.revision).toBe("0.2.0");
+    expect(createTestHatch(relay, tapRelay(relay)).library()).toEqual({ active: null, choice: null, offers: [], note: null, loadNote: null, download: null });
+  });
+  it("returns the page's facts, as copies: mutating one changes neither the page nor the next call", () => {
+    const facts = { active: "full", choice: "full", offers: ["full"], note: "shortMemory", loadNote: null, download: { state: "done", loaded: 5, total: 5 } };
+    const h = createTestHatch(relay, tapRelay(relay), () => facts);
+    const first = h.library();
+    expect(first).toEqual(facts);
+    first.offers.push("x");
+    first.download!.loaded = 0;
+    expect(h.library()).toEqual({ active: "full", choice: "full", offers: ["full"], note: "shortMemory", loadNote: null, download: { state: "done", loaded: 5, total: 5 } });
+  });
+});

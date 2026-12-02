@@ -6,10 +6,10 @@
 // the boot itself in resident-session.ts. No library pack is installed in the
 // browser since D1 (2026-11): every environment is a snapshot.
 import { runtimeManifestIdFault, type LeanSession, type RuntimeManifest } from "./client";
-import { entryLabel, fetchSnapshotIndex, loadSnapshotIndex, snapshotCacheKey, type SnapshotEntry, type SnapshotIndex } from "./snapshots";
+import { entryLabel, fetchSnapshotIndex, isOptIn, loadSnapshotIndex, snapshotCacheKey, type SnapshotEntry, type SnapshotIndex } from "./snapshots";
 import { NO_OVERRIDES, parseBootParams, validateBootOverrides, type BootOverrides } from "./params";
-import { failureCauseOf, type BootStage, type BootStep, type FailureCause } from "./failure";
-import { clearNetworkFailure, isRawCached, networkFailedRecently, noteNetworkFailure, PREFETCH_SILENCE_MS, prefetchRaw, type PrefetchRawResult } from "./raw-cache";
+import { failureCauseOf, SNAPSHOT_NOT_CACHED, type BootStage, type BootStep, type FailureCause } from "./failure";
+import { clearNetworkFailure, isRawCached, networkFailedRecently, noteNetworkFailure, PREFETCH_SILENCE_MS, prefetchRaw, rawRegionName, rawRegionState, type PrefetchRawResult } from "./raw-cache";
 
 export interface Qed64Artifacts {
   runtime: RuntimeManifest;
@@ -200,7 +200,9 @@ export { PREFETCH_SILENCE_MS, prefetchRaw, type PrefetchRawOptions, type Prefetc
 export interface LoadSnapshotOptions {
   /** How long the load waits for ANOTHER tab writing the same raw region
    * (the prefetch's `onBusy: "wait"` bound, `busyWaitMs`; default
-   * PREFETCH_SILENCE_MS) before the Lean worker streams the region itself. */
+   * PREFETCH_SILENCE_MS) before the Lean worker streams the region itself.
+   * An opt-in entry never waits for a writer: its load reads this browser's
+   * storage or fails (§7.4). */
   busyWaitMs?: number;
 }
 
@@ -223,6 +225,25 @@ export function refuseUnpairedSnapshot(artifacts: Pick<Qed64Artifacts, "runtime"
   const entry = artifacts.snapshots?.snapshots.find((s) => s.name === name);
   const cause = entry ? snapshotPairingFault(entry, name, artifacts.runtime) : null;
   if (cause) ui.progress(`${name} snapshot failed: ${cause.message}`, { stage: "snapshot", subject: name, error: cause });
+  return cause;
+}
+
+/** @internal docs/EMBEDDING.md §7.4 "Cached-only loads" (HARDENING #100): the cause a session rejects with, before any
+ * download and before its runtime, when `name` is an opt-in entry of the artifacts' index whose raw region is absent
+ * from this browser's storage (not stored, or another size) or there is no OPFS here, reported on the sink as a failed
+ * load reports it. null for any other entry and for a complete region. null too for a stored region whose size this
+ * page could not read (raw-cache.ts rawRegionState "unreadable"): it may be held, not gone, so the worker's open
+ * decides it, with a bounded wait while it is held (SNAPSHOT_CACHE_BUSY when it stays held, which the relay retries;
+ * SNAPSHOT_NOT_CACHED when it can neither open nor size it). Fetches nothing. */
+export async function refuseUncachedOptIn(artifacts: Pick<Qed64Artifacts, "snapshots">, name: string, ui: StatusSink): Promise<FailureCause | null> {
+  const entry = artifacts.snapshots?.snapshots.find((s) => s.name === name);
+  if (!entry || !isOptIn(entry)) return null;
+  const state = await rawRegionState(entry);
+  if (state === "complete" || state === "unreadable") return null;
+  const why = state === null ? "this browser offers no storage (OPFS) here" : `${rawRegionName(entry)} is not complete there`;
+  const cause: FailureCause = { kind: "storage", stage: "snapshot", subject: name, code: SNAPSHOT_NOT_CACHED,
+    message: `snapshot '${name}' loads only from this browser's storage (it is opt-in), and ${why}: nothing was downloaded` };
+  ui.progress(`${name} snapshot failed: ${cause.message}`, { stage: "snapshot", subject: name, error: cause });
   return cause;
 }
 
@@ -283,10 +304,11 @@ export type PreBootDownload = FailureCause | "undecided" | null;
  * Resolves "undecided" when the prefetch could not decide (another tab's
  * write, silence, a non-network error, storage refused): the boot then goes
  * on, and its load lets the checker stream the region without a second
- * prefetch (a second silence or busy wait would double the cost). */
+ * prefetch (a second silence or busy wait would double the cost). An opt-in
+ * entry never: a session never downloads it (§7.4 "Cached-only loads"). */
 export async function downloadBeforeBoot(artifacts: Pick<Qed64Artifacts, "snapshots">, name: string, ui: StatusSink, opts: LoadSnapshotOptions = {}): Promise<PreBootDownload> {
   const entry = artifacts.snapshots?.snapshots.find((s) => s.name === name);
-  if (!entry || !networkFailedRecently(entry)) return null;
+  if (!entry || isOptIn(entry) || !networkFailedRecently(entry)) return null; // opt-in: cached-only, never a session's download (HARDENING #100)
   // Probed first, so a cached region shows no download label at all.
   const cached = await isRawCached(entry);
   if (cached === null) return null; // no OPFS: the load's prefetch answers at once, the checker streams
@@ -338,9 +360,12 @@ export async function loadSnapshotForBoot(
     qs.lastFailure = unpaired;
     return false;
   }
-  if (!prefetched) await ensureRawSnapshotCached(entry, name, ui, opts);
+  // Cached-only (docs/EMBEDDING.md §7.4, HARDENING #100): an opt-in region is never prefetched by a session (only the
+  // visitor's click downloads it, prefetchRaw's optIn) and its worker load reads storage or fails, never streams.
+  const optIn = isOptIn(entry);
+  if (!prefetched && !optIn) await ensureRawSnapshotCached(entry, name, ui, opts);
   const gib = (entry.bytes / 1073741824).toFixed(1);
-  ui.busy(`loading the ${entryLabel(entry)} environment (${gib} GiB unpacked — cached in your browser after the first visit)`,
+  ui.busy(`loading the ${entryLabel(entry)} environment (${gib} GiB unpacked — ${optIn ? "from this browser's storage" : "cached in your browser after the first visit"})`,
     { stage: "snapshot", subject: name, step: "load" });
   try {
     // The index entry's `runtime` (buildId that baked it) rides along so the worker
@@ -349,7 +374,9 @@ export async function loadSnapshotForBoot(
     // `transfer` (the compressed size) lets the worker's own stream call a body
     // that ends short of it a network failure even without a Content-Length
     // (HARDENING #63 follow-up 1): this stream's error is the boot's cause.
-    const r = await qs.session.loadSnapshot(entry.url, `${name}.snap`, entry.bytes, snapshotCacheKey(entry), entry.runtime, entry.transfer);
+    const r = optIn
+      ? await qs.session.loadSnapshot(entry.url, `${name}.snap`, entry.bytes, snapshotCacheKey(entry), entry.runtime, entry.transfer, { stream: false })
+      : await qs.session.loadSnapshot(entry.url, `${name}.snap`, entry.bytes, snapshotCacheKey(entry), entry.runtime, entry.transfer); // six arguments, as tests pin
     if (r.success) { qs.loadedSnapshots.add(name); clearNetworkFailure(entry); } // the checker streamed it, or read the cache
     else qs.lastFailure = { kind: "corrupt", stage: "snapshot", subject: name, code: "SNAPSHOT_LOAD_RESULT", message: `the Lean loader refused the ${name} snapshot region` };
     return r.success;

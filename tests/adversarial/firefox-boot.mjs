@@ -26,7 +26,8 @@
 // instantiation; counted, not failed), every console error and page error.
 //
 // Usage: node tests/adversarial/firefox-boot.mjs --url <served url> [--wait-ms 180000] [--check-ms 120000] [--headed]
-// Playwright's Firefox must be installed (npx playwright install firefox).
+// Playwright's Firefox must be installed (npx playwright install firefox). With QED64_FIREFOX_CHANNEL=moz-firefox it
+// drives the installed release Firefox instead, as harness.mjs's launcher does (Playwright's build runs wasm slower).
 // Browser work: run under the host lock (docs/TESTING.md). Note: the host
 // lock's cool-down and harness.mjs's stray check look for Playwright's
 // Firefox binary as well as chrome-headless-shell.
@@ -45,7 +46,8 @@ const out = { ok: true, why: [], consoleErrors: [], pageErrors: [], failed: [], 
 const fail = (why) => { out.ok = false; out.why.push(why); };
 let browser;
 try {
-  browser = await firefox.launch({ headless: !has("--headed") });
+  const channel = process.env.QED64_FIREFOX_CHANNEL || undefined;
+  browser = await firefox.launch({ headless: !has("--headed"), ...(channel ? { channel } : {}) });
 } catch (e) {
   console.log(`firefox-boot: REFUSED Firefox did not launch: ${String(e).split("\n")[0].slice(0, 160)} (npx playwright install firefox)`);
   process.exit(3);

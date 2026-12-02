@@ -43,6 +43,12 @@ export interface SnapshotEntry {
    * (docs/EMBEDDING.md §8 "Caps", HARDENING #99). The editor's policy raises its own ceiling to it, never lowers it,
    * and clamps it to the runtime's 16 GiB. Declare it on the heavy entry, never on the base every session loads. */
   maximumBytes?: number;
+  /** Opt-in (docs/EMBEDDING.md §8 "Opt-in entries"; HARDENING #100): the key's presence keeps the entry out of every
+   * automatic path. No boot choice, widen or download reaches it by itself, and a session loads it only from a
+   * complete raw region in this browser's storage, never streamed. Only `true`, on an entry that declares `roots`,
+   * makes it an entry a visitor may choose (`isChoosableOptIn`); `bake-snapshot --opt-in` writes exactly that.
+   * Declare it on the heavy entry, never on the base every session loads. */
+  optIn?: true;
 }
 
 export interface SnapshotIndex {
@@ -60,6 +66,15 @@ export const RUNTIME_MAXIMUM_BYTES = 262144 * 65536;
 
 /** A number a size field may hold: finite and above 0 (the reader's rule for `initialBytes` and `maximumBytes`). */
 const isPositiveFinite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
+
+/** Every opt-in rule of this library and its workers is in place (docs/EMBEDDING.md §8 "Opt-in entries";
+ * HARDENING #100): the reader's per-entry rule; no automatic boot or widen; the visitor's choice in the policy;
+ * cached-only loads (the region check and the worker capability before the runtime, `stream: false`, the worker that
+ * never fetches one); prefetchRaw's click guard; the sweep's retired names. The adopt step and
+ * tests/unit/served-index.test.ts read it, with frontend/src/library-choice.ts's OPT_IN_PAGE, before an index may
+ * serve an opt-in entry; tests/unit/opt-in-rules.test.ts fails unless each rule exists. This file stays import-free:
+ * the adopt step imports it with Node's type stripping. */
+export const OPT_IN_RULES = 1;
 
 export interface IndexOptions {
   /** Accept an index, or entry URLs, on another origin. Off by default: a
@@ -169,6 +184,13 @@ async function readSnapshotIndex(url: string, opts: IndexOptions): Promise<Snaps
     ) {
       throw Object.assign(new Error(`${url}: malformed entry ${JSON.stringify(entry?.name ?? null)}`), { indexFault: "corrupt" as const });
     }
+    // §8 "Opt-in entries" (HARDENING #100): an opt-in entry this reader does not understand (an `optIn` other than true,
+    // or true without roots) is never a malformed index, which would take every boot down (a later shape of the field
+    // must not). It stays opt-in by its key, so nothing reaches it by itself, and it is neither offered nor chosen.
+    if (isOptIn(entry) && !isChoosableOptIn(entry)) {
+      const value = (entry as { optIn?: unknown }).optIn;
+      console.warn(`[qed64] ${url}: entry ${JSON.stringify(entry.name)} declares optIn ${String(JSON.stringify(value)).slice(0, 80)}${value === true ? " without roots" : ""}: only true, with roots, is understood, so the entry is neither offered nor chosen`);
+    }
     let entryUrl: URL | null = null;
     try { entryUrl = indexUrl ? new URL(entry.url, indexUrl) : null; } catch { /* not a URL */ }
     if (foreign(entryUrl)) {
@@ -206,6 +228,7 @@ export function snapshotCacheKey(entry: SnapshotEntry): string {
 // Pure functions of the index; the page's boot policy and its self-widen use
 // them, so an overlay index that declares `roots` is booted and widened to by
 // itself, and an index without them behaves exactly as before.
+// Opt-in entries (HARDENING #100) join a decision only as the visitor's choice.
 
 /** The module roots the stock umbrella snapshot (`QED64.Essential`, the
  * `mathlib` entry) serves, on a component boundary: the ONE list behind the
@@ -243,6 +266,31 @@ export function entryRoots(e: SnapshotEntry): readonly string[] {
 export const coversModule = (roots: readonly string[], module: string): boolean =>
   roots.some((r) => module === r || module.startsWith(`${r}.`));
 const isInit = (m: string) => m === "Init" || m.startsWith("Init.");
+/** An opt-in entry (docs/EMBEDDING.md §8 "Opt-in entries"): it carries the `optIn` key, whatever the value. The rules
+ * that keep an entry out of reach (no automatic boot or widen, cached-only loads, a download only on prefetchRaw's
+ * `optIn`) key on the key's presence, so a value this reader does not understand still keeps the entry out of reach. */
+export const isOptIn = (e: SnapshotEntry): boolean => (e as { optIn?: unknown }).optIn !== undefined;
+/** An opt-in entry a visitor may choose: `optIn` is exactly `true` and the entry declares `roots` (a chosen entry
+ * replaces the entries whose roots its own cover). Any other opt-in entry is neither offered nor chosen. */
+export const isChoosableOptIn = (e: SnapshotEntry): boolean =>
+  (e as { optIn?: unknown }).optIn === true && Array.isArray(e.roots) && e.roots.length > 0;
+
+/** The entries a boot or widen decision may pick (§8 "Opt-in entries"): every entry that is not opt-in, plus the
+ * visitor's chosen one (`choice`, when it names a choosable opt-in entry of `index`). Under a choice, minus every
+ * non-base entry the chosen one shadows: an entry with roots (its own or the legacy ones) that the chosen entry's
+ * roots all cover on component boundaries (the curated `mathlib` under `full`). Index order is kept, so an index
+ * without opt-in entries gives every entry, in order, and every verdict is unchanged. */
+function candidatesOf(index: SnapshotIndex, base: readonly string[], choice: string | null): SnapshotEntry[] {
+  const chosen = choice === null ? undefined : index.snapshots.find((e) => e.name === choice && isChoosableOptIn(e));
+  const covered = chosen ? entryRoots(chosen) : [];
+  return index.snapshots.filter((e) => {
+    if (e === chosen) return true;
+    if (isOptIn(e)) return false;
+    if (!chosen || base.includes(e.name)) return true;
+    const own = entryRoots(e);
+    return !(own.length > 0 && own.every((r) => coversModule(covered, r)));
+  });
+}
 
 /** The snapshot list for a header's modules: the base, plus at most ONE
  * other entry — the kernel serves a header from one environment that covers
@@ -250,13 +298,14 @@ const isInit = (m: string) => m === "Init" || m.startsWith("Init.");
  * second heavy region never helps. The smallest entry covering every module
  * the base does not; failing that, the one covering the most (ties: smaller)
  * — a mixed header still boots the umbrella and the kernel names the module
- * it cannot cover; none covering any: the base alone. */
-export function chooseSnapshots(index: SnapshotIndex, modules: readonly string[], base: readonly string[] = BASE_SNAPSHOTS): string[] {
+ * it cannot cover; none covering any: the base alone. Opt-in entries are never candidates, except the visitor's
+ * `choice`, which then replaces the entries it shadows (§8 "Opt-in entries"). */
+export function chooseSnapshots(index: SnapshotIndex, modules: readonly string[], base: readonly string[] = BASE_SNAPSHOTS, choice: string | null = null): string[] {
   const baseRoots = index.snapshots.filter((e) => base.includes(e.name)).flatMap((e) => [...entryRoots(e)]);
   const required = [...new Set(modules)].filter((m) => !isInit(m) && !coversModule(baseRoots, m));
   if (required.length === 0) return [...base];
   let best: { e: SnapshotEntry; covered: number } | null = null;
-  for (const e of index.snapshots) {
+  for (const e of candidatesOf(index, base, choice)) {
     if (base.includes(e.name)) continue;
     const roots = entryRoots(e);
     const covered = required.filter((m) => coversModule(roots, m)).length;
@@ -280,20 +329,42 @@ export function chooseSnapshots(index: SnapshotIndex, modules: readonly string[]
  * for a near-miss root no entry claims, no snapshot would change the verdict.
  * Stateless: the session a widen boots, with the base, claims every module of
  * its header that any entry claims, so a later refusal of that header never
- * widens it again — there is no memory of past widens to go stale. */
-export function widenTarget(index: SnapshotIndex, missing: readonly string[], loaded: readonly string[], headerModules: readonly string[] = [], base: readonly string[] = BASE_SNAPSHOTS): SnapshotEntry | null {
+ * widens it again — there is no memory of past widens to go stale.
+ * Opt-in entries are never candidates, nor claim a module, except the visitor's `choice` (§8 "Opt-in entries"); a
+ * loaded entry's roots count as loaded whatever its flag. */
+export function widenTarget(index: SnapshotIndex, missing: readonly string[], loaded: readonly string[], headerModules: readonly string[] = [], base: readonly string[] = BASE_SNAPSHOTS, choice: string | null = null): SnapshotEntry | null {
   const rootsOf = (names: readonly string[]) => index.snapshots.filter((e) => names.includes(e.name)).flatMap((e) => [...entryRoots(e)]);
   const baseRoots = rootsOf(base), loadedRoots = rootsOf([...base, ...loaded]);
   if (missing.every((m) => isInit(m) || coversModule(loadedRoots, m))) return null;
-  const claimed = (m: string) => index.snapshots.some((e) => coversModule(entryRoots(e), m));
+  const candidates = candidatesOf(index, base, choice);
+  const claimed = (m: string) => candidates.some((e) => coversModule(entryRoots(e), m));
   const required = [...new Set([...missing, ...headerModules.filter((m) => !isInit(m) && !coversModule(baseRoots, m) && claimed(m))])];
   let best: SnapshotEntry | null = null;
-  for (const e of index.snapshots) {
+  for (const e of candidates) {
     if (loaded.includes(e.name)) continue;
     const roots = entryRoots(e);
     if (required.every((m) => coversModule(roots, m)) && (!best || e.bytes < best.bytes)) best = e;
   }
   return best;
+}
+
+/** What a page offers and what the visitor chose (docs/EMBEDDING.md §8 "Opt-in entries"), from the served `index`.
+ * Pure: neither `index` nor an entry is copied or changed (a load's cached-only rule reads `optIn` from the served
+ * index by name, so no view may drop it). */
+export interface LibraryView {
+  /** The choosable opt-in entry `choice` names, as served; null without a choice and for a stale one (the entry is
+   * gone, renamed, or no longer choosable). */
+  chosen: SnapshotEntry | null;
+  /** Every choosable opt-in entry, in index order. */
+  offers: SnapshotEntry[];
+  /** The name of every opt-in entry (any `optIn` value): a page refuses a restart onto one unless it is the library
+   * this load boots (null when the load fell back to curated, and in embed mode). */
+  optInNames: string[];
+}
+export function libraryView(index: SnapshotIndex | null | undefined, choice: string | null = null): LibraryView {
+  const all = index?.snapshots ?? [];
+  const offers = all.filter(isChoosableOptIn);
+  return { chosen: offers.find((e) => e.name === choice) ?? null, offers, optInNames: all.filter(isOptIn).map((e) => e.name) };
 }
 
 /** The initial commit for a session loading `names`: the largest

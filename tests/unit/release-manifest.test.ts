@@ -318,6 +318,22 @@ describe.skipIf(!hasGit)("cross-checks refuse doctored inputs", () => {
     expect(build().runtime.buildId).toBe(buildId);
   });
 
+  test("an opt-in entry (HARDENING #100) is described like any other: no refusal, the same keys, no optIn", () => {
+    const fresh = "c0ffee".padEnd(64, "0");
+    doctored("public/snapshots/index.json", editJson((si) => {
+      si.snapshots.push({
+        name: "full", url: `/snapshots/full.${fresh.slice(0, 16)}.snapz`, digest: `sha256:${fresh}`, bytes: 2156246605, transfer: 663539796,
+        imports: ["QED64.Essential", "Mathlib"], runtime: buildId, roots: ["Mathlib"], label: "All of Mathlib (experimental)",
+        initialBytes: 3758096384, maximumBytes: 8589934592, optIn: true,
+      });
+    }), () => {
+      const m = build();
+      const last = m.snapshots.entries.at(-1)!;
+      expect(Object.keys(last)).toEqual(["name", "path", "sha256", "transferBytes", "rawBytes", "imports", "runtime"]);
+      expect(last).toEqual({ name: "full", path: `snapshots/full.${fresh.slice(0, 16)}.snapz`, sha256: fresh, transferBytes: 663539796, rawBytes: 2156246605, imports: ["QED64.Essential", "Mathlib"], runtime: buildId });
+    });
+  });
+
   test("sourceRevision built from another kernel commit than the record's kernel.commit", () => {
     doctored("public/runtime/runtime-manifest.json", editJson((rt) => { rt.sourceRevision = "qed64-wasm64@deadbeef00 (somewhere else)"; }), () => {
       expect(refusal(build)).toMatch(/was built from kernel deadbeef00 \(sourceRevision\), lean-v\S+ names kernel [0-9a-f]{12} — the record and the served binary disagree/);

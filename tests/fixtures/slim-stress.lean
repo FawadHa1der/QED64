@@ -3,7 +3,8 @@
 -- both with `--dump-messages`, must print byte-identical messages. The first block holds the cases the 4.34
 -- audit lists; the v4.35 and v4.36 blocks each target the new `import all` edges of their pin. At the next pin, add a block
 -- for its new edges. Committed 2026-11-21 (the v4.36 landing review); the v4.36 audit ran these lines, without this
--- header, as work/slim-stress-436.lean.
+-- header, as work/slim-stress-436.lean. A line that must fail ends with `-- expect: error`: adopt-full's D1
+-- (HARDENING #100) wants an error on each such line and on no other.
 import QED64.Essential
 
 -- rewriting + instances over ℝ
@@ -31,7 +32,7 @@ example (a b : ℝ) : a + b = b + a := add_comm a b
 -- (Mathlib.Data.Nat.Digits.Defs → Init.Data.Repr, Mathlib.Tactic.ToDual → Init.Core)
 example : Nat.digits 10 123 = [3, 2, 1] := by norm_num
 #eval Nat.digits 10 123
-example : Nat.toDigits 10 123 = ['1', '2', '3'] := by decide
+example : Nat.toDigits 10 123 = ['1', '2', '3'] := by decide -- expect: error
 example (a b : ℕ) (h : a ≤ b) : OrderDual.toDual b ≤ OrderDual.toDual a := h
 -- v4.36 additions: the target of the new `import all` edge outside Init/Std/Lean/Lake
 -- (Mathlib.Tactic.Cases → Lean.Elab.Tactic.Induction): `cases'` and `induction'`

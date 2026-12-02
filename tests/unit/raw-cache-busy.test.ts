@@ -6,6 +6,8 @@
 // inflate in the Lean worker's own heap, the heavier path the cache exists to avoid. openRawSnapshot now opens
 // read-only (shared where Chromium 121+ knows the mode) and retries a busy open with async sleeps for
 // RAW_BUSY.waitMs, then logs `[boot] raw cache busy: …` once and streams. A missing `.raw` streams at once.
+// A cached-only load (`stream: false`, HARDENING #100: an opt-in entry) never streams: each of those misses fails it
+// recoverably with SNAPSHOT_NOT_CACHED or SNAPSHOT_CACHE_BUSY, before any fetch or allocation.
 //
 // The REAL lean.worker.js in a vm sandbox (the short-transfer.test.ts pattern): loadSnapshot over a fake heap
 // (frontDoor.host) and a fake OPFS whose every method awaits a macrotask before acting, as a browser's does
@@ -86,10 +88,12 @@ interface Hooks {
 }
 
 /** The real worker in a fresh sandbox over `files`, a counted fetch of the .snapz, and a fake heap whose region
- * "load" stops the run once it has the bytes. `bound` shortens RAW_BUSY in this sandbox (undefined: the defaults). */
-function leanWorker(files: Record<string, CachedFile>, bound?: { waitMs: number; retryMs: number }) {
+ * "load" stops the run once it has the bytes. `bound` shortens RAW_BUSY in this sandbox (undefined: the defaults).
+ * `noOpfs`: navigator.storage.getDirectory rejects (SecurityError), as a browser without storage here does. */
+function leanWorker(files: Record<string, CachedFile>, bound?: { waitMs: number; retryMs: number }, opts: { noOpfs?: boolean } = {}) {
   const opfs = fakeOpfs(files);
   const fetches: number[] = [];
+  const mallocs: bigint[] = [];
   const posted: Array<Posted & { at: number }> = [];
   const listeners: Record<string, (e: { data: unknown }) => void> = {};
   const sandbox: Record<string, unknown> = {
@@ -98,7 +102,7 @@ function leanWorker(files: Record<string, CachedFile>, bound?: { waitMs: number;
     setTimeout, clearTimeout, clearInterval,
     setInterval: (fn: () => void, ms: number) => { const t = setInterval(fn, ms); t.unref(); return t; },
     location: new URL(`${ORIGIN}/workers/lean.worker.js`),
-    navigator: opfs.navigator,
+    navigator: opts.noOpfs ? { storage: { getDirectory: async () => { await tick(); throw named("SecurityError", "The operation is insecure."); } } } : opfs.navigator,
     fetch: async () => {
       fetches.push(performance.now());
       const body = new ReadableStream<Uint8Array>({ start(c) { for (let i = 0; i < GZ.length; i += 65536) c.enqueue(GZ.slice(i, i + 65536)); c.close(); } });
@@ -120,28 +124,29 @@ function leanWorker(files: Record<string, CachedFile>, bound?: { waitMs: number;
     state: "ready",
     memory,
     M: {
-      _malloc: () => 16n,
+      _malloc: (bytes: bigint) => { mallocs.push(bytes); return 16n; },
       _free: () => {},
       _lean_wasm_load_snapshot_mem: (ptr: bigint, bytes: bigint) => { loaded.push({ ptr, bytes }); throw new Error("stop: the region arrived"); },
     },
   });
-  /** One loadSnapshot of the cached key; resolves when the request settles, with its start time. */
-  async function load(): Promise<{ started: number; error?: { code: string; message: string } }> {
-    const requestId = "snap-1";
+  /** One loadSnapshot of the cached key (`input` spread over the defaults); resolves when the request settles, with
+   * its start time. */
+  async function load(input: Record<string, unknown> = {}, requestId = "snap-1"): Promise<{ started: number; error?: { code: string; message: string } }> {
     const started = performance.now();
-    listeners.message!({ data: { protocol: 1, requestId, type: "loadSnapshot", input: { url: URL_, name: "init.snap", expectedBytes: RAW.length, cacheKey: CACHE_KEY } } });
+    listeners.message!({ data: { protocol: 1, requestId, type: "loadSnapshot", input: { url: URL_, name: "init.snap", expectedBytes: RAW.length, cacheKey: CACHE_KEY, ...input } } });
     const settled = () => posted.find((m) => m.requestId === requestId && (m.type === "error" || m.type === "result"));
     await expect.poll(settled, { timeout: 10_000, interval: 10 }).toBeTruthy();
     return { started, ...settled()! };
   }
   const busyLines = () => posted.filter((m) => m.type === "event" && m.kind === "log" && /raw cache busy/.test(m.text ?? ""));
   const phases = () => new Set(posted.filter((m) => m.type === "event" && m.kind === "progress").map((m) => m.phase));
-  return { hooks, opfs, fetches, posted, loaded, memory, load, busyLines, phases };
+  return { hooks, opfs, fetches, mallocs, posted, loaded, memory, load, busyLines, phases };
 }
 
 /** The bound each case runs under: short, so a "busy forever" case settles in well under a second. */
 const SHORT = { waitMs: 300, retryMs: 20 };
 const arrived = (w: ReturnType<typeof leanWorker>) => new Uint8Array(w.memory.buffer, 16, RAW.length);
+const codeOf = (r: { error?: { code: string } }) => r.error?.code;
 
 describe("lean.worker.js openRawSnapshot: a busy raw-cache handle is retried before the snapshot is streamed (R2)", () => {
   it("the default bound outlasts Blink's 2 s worker termination, in short async sleeps", () => {
@@ -246,5 +251,95 @@ describe("lean.worker.js openRawSnapshot: a cached region of the wrong size is d
     expect(discardLines(w)).toHaveLength(0);
     expect(w.opfs.removed).toEqual([]);
     expect(w.fetches).toHaveLength(0);
+  });
+});
+
+describe("lean.worker.js cached-only loads (stream: false; HARDENING #100)", () => {
+  // An opt-in entry (whole Mathlib) loads only from a complete raw region in this browser's storage: the worker reads
+  // `.raw` (path 1) or fails recoverably with SNAPSHOT_NOT_CACHED (no region to read) or SNAPSHOT_CACHE_BUSY (there,
+  // but held), before any fetch and before the region's allocation. It never streams one.
+  const discardLines = (w: ReturnType<typeof leanWorker>) => w.posted.filter((m) => m.type === "event" && m.kind === "log" && /raw cache discarded/.test(m.text ?? ""));
+
+  it("1. a complete .raw: read from the cache, byte-exact, with nothing fetched", async () => {
+    const w = leanWorker({ [RAW_NAME]: { bytes: RAW } }, SHORT);
+    const r = await w.load({ stream: false });
+    expect(r.error!.message).toBe("stop: the region arrived");
+    expect(arrived(w)).toEqual(RAW);
+    expect(w.fetches).toHaveLength(0);
+    expect(w.phases().has("snapshot-cache")).toBe(true);
+    expect(w.phases().has("snapshot")).toBe(false);
+  });
+
+  it("2. no .raw: SNAPSHOT_NOT_CACHED with nothing fetched or allocated, and the worker is ready for the next load", async () => {
+    const w = leanWorker({}, SHORT);
+    const r = await w.load({ stream: false });
+    expect(codeOf(r)).toBe("SNAPSHOT_NOT_CACHED");
+    expect(r.error!.message).toBe(`cached-only load: ${RAW_NAME} is not stored in this browser; nothing was fetched`);
+    expect(w.fetches).toHaveLength(0);
+    expect(w.mallocs).toHaveLength(0);
+    expect(w.loaded).toEqual([]);
+    // The failure was recoverable: the state went back to ready, so an ordinary load is accepted and streams.
+    const next = await w.load({}, "snap-2");
+    expect(next.error!.message).toBe("stop: the region arrived");
+    expect(w.fetches).toHaveLength(1);
+  });
+
+  it("3. busy for good: one '[boot] raw cache busy' line that says the load fails, then SNAPSHOT_CACHE_BUSY; nothing fetched or discarded", async () => {
+    const w = leanWorker({ [RAW_NAME]: { bytes: RAW, busyCalls: Infinity } }, SHORT);
+    const r = await w.load({ stream: false });
+    const lines = w.busyLines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.text!.endsWith("; the load is cached-only, so it fails")).toBe(true);
+    expect(codeOf(r)).toBe("SNAPSHOT_CACHE_BUSY");
+    expect(r.error!.message.startsWith(`cached-only load: ${RAW_NAME} was held by another tab or worker for`)).toBe(true);
+    expect(r.error!.message.endsWith("; nothing was fetched")).toBe(true);
+    expect(w.fetches).toHaveLength(0);
+    expect(w.opfs.removed).toEqual([]);
+  });
+
+  it("4. one byte short: discarded with its line, then SNAPSHOT_NOT_CACHED; nothing fetched", async () => {
+    const w = leanWorker({ [RAW_NAME]: { bytes: RAW.subarray(0, RAW.length - 1) } }, SHORT);
+    const r = await w.load({ stream: false });
+    expect(discardLines(w).map((m) => m.text)).toEqual([`[boot] raw cache discarded: ${RAW_NAME} holds ${RAW.length - 1} bytes, the index says ${RAW.length}; the load is cached-only, so it fails`]);
+    await expect.poll(() => w.opfs.removed, { timeout: 2_000, interval: 10 }).toEqual([RAW_NAME]);
+    expect(codeOf(r)).toBe("SNAPSHOT_NOT_CACHED");
+    expect(r.error!.message).toBe(`cached-only load: ${RAW_NAME} held ${RAW.length - 1} bytes, not ${RAW.length}, and was discarded; nothing was fetched`);
+    expect(w.fetches).toHaveLength(0);
+  });
+
+  it("5. a non-busy open error on a file of another size: SNAPSHOT_NOT_CACHED after one open; nothing fetched", async () => {
+    const w = leanWorker({ [RAW_NAME]: { bytes: RAW.subarray(0, RAW.length - 1), busyCalls: Infinity, errorName: "InvalidStateError" } }, SHORT);
+    const r = await w.load({ stream: false });
+    expect(codeOf(r)).toBe("SNAPSHOT_NOT_CACHED");
+    expect(r.error!.message).toContain(`could not be opened (InvalidStateError), and its size is not the ${RAW.length} bytes the index says`);
+    expect(w.opfs.opens).toHaveLength(1);
+    expect(w.fetches).toHaveLength(0);
+  });
+
+  it("6. no OPFS: SNAPSHOT_NOT_CACHED naming the storage; nothing fetched", async () => {
+    const w = leanWorker({}, SHORT, { noOpfs: true });
+    const r = await w.load({ stream: false });
+    expect(codeOf(r)).toBe("SNAPSHOT_NOT_CACHED");
+    expect(r.error!.message).toContain("this browser's storage (OPFS) could not be opened");
+    expect(w.fetches).toHaveLength(0);
+  });
+
+  it("7. no cache key: SNAPSHOT_NOT_CACHED before anything is opened; nothing fetched", async () => {
+    const w = leanWorker({ [RAW_NAME]: { bytes: RAW } }, SHORT);
+    const r = await w.load({ stream: false, cacheKey: undefined });
+    expect(codeOf(r)).toBe("SNAPSHOT_NOT_CACHED");
+    expect(r.error!.message).toBe("cached-only load: snapshot 'init.snap' names no cache key; nothing was fetched");
+    expect(w.fetches).toHaveLength(0);
+    expect(w.opfs.opens).toHaveLength(0);
+  });
+
+  it("8. stream true, or no stream at all, with no .raw: the network path as before", async () => {
+    for (const input of [{ stream: true }, {}]) {
+      const w = leanWorker({}, SHORT);
+      const r = await w.load(input);
+      expect(r.error!.message, JSON.stringify(input)).toBe("stop: the region arrived");
+      expect(w.fetches, JSON.stringify(input)).toHaveLength(1);
+      expect(arrived(w)).toEqual(RAW);
+    }
   });
 });

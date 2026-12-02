@@ -35,8 +35,9 @@ beforeEach(() => {
   FakePrefetch.instances = [];
   vi.stubGlobal("window", globalThis);
   vi.stubGlobal("Worker", FakePrefetch);
-  // OPFS with nothing cached: the raw entry is missing, so the prefetch runs.
-  const dir = { getFileHandle: async () => { throw new Error("NotFoundError"); } };
+  // OPFS with nothing cached: the raw entry is missing, so the prefetch runs. No partial either: a give-up's removal of
+  // one finds nothing (NotFoundError, as browsers name it).
+  const dir = { getFileHandle: async () => { throw new Error("NotFoundError"); }, removeEntry: async () => { throw new DOMException("absent", "NotFoundError"); } };
   vi.stubGlobal("navigator", { storage: { getDirectory: async () => ({ getDirectoryHandle: async () => dir }) } });
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });

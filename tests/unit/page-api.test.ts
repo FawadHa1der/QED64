@@ -11,7 +11,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   codeFromHash, createPageApi, isSyntheticFrame, pageStatusSink, shareLink, sharedLinkFlags, toApiStatus, FILE_PROGRESS_MS, LIVENESS_TIMING,
-  type ApiStatus, type Capabilities, type EditorLike, type PageApi, type RelayLike,
+  type ApiStatus, type Capabilities, type EditorLike, type PageApi, type PageApiBinding, type RelayLike,
 } from "../../frontend/src/page-api";
 import { compressToBase64, compressToEncodedURIComponent } from "../../frontend/src/lz-string";
 import { normalizeMemoryBytes, parseMemoryParam } from "../../lib/params";
@@ -23,6 +23,7 @@ import {
   CAPABILITY_BOOT_NOTICE, NETWORK_BOOT_NOTICE, NETWORK_HALT_LABEL, STALE_BOOT_NOTICE, STALE_NOTICE, bootFailLabel, createStaleWatch, isNetworkCause, isStaleDeath,
 } from "../../frontend/src/stale-notice";
 import { WORKER_SCRIPT_LOAD_FAILED, deathCause } from "../../lib/failure";
+import { haltedLabel } from "../../frontend/src/library-choice";
 import type { JsonRpcMessage, WorkerStatus } from "../../lib/client";
 
 /** lean4web's `#codez=` value for one Lean text: `compressToBase64(text).replace(/=*$/, "")` of lz-string 1.5.0.
@@ -1063,9 +1064,62 @@ describe("the boot card's words for a failed boot (bootFailLabel)", () => {
     expect(isNetworkCause(null)).toBe(false);
     expect(isNetworkCause(undefined)).toBe(false);
     // main.ts ui.idle turns a label matching this into a boot failure; the pill's halt and could-not-start words must not
-    // (a halt after a serve says STALE_NOTICE for a stale cause).
-    for (const words of [NETWORK_BOOT_NOTICE, NETWORK_HALT_LABEL, STALE_NOTICE, `could not start — ${NETWORK_BOOT_NOTICE}`]) {
+    // (a halt after a serve says STALE_NOTICE for a stale cause; under the library a file's halt says haltedLabel).
+    const lib = { name: "full", bytes: 1, label: "All of Mathlib (experimental)" };
+    const fileHalts = [haltedLabel(lib, { kind: "storage", code: "SNAPSHOT_NOT_CACHED", subject: "full" }), haltedLabel(lib, { kind: "corrupt", subject: "init" })];
+    for (const words of [NETWORK_BOOT_NOTICE, NETWORK_HALT_LABEL, STALE_NOTICE, `could not start — ${NETWORK_BOOT_NOTICE}`, ...fileHalts.map((w) => w ?? "")]) {
+      expect(words).not.toBe("");
       expect(words).not.toMatch(/^FAILED|failed — reload|restart failed/);
     }
+  });
+});
+
+describe("restart refuses an opt-in library this load has not chosen (HARDENING #100)", () => {
+  /** boot(), with the served index's opt-in names and this load's library (main.ts binds both from libraryView). */
+  function bootWith(t: T, extra: Partial<PageApiBinding>, sticky: Array<number | null> = []) {
+    t.page.takeBootDocument();
+    t.page.bind({ relay: t.relay, taps: t.taps, editor: () => t.editor, build: BUILD, snapshotNames: ["init", "mathlib", "full"], memoryBytes: normalizeMemoryBytes, setSessionMemory: (b) => sticky.push(b), ...extra });
+    t.editor.text = "example : True := trivial\n";
+    t.relay.fromClient({ method: "textDocument/didOpen", params: { textDocument: { uri: URI, version: 1, text: t.editor.text } } });
+    t.page.editorReady();
+  }
+  const WHY = "(a visitor chooses one in the page's settings, never under ?embed=1)";
+  it("1. no library: a restart onto the opt-in entry throws, before any side effect", () => {
+    const t = setup();
+    const sticky: Array<number | null> = [];
+    bootWith(t, { optInNames: ["full"], library: null }, sticky);
+    expect(() => t.api.restart({ snapshots: ["init", "full"] })).toThrow(new TypeError(`restart: full is an opt-in library this page has not chosen ${WHY}`));
+    expect(() => t.api.restart({ snapshots: ["init", "full"], initialBytes: 3 * GiB })).toThrow(TypeError);
+    expect(t.relay.restarts).toEqual([]);
+    expect(sticky).toEqual([]); // the sticky commit was not set
+  });
+  it("2. two opt-in names", () => {
+    const t = setup();
+    bootWith(t, { optInNames: ["full", "full2"], library: null, snapshotNames: ["init", "mathlib", "full", "full2"] });
+    expect(() => t.api.restart({ snapshots: ["init", "full", "full2"] })).toThrow(new TypeError(`restart: full, full2 are opt-in libraries this page has not chosen ${WHY}`));
+  });
+  it("3. an unknown name still throws first", () => {
+    const t = setup();
+    bootWith(t, { optInNames: ["full"], library: null });
+    expect(() => t.api.restart({ snapshots: ["init", "nope", "full"] })).toThrow(/unknown snapshot/);
+  });
+  it("4. this load's library is accepted, and so is curated", () => {
+    const t = setup();
+    bootWith(t, { optInNames: ["full"], library: "full" });
+    expect(t.api.restart({ snapshots: ["init", "full"] })).toMatchObject({ accepted: true });
+    expect(t.relay.restarts).toEqual([{ snapshots: ["init", "full"] }]);
+    expect(t.api.restart({ snapshots: ["init", "mathlib"] })).toMatchObject({ accepted: true });
+  });
+  it("5. without a list, a session that loads the library is restarted on it", () => {
+    const t = setup();
+    t.relay.session = { id: "s1", snapshots: ["init", "full"], initialBytes: 2 * GiB };
+    bootWith(t, { optInNames: ["full"], library: "full" });
+    expect(t.api.restart()).toEqual({ accepted: true, fromSession: "s1" });
+    expect(t.relay.restarts).toEqual([{ snapshots: ["init", "full"] }]);
+  });
+  it("6. an embedder's binding without optInNames behaves as before", () => {
+    const t = setup();
+    bootWith(t, {});
+    expect(t.api.restart({ snapshots: ["init", "full"] })).toMatchObject({ accepted: true });
   });
 });

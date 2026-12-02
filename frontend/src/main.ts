@@ -6,9 +6,12 @@ import { LeanMonaco, LeanMonacoEditor, type LeanMonacoOptions } from "lean4monac
 // the stock page is its first consumer. The imports below it are page-internal
 // modules (or names) the barrel does not export.
 import {
-  ENGINE_STACK_OVERFLOW, LspRelay, ResidentSession, STACK_LIMIT_NOTE, entryLabel, failureCauseOf, installArtifacts, isStackLimitDiagnostic,
-  makeEditorPolicy, sweepStaleRegions, type FailureCause, type ProgressInfo, type RelayStatus, type ResidentPolicy, type StatusSink,
+  BASE_SNAPSHOTS, ENGINE_STACK_OVERFLOW, LspRelay, ResidentSession, STACK_LIMIT_NOTE, chooseSnapshots, entryLabel, failureCauseOf, installArtifacts,
+  isRawRegionWriting, isStackLimitDiagnostic, libraryView, makeEditorPolicy, removeRawPartial, sweepStaleRegions,
+  type FailureCause, type ProgressInfo, type RelayStatus, type ResidentPolicy, type SnapshotEntry, type StatusSink,
 } from "../../lib";
+// HARDENING #100: the region's three states (complete, absent: gone, unreadable: held now), which the barrel does not export.
+import { rawRegionState } from "../../lib/raw-cache";
 import { registerImportCompletion } from "./import-completion";
 import * as monaco from "monaco-editor";
 import { registerSingleDocRefs, type RefsLanguages } from "./editor/single-doc-refs";
@@ -28,6 +31,16 @@ import { MATHLIB_GAPS, coverageHint } from "./mathlib-coverage";
 import { installSplitter } from "./splitter";
 import { createSearchHint, feedSearchHint } from "./search-hint";
 import { installStackLimitNotes, stackLimitLabel } from "./stack-limit-notes";
+import {
+  CARRY_KEY, CHOICE_KEY, EVICTED_KEY, HERE_KEY, MARK_PREFIX, NO_SWITCH, REFUSED_KEY, REGIONS_KEY, bootCopy, carryRecord, choiceRecord, decideLibrary, evictionReload,
+  firstVisitBytes, firstVisitSize, haltedLabel, labelOf, libraryAllowed, othersHolding, parseCarry, parseChoice, parseRegions, provenanceTail,
+  refusedLabel, shortReservation, type NoteKind, type Rich,
+} from "./library-choice";
+import {
+  consumeMarkers, createHeavyTab, heldLockNames, keysWithPrefix, readKey, recordRegion, storeOf, tabIdOf, takeKey, underDecideLock, writeKey,
+  type HeavyTab,
+} from "./library-store";
+import { installLibrarySettings, liveText, type LibrarySettings } from "./library-settings";
 
 // The embedder-facing surface (docs/EMBEDDING.md §2), published synchronously
 // at module start — before any of the page's own listeners matter — so an
@@ -46,6 +59,9 @@ qed64Global.api = pageApi.api;
 // Embed mode (docs/EMBEDDING.md §3): the embedder owns persistence and the
 // boot document; it gets up to 5 s from module start to call setDocument.
 const EMBED = new URLSearchParams(location.search).get("embed") === "1";
+// The library choice's storage (HARDENING #100): none under ?embed=1, where the page reads and writes none of it.
+const localStore = EMBED ? null : storeOf(() => window.localStorage);
+const sessionStore = EMBED ? null : storeOf(() => window.sessionStorage);
 // A boot document in the URL (`#code=`) is CODE: Lean source can define a
 // widget module whose JS runs in the same-origin InfoView iframe with no
 // click. So it is honoured only from a same-origin parent frame (which could
@@ -109,8 +125,24 @@ const bootLabel = document.getElementById("bootlabel")!;
 const bootNums = document.getElementById("bootnums")!;
 const bootReload = document.getElementById("bootreload")! as HTMLButtonElement;
 const bootShow = document.getElementById("bootshow")! as HTMLButtonElement;
+const bootCurated = document.getElementById("bootcurated")! as HTMLButtonElement;
 const checklist = createBootChecklist(); // boot-checklist.ts: the active step and its rules
 let bootDone = false;
+// HARDENING #100: the opt-in entry this load boots (the visitor's choice, decided in main() before the relay), its
+// settings UI, this tab's heavy marker and lock, and main()'s hooks: per status (the eviction reload, the halted note,
+// the pill's halted and headerRefused labels) and per memory sample (the short-reservation note). All null on a load
+// without a library.
+let libraryActive: SnapshotEntry | null = null;
+let librarySettings: LibrarySettings | null = null;
+let heavyTab: HeavyTab | null = null;
+/** The pill's headerRefused label under the library (library-choice.ts refusedLabel: it names the library only for a
+ * refused session that loads it). */
+let libraryRefusedLabel: (() => string | null) | null = null;
+let libraryStatus: ((s: RelayStatus) => boolean) | null = null;
+let libraryReserved: ((maximumBytes: number) => void) | null = null;
+/** The pill's halted label under the library when a file is the cause, its stored copy or another (library-choice.ts
+ * haltedLabel). */
+let libraryHaltLabel: ((cause: FailureCause | null) => string | null) | null = null;
 // Downloads report cumulative bytes; a short moving window gives a stable
 // speed and time-left estimate that still tracks real throughput changes.
 const speedWindow: Array<{ t: number; loaded: number }> = [];
@@ -205,10 +237,18 @@ function bootFail(message: string, cause?: FailureCause) {
   bootNums.textContent = "";
   bootBar.classList.remove("busy");
   bootReload.hidden = false;
+  bootCurated.hidden = libraryActive === null; // HARDENING #100: a Reload would boot the same library again
   // A failed boot drops the share-link gate (HARDENING #77); the fragment stays, so Reload offers it again.
   document.getElementById("sharedlink")?.remove();
 }
 bootReload.addEventListener("click", () => window.location.reload());
+// Never under ?embed=1, where no library boots and the button stays hidden (docs/EMBEDDING.md §3). A switch that cannot
+// run (this tab's text or the choice could not be kept) says so on the card, and to a screen reader (no modal is open
+// here, so the page's live region speaks), never silently: a second failed click too (announce skips the label
+// #pstatus already holds, so liveText makes the repeat new).
+if (!EMBED) bootCurated.addEventListener("click", () => {
+  if (!reloadForLibrary(() => writeKey(localStore, CHOICE_KEY, null))) { document.getElementById("bootnote")?.replaceChildren(NO_SWITCH); announce(liveText(pstatus?.textContent ?? null, NO_SWITCH)); }
+});
 
 // ---- Status pill: spinner + label + elapsed ticker ------------------------
 let busySince: number | null = null;
@@ -235,6 +275,7 @@ const ui: StatusSink = {
   busy(label, info) {
     if (busySince === null) busySince = performance.now();
     pill.classList.add("busy");
+    pill.classList.remove("stopped");
     ptext.textContent = label;
     ptext.title = label;
     announce(label);
@@ -254,6 +295,7 @@ const ui: StatusSink = {
   idle(label) {
     busySince = null;
     pill.classList.remove("busy");
+    pill.classList.toggle("stopped", !/^ready/.test(label)); // the dot is green at ready only (index.html)
     ptext.textContent = label;
     ptext.title = label;
     announce(label);
@@ -263,7 +305,7 @@ const ui: StatusSink = {
     // A restored buffer can boot straight into an actionable state (a refused
     // import that needs editing) — the workspace must be visible for the user
     // to act, so this dismisses the overlay too (renderStatus also does, by phase).
-    else if (label === PHASE_LABEL.headerRefused) bootFinish();
+    else if (label === PHASE_LABEL.headerRefused || label === libraryRefusedLabel?.()) bootFinish();
     console.log(`[qed64] ${label}`);
   },
 };
@@ -330,6 +372,7 @@ let widening: string | null = null;
 
 function renderStatus(s: PageStatus) {
   staleWatch(s);
+  if (libraryStatus?.(s)) return; // HARDENING #100: the library's region is gone, and the page reloads into curated
   if (!bootDone) {
     checkFallback.observe(s);
     if (checklist.observe(s)) renderStages(); // a deliberate replacement's first status: back to the runtime step
@@ -358,11 +401,13 @@ function renderStatus(s: PageStatus) {
       return;
     }
     // The boot works here, so the content (or a reboot's download) stopped
-    // the checker (FILL-A6): the editor, the phase's words instead of
-    // "halted — <reason>" (the death goes in the tooltip), the relay's note.
-    // A stale page's deaths outrank both, as on the card: reloading is the fix.
+    // the checker (FILL-A6): the editor, the phase's words (the death goes in
+    // the tooltip), the relay's note. A stale page's deaths and a dropped
+    // connection outrank them, as on the card (stale-notice.ts). Under the
+    // library a file's failure, its stored copy or another, says so in a
+    // "halted — <reason>" label that agrees with the halted note.
     bootFinish();
-    const label = isStaleDeath(d) ? STALE_NOTICE : isNetworkCause(d?.cause) ? NETWORK_HALT_LABEL : PHASE_LABEL.halted;
+    const label = isStaleDeath(d) ? STALE_NOTICE : isNetworkCause(d?.cause) ? NETWORK_HALT_LABEL : libraryHaltLabel?.(d?.cause ?? null) ?? PHASE_LABEL.halted;
     ui.idle(label);
     if (d) ptext.title = `${label}\n(last death: ${d.reason}${d.message ? ` — ${d.message}` : ""})`;
     return;
@@ -374,7 +419,7 @@ function renderStatus(s: PageStatus) {
   // would inherit).
   const wedged = s.relay === "rebooting" && s.rebootReason === "wedged";
   const stackLabel = !widening && !wedged && s.phase === "ready" && stackLimited > 0;
-  const label = widening ? `loading ${widening}…` : wedged ? WEDGED_LABEL : s.phase === "elaborating" && searchHint.shown ? searchHint.shown : stackLabel ? stackLimitLabel(stackLimited) : PHASE_LABEL[s.phase];
+  const label = widening ? `loading ${widening}…` : wedged ? WEDGED_LABEL : s.phase === "elaborating" && searchHint.shown ? searchHint.shown : stackLabel ? stackLimitLabel(stackLimited) : s.phase === "headerRefused" ? libraryRefusedLabel?.() ?? PHASE_LABEL.headerRefused : PHASE_LABEL[s.phase];
   if (s.phase === "booting" || s.phase === "starting" || s.phase === "elaborating" || s.phase === "dead") ui.busy(label);
   else ui.idle(label);
   if (stackLabel) ptext.title = `${label}\n\n${STACK_LIMIT_NOTE}`;
@@ -453,7 +498,14 @@ if (!EMBED) {
   // hint and, at ready, the stack-limit count of HARDENING #92): lanes read its /^ready/.
   const coverNote = document.getElementById("mathlibnote")!;
   coverNote.title = `import Mathlib here is a curated part of Mathlib: ${MATHLIB_GAPS}. An "Unknown identifier" for a name from those areas means it is not served here.`;
-  pageApi.api.on("diagnostics", (d) => { if (d.origin === "lean") coverNote.hidden = !coverageHint(docText(), d.diagnostics); });
+  // Under All of Mathlib (HARDENING #100) no name is a curated gap: no note. With an opt-in library offered, the note
+  // opens the library dialog instead of the README (ui review #18, UD5); a modified click still follows the link.
+  pageApi.api.on("diagnostics", (d) => { if (d.origin === "lean") coverNote.hidden = libraryActive !== null || !coverageHint(docText(), d.diagnostics); });
+  coverNote.addEventListener("click", (ev) => {
+    if (!librarySettings?.offered || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    ev.preventDefault();
+    librarySettings.open();
+  });
   // The splitter between the editor and the InfoView (splitter.ts; UX L1.2, HARDENING #87): installed before Monaco
   // exists, its share is only ever the --split variable. Not in embed mode, where the embedder owns the layout.
   const splitter = document.getElementById("splitter")!;
@@ -472,10 +524,97 @@ async function main() {
   // Regions of earlier releases (other digests of the served entries) are never read again: free them once per load,
   // off the boot's path (HARDENING #95), with the served, paired index only (stale-sweep.ts).
   const servedIndex = artifacts.snapshots;
-  if (sweepAllowed(location.search, servedIndex, artifacts.runtime.buildId)) {
-    void sweepStaleRegions(servedIndex).then((gone) => {
-      if (gone.length) console.info(`[qed64] removed ${gone.length} stale snapshot file(s) of earlier releases: ${gone.join(", ")}`);
-    });
+  const swept = (gone: string[]) => { if (gone.length) console.info(`[qed64] removed ${gone.length} stale snapshot file(s) of earlier releases: ${gone.join(", ")}`); };
+  const sweepOk = sweepAllowed(location.search, servedIndex, artifacts.runtime.buildId);
+  // ---- The library choice (HARDENING #100, part 2; library-choice.ts decides, library-store.ts and -settings.ts act) ----
+  // Decided once, before the relay exists, only on the plain page's served, paired index: a remembered opt-in library
+  // boots only from its stored region (complete, or held now: not gone), with no crash pending and no other tab holding
+  // it; otherwise curated and a note.
+  const allowed = libraryAllowed(location.search, sweepOk, EMBED);
+  const view = libraryView(servedIndex); // every mode: the page API's rule reads optInNames
+  let loadNote: NoteKind | null = null;
+  let tab = "";
+  let entry: SnapshotEntry | null = allowed ? view.offers[0] ?? null : null; // v1 offers at most one
+  if (allowed && servedIndex) {
+    const regions = parseRegions(readKey(localStore, REGIONS_KEY));
+    // The opt-in regions this browser stored go to the sweep too: an entry the index stops serving (the kill switch, a
+    // dropped or renamed entry) frees them at this load (PLAN §5; lib/raw-cache.ts sweepStaleRegions' retired).
+    void sweepStaleRegions(servedIndex, { retired: Object.keys(regions) }).then(swept);
+    try {
+      // One load decides at a time in this origin (a restored session starts several tabs together), and a load that
+      // boots the library takes its heavy lock before the next one decides, so that one sees it (PLAN §4).
+      const out = await underDecideLock(navigator.locks, async () => {
+        const choice = parseChoice(readKey(localStore, CHOICE_KEY));
+        const here = takeKey(sessionStore, HERE_KEY) === "1"; // "Use it here too" covers this one reload
+        const listed = keysWithPrefix(localStore, MARK_PREFIX); // listed before the lock query (library-store.ts consumeMarkers)
+        const held = choice || listed.length > 0 ? await heldLockNames(navigator.locks) : null;
+        const id = held ? tabIdOf(sessionStore, held) : "";
+        const discarded = (document as unknown as { wasDiscarded?: boolean }).wasDiscarded === true; // Chromium's Page Lifecycle; absent in Firefox
+        const scan = held ? consumeMarkers(localStore, listed, held, id, discarded) : { crashed: [], live: [] };
+        const chosen = choice ? libraryView(servedIndex, choice.name).chosen : null;
+        const region = chosen ? await rawRegionState(chosen) : "absent"; // a region held now ("unreadable") is not gone
+        const writing = chosen && region === "absent" ? await isRawRegionWriting(chosen) : null;
+        const d = decideLibrary({
+          allowed, choice, chosen, region, writing, regions, crashed: scan.crashed,
+          // A held lock without a marker (a library tab that is hidden, or light) is credited to the chosen entry.
+          elsewhere: held ? othersHolding(held, scan.live, id, chosen?.name ?? view.offers[0]?.name ?? null) : [], here,
+        });
+        if (d.choice !== undefined) writeKey(localStore, CHOICE_KEY, d.choice === null ? null : choiceRecord(d.choice));
+        if (d.record && chosen) recordRegion(localStore, chosen.name, d.record);
+        const active = chosen && d.active === chosen.name ? chosen : null;
+        // Before the next load decides, so it sees this tab's lock; held for the whole load, light sessions included:
+        // a session that boots light can widen to the library later without asking, so the gate must stand meanwhile.
+        if (active && id && navigator.locks) {
+          heavyTab = createHeavyTab({ local: localStore, locks: navigator.locks, tab: id, entry: active });
+          await heavyTab.arm(); // at once: the name is this tab's, and tabIdOf gave a fresh id if it was held
+          // The marker stands only while the tab is visible (hide, show): a browser discards background tabs, and a
+          // normal quit runs these exit events, so neither leaves one. It goes for good at pagehide, in a listener run first
+          // (capture): unload() is final, so a session the relay's teardown builds in pagehide writes none. When a tab
+          // navigates away, "hidden" comes after pagehide, and in release Firefox 158 it is the removal that works: the
+          // pagehide listener stopped at its first localStorage call, with no exception (HARDENING #100).
+          window.addEventListener("pagehide", () => heavyTab?.unload(), { capture: true });
+          const visibility = (): void => { if (document.visibilityState === "hidden") heavyTab?.hide(); else heavyTab?.show(); };
+          document.addEventListener("visibilitychange", visibility, { capture: true });
+          visibility();
+        }
+        if (choice || d.note) console.info(`[qed64] library: ${active ? `${labelOf(active)}, from this browser's storage` : "curated Mathlib"}${d.note ? ` (${d.note})` : ""}`);
+        return { active, chosen, note: d.note, id };
+      });
+      libraryActive = out.active; entry = out.chosen ?? entry; loadNote = out.note; tab = out.id;
+      // This tab boots the library from its stored region: a refusal its storage gave earlier (one attempt per tab,
+      // PLAN §5) no longer holds, so a later dialog never says "nothing was kept" for a region this tab ran.
+      if (libraryActive) writeKey(sessionStore, REFUSED_KEY, null);
+    } catch (err) { // never the boot's failure (ui review #6): curated, as before the feature
+      heavyTab?.release(); heavyTab = null; libraryActive = null; loadNote = null;
+      console.warn(`[qed64] the library choice failed, so this load uses curated Mathlib: ${(err as Error)?.message ?? err}`);
+    }
+    // Interrupted downloads' partials (lib review #5, ui #13): after the decision, whose writer-lock probe must not see
+    // this cleanup's brief hold; a running download keeps its partial (lib/raw-cache.ts removeRawPartial).
+    for (const e of view.offers) void removeRawPartial(e);
+  } else if (sweepOk) {
+    void sweepStaleRegions(servedIndex!).then(swept); // an embed frame, a ?runtime= load: no retired names (HARDENING #95)
+  }
+  // The boot card says what this load downloads or loads (lib review #11; REPORT finding 5: "about 460 MB" drifted).
+  const curatedNames = allowed && servedIndex ? chooseSnapshots(servedIndex, ["Mathlib"]) : [];
+  if (libraryActive) {
+    renderBootCopy(bootCopy(libraryActive));
+  } else if (allowed && servedIndex) {
+    document.getElementById("bootsize")?.replaceChildren(...rich(firstVisitSize(firstVisitBytes(artifacts.runtime, servedIndex, curatedNames))));
+  }
+  if (allowed && (entry || loadNote)) {
+    try {
+      librarySettings = installLibrarySettings({
+        entry, curated: servedIndex?.snapshots.find((e) => e.name === curatedNames.find((n) => !BASE_SNAPSHOTS.includes(n))) ?? null,
+        // This tab's id only while this load holds its heavy lock (armed): a curated load holds none, and a duplicate of a
+        // curated tab keeps its id, so its twin's library lock must read as another tab's (Remove refused).
+        active: libraryActive !== null, local: localStore, session: sessionStore, locks: navigator.locks, tab: heavyTab?.armed ? tab : "",
+        gaps: MATHLIB_GAPS, mathlib: MATHLIB, announce, reload: reloadForLibrary,
+      });
+      librarySettings.note(loadNote);
+    } catch (err) {
+      librarySettings = null;
+      console.warn(`[qed64] the library settings could not be installed: ${(err as Error)?.message ?? err}`);
+    }
   }
   // Identify the exact compiler in the product bar: Lean version + fork commit visible; the full provenance (the
   // runtime id, the Mathlib) in the tooltip, beside the memory meter's lines (renderBuildTitle).
@@ -488,7 +627,7 @@ async function main() {
       provenance = [
         `Lean ${rt.leanVersion}`,
         rt.sourceRevision ?? "source revision unknown",
-        ...(MATHLIB ? [`Mathlib ${MATHLIB.tag ? `${MATHLIB.tag} ` : ""}(${MATHLIB.commit.slice(0, 7)}), a curated part; see README "Which Mathlib"`] : []),
+        ...(MATHLIB ? [`Mathlib ${MATHLIB.tag ? `${MATHLIB.tag} ` : ""}(${MATHLIB.commit.slice(0, 7)}), ${libraryActive ? provenanceTail(libraryActive) : 'a curated part; see README "Which Mathlib"'}`] : []),
         `runtime ${rt.buildId}`,
         "no servers — everything runs in this tab",
       ];
@@ -518,8 +657,15 @@ async function main() {
   if (hashCode !== null) initialText = hashCode;
   else if (EMBED) initialText = (await pageApi.waitBootDocument(embedDeadline)) ?? "";
   else {
-    try { restored = window.localStorage.getItem("qed64.buffer"); } catch { /* storage unavailable */ }
-    initialText = restored ?? EXAMPLES.mathlib;
+    // A library switch's reload carried this tab's text, once, with its persistence as it was (HARDENING #100): the
+    // stored buffer is every tab's, so it may hold another tab's later save, and an opened shared snippet is never in it
+    // (lib review #1).
+    const carried = parseCarry(takeKey(sessionStore, CARRY_KEY));
+    if (carried) { initialText = carried.text; persistBuffer = carried.persist; }
+    else {
+      try { restored = window.localStorage.getItem("qed64.buffer"); } catch { /* storage unavailable */ }
+      initialText = restored ?? EXAMPLES.mathlib;
+    }
   }
   // An embedder's setDocument before this point outranks everything.
   const given = pageApi.takeBootDocument();
@@ -527,7 +673,7 @@ async function main() {
   // The editor's boot policy (resident-session.ts); an embedder passes its own.
   // Over the served snapshot index (docs/EMBEDDING.md §8): an overlay whose
   // entries declare `roots` is booted and widened to by itself.
-  const indexPolicy = makeEditorPolicy(artifacts.snapshots);
+  const indexPolicy = makeEditorPolicy(artifacts.snapshots, libraryActive?.name ?? null); // the visitor's library rides every session the relay builds (HARDENING #100)
   // The commit: an api.restart({initialBytes}) sticks until the next explicit
   // restart (across crash reboots and header changes alike), then ?memory=,
   // then the index policy. The ceiling is the index policy's, kept by the
@@ -553,7 +699,7 @@ async function main() {
     // The replacement's rebooting status (reason "user") disarms the light
     // session's check fallback and rewinds the card's checklist to the runtime
     // step (renderStatus: check-fallback.ts, boot-checklist.ts).
-  });
+  }, libraryActive?.name ?? null);
   // The session adapter reads the document it will serve: the initial text
   // at first boot (the relay constructs its first session before `relay` is
   // assigned, so the factory sees `undefined`) AND on a reboot that precedes
@@ -562,12 +708,50 @@ async function main() {
   // the didOpen lands), the relay's last full text on every later reboot —
   // a header change between sessions changes the boot inputs with it.
   relay = new LspRelay(
-    (opts) => new ResidentSession({ artifacts, ui, policy, headerText: relay?.lastText || initialText, ...(editHold === null ? {} : { editBackPressure: { minFreeWorkers: editHold } }) }, opts ?? {}),
+    (opts) => {
+      const s = new ResidentSession({ artifacts, ui, policy, headerText: relay?.lastText || initialText, ...(editHold === null ? {} : { editBackPressure: { minFreeWorkers: editHold } }) }, opts ?? {});
+      heavyTab?.session(s.snapshots); // HARDENING #100: this tab's marker follows the sessions that load its library; its lock stays
+      return s;
+    },
     { status: pageStatusSink(() => relay.session.id, widenForRoots, renderStatus, (s) => pageApi.relayStatus(s)) },
     () => new Promise((r) => window.setTimeout(r, 1500)),
   );
   const clientPort: MessagePort = relay.clientPort;
-  window.addEventListener("pagehide", () => relay.unload());
+  window.addEventListener("pagehide", () => { relay.unload(); }); // the library's marker has its own listener (above)
+  // HARDENING #100: per relay status, under the library. Its region is gone (SNAPSHOT_NOT_CACHED for it, never
+  // SNAPSHOT_CACHE_BUSY): reload, at most once per tab; the next load decides again (curated and a note that says why,
+  // when the region reads absent then). A breaker halt of a session that loads it: the halt stays, and the note says
+  // why (the last death's cause) and offers curated, and Remove where a removal can help (library-choice.ts haltFacts).
+  libraryStatus = (s) => {
+    const lib = libraryActive;
+    if (!lib) return false;
+    const cause = s.lastDeath?.cause ?? null;
+    const evict = cause !== null && evictionReload(cause, lib, readKey(sessionStore, EVICTED_KEY) !== null); // no storage read per ordinary status
+    if (evict && writeKey(sessionStore, EVICTED_KEY, "1") && reloadForLibrary(() => true)) return true;
+    const loads = (relay?.session as ResidentSession | undefined)?.snapshots.includes(lib.name) === true;
+    librarySettings?.halted(s.phase === "halted" && loads && cause?.code !== ENGINE_STACK_OVERFLOW, cause);
+    return false;
+  };
+  // A halt of a session that loads the library, caused by a file (its stored copy, gone, busy or damaged, or another):
+  // the pill agrees with the halted note, instead of "edit the file to retry".
+  libraryHaltLabel = (cause) => {
+    const lib = libraryActive;
+    return lib && (relay?.session as ResidentSession | undefined)?.snapshots.includes(lib.name) === true ? haltedLabel(lib, cause) : null;
+  };
+  // A refused header under the library: the pill says the library is loaded only when the refused session loads it. A
+  // session of init alone (an Init-only text, or a header whose modules no root claims) gets words that claim nothing.
+  libraryRefusedLabel = () => {
+    const lib = libraryActive;
+    return lib ? refusedLabel(lib, (relay?.session as ResidentSession | undefined)?.snapshots.includes(lib.name) === true) : null;
+  };
+  // HARDENING #100 (REPORT rule 5): the memory meter's reading (E14). A session of the library that the browser reserved
+  // less than the entry's ceiling for gets one note per load; #99's console warning says the same in the console.
+  libraryReserved = (max) => {
+    const lib = libraryActive;
+    if (!lib || !shortReservation(max, lib, (relay?.session as ResidentSession | undefined)?.snapshots.includes(lib.name) === true)) return;
+    libraryReserved = null;
+    librarySettings?.shortMemory(max);
+  };
   // `qed64.status()` is the harness's one oracle (C7): the relay's own datum.
   // `relay.session.lean` is the LeanSession (telemetry: `relay.session.lean.request('telemetry')`).
   Object.assign(qed64Global, {
@@ -586,7 +770,12 @@ async function main() {
   installStackLimitNotes(taps);
   installWidgetSourceCache(taps, () => relay.session.id);
   feedSearchHint(taps, relay, searchHint);
-  qed64Global.test = createTestHatch(relay, taps);
+  qed64Global.test = createTestHatch(relay, taps, () => ({
+    active: libraryActive?.name ?? null,
+    choice: allowed ? parseChoice(readKey(localStore, CHOICE_KEY))?.name ?? null : null,
+    offers: allowed ? view.offers.map((e) => e.name) : [],
+    note: librarySettings?.facts().note ?? null, loadNote, download: librarySettings?.facts().download ?? null,
+  }));
   pageApi.bind({
     relay,
     taps,
@@ -595,6 +784,8 @@ async function main() {
     editor: () => (editor.editor ?? undefined) as unknown as EditorLike | undefined,
     build: { buildId: artifacts.runtime.buildId, leanVersion: artifacts.runtime.leanVersion, sourceRevision: artifacts.runtime.sourceRevision ?? null, shell: null },
     snapshotNames: artifacts.snapshots?.snapshots.map((e) => e.name) ?? [],
+    optInNames: view.optInNames,
+    library: libraryActive?.name ?? null, // null under ?embed=1: no library there
   });
   // HARDENING #92: each publish is the document's whole set (the relay's halted note holds no guard error, so a halt
   // counts 0). Lean can publish after its `ready` status, and the worker does not repeat an unchanged status: a changed
@@ -788,6 +979,7 @@ function startMemoryMeter(getSession: () => Tel | null) {
       const mem = (t as { memory?: { currentBytes?: number; maximumBytes?: number; regionBytes?: number } } | null)?.memory;
       if (!mem?.currentBytes || !mem.maximumBytes) return;
       pageApi.memory(mem.currentBytes, mem.maximumBytes);
+      libraryReserved?.(mem.maximumBytes); // HARDENING #100: the short-reservation note (main() sets it under the library)
       const frac = mem.currentBytes / mem.maximumBytes;
       el.textContent = `${base} · heap ${gib(mem.currentBytes)}/${gib(mem.maximumBytes)} GiB`;
       el.style.color = frac >= 0.95 ? "#e06c75" : frac >= 0.85 ? "#e2a63d" : "";
@@ -807,6 +999,31 @@ function startMemoryMeter(getSession: () => Tel | null) {
   };
   sampleMemoryNow = sample;
   window.setInterval(sample, 12000);
+}
+
+// ---- The library choice's page helpers (HARDENING #100) --------------------
+/** HARDENING #100: the boot card's rich copy (bold parts as <b>), as textContent: never markup. */
+function rich(parts: Rich): Node[] {
+  return parts.map((p) => { if (typeof p === "string") return document.createTextNode(p); const b = document.createElement("b"); b.textContent = p.b; return b; });
+}
+function renderBootCopy(c: { heading: string; note: Rich }): void {
+  bootCard.querySelector("h1")!.textContent = c.heading;
+  document.getElementById("bootnote")!.replaceChildren(...rich(c.note));
+}
+/** A library switch is a reload (HARDENING #100; PLAN §2: "Switch now" saves their text). This tab's text rides in its
+ * CARRY_KEY with its persistence, read once by the next load: `qed64.buffer` is shared by every tab, so another tab's
+ * later save would win, and an opened shared snippet (HARDENING #77) is not in it at all (lib review #1). Then the save
+ * the debounce still owes (the fallback where sessionStorage is blocked), `store()`'s writes, the reload. False, and
+ * nothing reloads, when a write fails (site data blocked) or a snippet has no editor to read it from yet.
+ * `persistBuffer` and `flushBufferSave` are the share-link gate's, below; this runs only after the module ran. */
+function reloadForLibrary(store: () => boolean): boolean {
+  flushBufferSave?.();
+  const text = pageApi.api.getDocument()?.text;
+  const carried = typeof text === "string" && writeKey(sessionStore, CARRY_KEY, carryRecord(text, persistBuffer));
+  if (!carried && !persistBuffer) return false; // a snippet the page does not save: nothing would keep it
+  if (!store()) { writeKey(sessionStore, CARRY_KEY, null); return false; } // no stale carry for a later manual reload
+  window.location.reload();
+  return true;
 }
 
 // ---- Share links on the plain page: the consent gate (HARDENING #77) -------

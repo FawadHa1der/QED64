@@ -9,7 +9,11 @@ each serves, where its bytes are and which runtime baked it.
 
 - **Writer:** `pipeline/snapshot/bake-snapshot.mjs`
   ([CLI-CONTRACT.md](CLI-CONTRACT.md#bake-snapshot), its flags, lines and
-  exits). This document is its writer rules.
+  exits). This document is its writer rules. QED64's opt-in entry `full`
+  (HARDENING #100) is added by `pipeline/release/adopt-full.sh`, which bakes
+  it into a copy of a staged set and swaps the verified copy in, so
+  bake-snapshot stays the only writer. The kill switch (docs/DEPLOY.md, "All
+  of Mathlib") deletes the entry by hand, keeping the format.
 - **Readers:** `lib/snapshots.ts` `loadSnapshotIndex` (the page,
   [EMBEDDING.md](EMBEDDING.md) §4 and §8), lean4game's game boot, and
   QED64's `promote-staging.mjs`, `fetch-artifacts.mjs`, `preflight.mjs`,
@@ -86,12 +90,15 @@ QED64's served index (`public/snapshots/index.json`, runtime
 - **The page fields,** after the core keys, in this order, each only when the
   bake was given it: `roots` (`--roots A,B`: the module roots the entry
   serves, EMBEDDING.md §8), `label` (`--label`), `initialBytes`
-  (`--initial-bytes`, a positive whole number of bytes) and `maximumBytes`
+  (`--initial-bytes`, a positive whole number of bytes), `maximumBytes`
   (`--maximum-bytes`: the reservation ceiling of a session that loads the
   entry, a positive whole number of 64 KiB pages in bytes, at most
-  17179869184, the 16 GiB the runtime declares; HARDENING #99). They are
-  written only through those validating flags, because `loadSnapshotIndex`
-  refuses the whole index for one malformed entry.
+  17179869184, the 16 GiB the runtime declares; HARDENING #99) and `optIn`
+  (`--opt-in`: always `true`; it needs `--roots` and is refused for
+  `--name init`; HARDENING #100). They are written only through those
+  validating flags, because `loadSnapshotIndex` refuses the whole index for
+  one malformed entry (an `optIn` it does not understand only keeps that
+  entry from being offered; below).
 - **`maximumBytes`:** a session tries the rungs of its device's reservation
   ladder (16, 12, 8, 6, 4, 3 and 2 GiB, by device memory) at or below its
   ceiling, largest first, and the editor's policy only raises its own 6 GiB
@@ -101,6 +108,19 @@ QED64's served index (`public/snapshots/index.json`, runtime
   a ceiling there raises every session's. The page reads any positive finite
   number and clamps it to 16 GiB (EMBEDDING.md §8, "Caps"); the stricter rule
   above is the bake's.
+- **`optIn`:** `true`, written by `--opt-in`: the entry is a library a
+  visitor chooses (EMBEDDING.md §8 "Opt-in entries"). No page boots, widens
+  to or downloads it by itself, and a session loads it only from a complete
+  raw region in the browser's storage. A reader keys those rules on the
+  key's presence. An entry with any other value, or `true` without `roots`,
+  stays out of reach and is never offered: the page warns, and the index is
+  not refused. Declare it, like `maximumBytes`, on the heavy entry, never on
+  the base (`init`): every session loads the base, and a cached-only base
+  would refuse every boot that has not stored it. Its `roots` must cover
+  every root of the entry it replaces (QED64's `full` declares the ten
+  umbrella roots, as `mathlib` does). To withdraw it, delete the entry in a
+  forward deploy (the kill switch: DEPLOY.md, "All of Mathlib (`full`)");
+  never rewrite it to another value.
 - **Reserved keys:** `raw`, `lib` and `bakedBy` (`raw` is meant for the
   `.snap`'s digest). No writer uses them until this document defines them.
 - **Extra keys:** any other key, written by `bake-snapshot --entry-fields
@@ -218,7 +238,7 @@ copy in the directory is never touched.
 ```sh
 npm run bake:snapshot -- --artifact <stage1 dir> --lib <olean tree> --work <dir> --out <dir> \
   [--name init] [--probe '#check (2 + 2 : Nat)'] [--reserve <bytes>] \
-  [--roots A,B] [--label <text>] [--initial-bytes <n>] [--maximum-bytes <n>] [--entry-fields '<json object>']
+  [--roots A,B] [--label <text>] [--initial-bytes <n>] [--maximum-bytes <n>] [--opt-in] [--entry-fields '<json object>']
 node pipeline/snapshot/snapshot-probe.mjs --via-mem --snap <work>/<name>.snap \
   --artifact <stage1 dir> --lib <olean tree> --probe '…'
 ```

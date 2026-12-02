@@ -1,13 +1,16 @@
 # Embedding QED64 — contract v1
 
 Status: **v1, final.** The page API is `1.0.0` (`frontend/src/page-api.ts`
-`API_REVISION`), and `qed64/embed` is `EMBED_API_REVISION` `1.5.0` (final
+`API_REVISION`), and `qed64/embed` is `EMBED_API_REVISION` `1.6.0` (final
 at `1.0.0`, declared 2026-11-01, architecture review D13; `1.1.0` adds the
 v2 runtime manifest's fields, `1.2.0` the stack-limit helpers of §7.10,
 `1.3.0` their reading of the guard's LSP `code`, `1.4.0` the raw cache's
 `sweepStaleRegions` of §7.4, `1.5.0` an index entry's memory ceiling
 `maximumBytes` of §8, with `ResidentPolicy.maximumBytesFor` and
-`maximumBytesForEntries` of §7.0; §12).
+`maximumBytesForEntries` of §7.0, `1.6.0` opt-in entries (§8 "Opt-in
+entries": the `optIn` field, `libraryView`, the visitor's choice in
+`makeEditorPolicy`, `chooseSnapshots` and `widenTarget`, and cached-only
+loads, §7.4); §12).
 The v1 draft (daf9b63) was reviewed by the two consumers of the time:
 - the widgets showcase: `qed64-showcase/docs/QED64-EMBEDDING-V1-REVIEW.md`;
 - lean4game: 24 items, adversarially verified.
@@ -255,7 +258,14 @@ interface LivenessInfo {              // the worker's liveness machine (HARDENIN
   * On a halted relay, `restart()` with no arguments re-arms it on the
     default session, as an edit would.
   * It returns `{accepted: false}` while a boot is in flight.
-  * It throws `TypeError` for a snapshot name the served index lacks.
+  * It throws `TypeError` for a snapshot name the served index lacks, and
+    (since 2026-12-01, HARDENING #100) for an opt-in entry (§8 "Opt-in
+    entries") other than this load's library: the entry the visitor chose in
+    the plain page's settings, which this load boots. Under `?embed=1` the
+    page has no library, so every opt-in name throws. Without `snapshots`,
+    `restart()` reuses the current session's list as above, the library
+    included. The page API's `API_REVISION` stays `1.0.0`: no served index
+    declared an opt-in entry before this rule, so no existing call changes.
 * **`setCursor`** clamps the line to `[1, lineCount]` and the column to
   `[1, lineLength + 1]`. It returns false only before the editor mounts.
 * **`acceptOffer()`** runs the page's current offer as its button would. It
@@ -308,11 +318,17 @@ In embed mode the page:
    owns persistence through the `document` event and `setDocument`);
 2. hides the examples menu and the plain page's own controls (the bar's
    `#pageactions`: Open…, Download, Copy link; the curated-Mathlib note
-   `#mathlibnote` beside the pill; the boot card's `#bootshow`: Show the
-   editor while Lean loads; the splitter `#splitter` between the editor and
-   the InfoView, so the editor keeps 55 % of the row). They are in the
-   markup, never rendered, and none of their listeners is installed: no
-   `#fileinput`, and Ctrl/Cmd+S and Ctrl/Cmd+O reach the frame as before.
+   `#mathlibnote` beside the pill; the library chip `#librarybtn` after
+   Copy link, its dialog `#librarydialog`, the library note `#librarynote`
+   under the bar and the boot card's `#bootcurated` (HARDENING #100); the
+   boot card's `#bootshow`: Show the editor while Lean loads; the splitter
+   `#splitter` between the editor and the InfoView, so the editor keeps
+   55 % of the row). They are in the markup, never rendered, and none of
+   their listeners is installed: no `#fileinput`, and Ctrl/Cmd+S and
+   Ctrl/Cmd+O reach the frame as before;
+3. never reads or writes the library choice or its records (§9), and never
+   applies one: a frame boots the default library, the served index's opt-in
+   entries are never offered, and `restart()` refuses their names (§2.3).
 
 ### 3.1 The boot document (both modes)
 
@@ -394,8 +410,8 @@ Page-tier facts (stable, for preflights and deploy tools):
 - **The snapshot index.** Schema `qed64.snapshot-index/v1`. Each entry
   carries `name`, `url`, `digest` (`sha256:` of the served bytes), `bytes`
   (raw), `transfer`, `imports`, `runtime` (the buildId that baked it), and
-  optionally `roots`, `label`, `initialBytes` and `maximumBytes` (§8). Entry
-  URLs must resolve on the page's origin. Any other entry key
+  optionally `roots`, `label`, `initialBytes`, `maximumBytes` and `optIn`
+  (§8). Entry URLs must resolve on the page's origin. Any other entry key
   (`bake-snapshot --entry-fields`) is ignored by the page. The writer's
   rules: docs/SNAPSHOT-INDEX.md.
 - **Re-rooting.** Under `?snapshots=<dir>`, an entry URL starting with
@@ -829,7 +845,8 @@ pins the names lean4game, the proof sheets and the stock page import.
   probeMemory64, REVISION }` (frozen). `lean.worker.js` `importScripts` it
   for its capabilities report, and `lib/client.ts` imports it for its
   side effect and re-exports the two members, so a page's check is the
-  worker's, byte for byte.
+  worker's, byte for byte. Since `1.6.0` (§7.4): `Capabilities.cachedOnlyLoads`
+  and `LeanSession.loadSnapshot`'s seventh parameter `{ stream?: boolean }`.
 - **snapshots:**
   - the index: `loadSnapshotIndex` (throws, naming the fault) and
     `snapshotCacheKey`;
@@ -862,16 +879,23 @@ pins the names lean4game, the proof sheets and the stock page import.
     to `BASE_SNAPSHOTS`, `["init"]`, the entries every session loads first;
     an entry's roots are read as §8 says, so a rootless `mathlib` has the
     umbrella's):
-    - `chooseSnapshots(index, modules, base?)`: the boot list for a header's
-      modules, by §8's "Boots" rule: the base plus the smallest entry whose
-      roots cover every module the base does not (`Init` needs none), else
-      the one covering the most (ties: the smaller), else the base alone. It
-      matches roots, not the order of the imports;
-    - `widenTarget(index, missing, loaded, headerModules?, base?)`: the entry
-      §8's "Widens" rule restarts a session onto after the kernel refused
-      `missing` with `loaded` loaded (the smallest entry not loaded that
-      covers every missing module and every header module some entry claims
-      and the base does not), or null;
+    - `chooseSnapshots(index, modules, base?, choice?)`: the boot list for a
+      header's modules, by §8's "Boots" rule: the base plus the smallest
+      entry whose roots cover every module the base does not (`Init` needs
+      none), else the one covering the most (ties: the smaller), else the
+      base alone. It matches roots, not the order of the imports; never an
+      opt-in entry (§8), except `choice` when it names a choosable one, which
+      then replaces the entries it shadows;
+    - `widenTarget(index, missing, loaded, headerModules?, base?, choice?)`:
+      the entry §8's "Widens" rule restarts a session onto after the kernel
+      refused `missing` with `loaded` loaded (the smallest entry not loaded
+      that covers every missing module and every header module some entry
+      claims and the base does not), or null; never an opt-in entry (§8),
+      except `choice` when it names a choosable one, which then replaces the
+      entries it shadows (a loaded entry's roots count whatever its flag);
+    - `libraryView(index, choice?)` (since `1.6.0`):
+      `{ chosen, offers, optInNames }`, §8 "Opt-in entries"; pure, and no
+      entry loses its `optIn`; `index` may be null;
     - `initialBytesForEntries(index, names, base?)`: §8's "Sizes" rule: the
       largest `initialBytes` an entry among `names` declares (capped at
       6 GiB), else 2 GiB with any non-base entry, else 256 MiB; `index` may
@@ -887,15 +911,19 @@ pins the names lean4game, the proof sheets and the stock page import.
     - `entryLabel(entry)`: the pill and card name: `label`, else `Mathlib`
       for `mathlib`, else the name.
 - **raw cache (§7.4):** `prefetchRaw`, `isRawCached`, `removeRawRegion`,
-  `isCacheKeyOf`, `sweepStaleRegions`, `SNAPSHOT_CACHE_DIR` and
-  `PREFETCH_SILENCE_MS`.
+  `isCacheKeyOf`, `sweepStaleRegions`, `SNAPSHOT_CACHE_DIR`,
+  `PREFETCH_SILENCE_MS`, `isRawRegionWriting` and `removeRawPartial`.
+  `prefetchRaw`'s `optIn` and `sweepStaleRegions`' `retired` are since
+  `1.6.0` (§7.4).
 - **boot:** `installArtifacts`, `resolveRuntimeManifest`,
   `fetchSnapshotIndexFor` and `loadSnapshotByName`.
 - **parameters:** `validateBootOverrides` and `BootParamError` (`code:
   "BOOT_PARAM_REFUSED"`, `param`).
 - **session:** `ResidentSession`, `ResidentPolicy`, `ResidentHost`,
-  `SessionFile`, `makeEditorPolicy(index)` (the stock page's policy over a
-  served index, §8; `null` gives the policy without one),
+  `SessionFile`, `makeEditorPolicy(index, choice?)` (the stock page's policy
+  over a served index, §8; `null` gives the policy without one; `choice`: a
+  choosable opt-in entry the visitor chose, §8; the commit and the ceiling
+  still read `index` by name),
   `DEFAULT_MAXIMUM_BYTES` (6 GiB: the reservation ceiling, `maximumBytes`,
   that policy sets and a `ResidentSession` uses when its policy sets none; an
   index entry may raise it for the sessions that load it, §8 "Caps")
@@ -915,13 +943,16 @@ pins the names lean4game, the proof sheets and the stock page import.
     the policy without an index, has none.
   - A session whose ceiling the hook raised logs one warning when the browser
     reserves less (§8 "Caps").
+  - A session whose list holds an opt-in entry checks its region and its
+    worker's `cachedOnlyLoads` before its runtime boots (§7.4).
 - **relay:** `LspRelay` (its contract members in §7.9: `clientPort`,
   `unload()`, `status()`, `rearm()`, `restart()`), `RelaySession`,
   `RelayStatus`, `RestartOptions` and `Death`.
 - **causes (§7.2):** `failureCauseOf`, `deathCause`,
   `WORKER_SCRIPT_LOAD_FAILED` and `ENGINE_STACK_OVERFLOW` (a stale cause's
   code is the string `"WORKER_DEP_MISMATCH"`, §7.2: compare with the
-  literal).
+  literal), and since `1.6.0` `SNAPSHOT_NOT_CACHED` and `SNAPSHOT_CACHE_BUSY`
+  (§7.2, §7.4; kind `storage`: the region is gone, or held).
 - **offline:** `runtimeUrls(manifest)` and `WORKER_URLS`.
 - **stack limit (§7.10):** `isStackLimitDiagnostic`, `annotateStackLimit`
   and `STACK_LIMIT_NOTE` (Lean's engine-stack guard errors: recognise them,
@@ -975,7 +1006,7 @@ interface FailureCause { kind: FailureKind; httpStatus?: number; stage?: BootSta
 | `corrupt` | it arrived in full but is wrong | chunk length or SHA-256 mismatch; a runtime chunk served with a `Content-Encoding`, refused on its response headers, before the body is read (`<label> chunk <n> was transformed by Content-Encoding: <enc>.`; `RUNTIME_FETCH_FAILED`); a gzip/DecompressionStream error of a body that arrived in full; "not a compacted-region file"; a size the index does not declare; "raw size mismatch"; `SNAPSHOT_LOAD_RESULT` (the Lean loader refused the region); `RUNTIME_MANIFEST_MISMATCH` (a runtime manifest whose `buildId` is not `wasm64-` + the first 16 hex digits of its own `files["lean.wasm"].sha256`: the runtime/v1 and v2 invariant (over the decoded `lean.wasm`) every reader may check; the page refuses it before fetching, the worker before booting; also a manifest whose `schema`, or a file's `encoding`, this worker does not read (`closure.json` `runtime.manifestSchemas`, §7.7), or a v2 manifest whose parts' `decodedBytes` break the format, refused before anything is fetched); a v2 runtime part that passed its SHA-256 but does not inflate, or inflates to another size than its `decodedBytes` (`RUNTIME_FETCH_FAILED`; not refetched: it was served as pinned) |
 | `unpaired` | a snapshot baked by another runtime build | `SNAPSHOT_UNPAIRED` |
 | `oom` | an allocation or reservation failed | `MEMORY_FAILED`, `could not allocate`, `Cannot enlarge memory`; a death at the heap's cap whose words begin `out of memory:` (a thread that got no memory, HARDENING #98) |
-| `storage` | OPFS or quota | `QuotaExceededError` |
+| `storage` | OPFS or quota; or a cached-only load (§7.4) that found no usable region: nothing was fetched | `QuotaExceededError`; `SNAPSHOT_NOT_CACHED` (not stored, the wrong size, no OPFS); `SNAPSHOT_CACHE_BUSY` (stored, but held past about 3 s) |
 | `stale` | the site was deployed under this page: the worker scripts it loaded are of different revisions (§7.7), or a lazily imported chunk of the page's own bundle (`/assets/<name>-<hash>.js`) could not be fetched (the browser's `Failed to fetch dynamically imported module: …/assets/…`; a deploy that replaced the assets under the open page explains it, and a connection cut during that import reads the same; HARDENING #74). **Reload the page.** A lost chunk is a boot failure (`stage: "failed"`, `boot.failed`, every `settled()` waiter rejects): nothing serves until the reload. For the worker scripts, retrying in place does not help: the relay heals by itself (its replacement worker loads the new scripts, and the relay replays `initialize` and the document, so the language client never re-initializes), but it then serves under this page's older bundle, which holds only while the worker protocol changes additively | `WORKER_DEP_MISMATCH` (`code` is always the string `"WORKER_DEP_MISMATCH"`: compare with the literal) |
 | `other` | the checker's own failure, with **one exception**: `code: "WORKER_SCRIPT_LOAD_FAILED"` means a worker script never ran, which looks the same offline as on a 404, so probe the link | `abort`, `wedged`, `SNAPSHOT_URL_REFUSED`, `ENGINE_STACK_OVERFLOW` |
 
@@ -987,6 +1018,18 @@ is created and disposed, but no `boot` request, `lean.wasm` fetch or
 Memory64 reservation happens; `ResidentSession.start()` rejects first;
 `loadSnapshotByName` returns false before fetching; an entry without
 `runtime` is still the worker's to decide; HARDENING #62).
+
+A session whose list holds an opt-in entry (§8) whose region is absent
+(not stored, or another size) fails before its runtime starts and before
+any download: `ResidentSession.start()` rejects with `SNAPSHOT_NOT_CACHED`
+(kind `storage`, `stage: "snapshot"`, `subject` the entry), and no `boot`
+request, Memory64 reservation or `.snapz` fetch happens. A region whose
+lookup fails is absent, as the worker's own lookup reads it. A stored region
+whose size the page cannot read at that moment is not refused there:
+another tab's handle may hold it, so the worker's open decides it, with a
+bounded wait while it is held (§7.4). A worker that predates cached-only
+loads is refused there too, as `stale` (`WORKER_DEP_MISMATCH`), before its
+runtime boots (HARDENING #100).
 
 A boot that fails with a `network` cause is remembered by the page for 60 s
 (per snapshot, in module state every session shares): the next session, the
@@ -1141,8 +1184,20 @@ to avoid, so a short bound trades memory for latency). The bound is counted
 from the lock request; the other tab's progress does not extend it.
 `loadSnapshotByName` takes the same option as its fifth argument
 (`LoadSnapshotOptions`). The member is ECMAScript-private in
-`ResidentSession`, like `files`. Separately, the Lean worker's own open of a
-finished region retries a busy handle for about 3 s (§7.4).
+`ResidentSession`, like `files`. An opt-in entry (§8; §7.4 "Cached-only
+loads") is the exception: its load neither prefetches, waits for a writer
+nor streams. `ResidentSession` refuses an absent region with
+`SNAPSHOT_NOT_CACHED` before its runtime starts, and a direct
+`loadSnapshotByName` fails at the worker's cached-only read, so a session
+never waits for another tab's download of it, whatever `busyWaitMs` says.
+Wait for that download yourself before booting the entry:
+`isRawRegionWriting(entry)` until it is false, then `isRawCached(entry)`;
+or, on the visitor's click, `prefetchRaw(entry, { optIn: true, onBusy:
+"wait", busyWaitMs })`, which waits for it and downloads only if the region
+is still missing then. Give it a `busyWaitMs` longer than the download (the
+stock page passes an hour): past it, the call answers `busy` and downloads
+nothing. Separately, the Lean worker's own open of a finished region
+retries a busy handle for about 3 s, for every entry (§7.4).
 
 **`leanOptions`** (architecture review R3). Lean options for the resident
 FileWorker, as `name=value` strings (`"autoImplicit=false"`,
@@ -1167,7 +1222,7 @@ FileWorker, as `name=value` strings (`"autoImplicit=false"`,
 ### 7.4 The raw snapshot cache
 
 ```ts
-function prefetchRaw(entry, opts?: { onProgress?; signal?; silenceMs?; workerUrl?; onBusy?: "wait" | "return"; busyWaitMs?; onBusyWait? }):
+function prefetchRaw(entry, opts?: { onProgress?; signal?; silenceMs?; workerUrl?; onBusy?: "wait" | "return"; busyWaitMs?; onBusyWait?; optIn? }):
   Promise<{ status: "cached" | "done" | "unavailable" | "busy" | "silent" | "aborted" | "error"; bytes?; error?: FailureCause }>;
 ```
 
@@ -1177,7 +1232,10 @@ function prefetchRaw(entry, opts?: { onProgress?; signal?; silenceMs?; workerUrl
   detaches only that caller; the worker is terminated when every caller has
   aborted. An already-aborted signal spawns nothing, and an abort that
   leaves no caller before the worker starts (including during the re-probe
-  under the lock) spawns nothing.
+  under the lock, or the wait below) spawns nothing. Since `1.6.0`, a new
+  flight of a key starts only once this page's previous flight of it has
+  ended, including its cleanup after a silence or an abort ("Silence or
+  abort").
 - **Across tabs.** The writer holds the Web Lock `qed64-raw:<cacheKey>` for
   its whole life. A flight first asks for it with `ifAvailable`, so `busy`
   and `onBusyWait` mean another tab really holds it (a free lock is granted
@@ -1187,7 +1245,8 @@ function prefetchRaw(entry, opts?: { onProgress?; signal?; silenceMs?; workerUrl
   starts waiting, waits up to its own `busyWaitMs` (default
   `PREFETCH_SILENCE_MS`), then re-probes `.raw`. The lock request is
   withdrawn when the last waiting caller leaves. `loadSnapshotByName` uses
-  `"wait"`, with `ResidentHost.busyWaitMs` (§7.3) as its `busyWaitMs`.
+  `"wait"`, with `ResidentHost.busyWaitMs` (§7.3) as its `busyWaitMs`
+  (never for an opt-in entry, which it does not prefetch).
 - **Durable storage.** A fresh write asks `navigator.storage.persist()`
   first and never waits for the answer (HARDENING #75); Firefox may show its
   persistent-storage prompt on a site's first region download. A region found
@@ -1215,6 +1274,32 @@ function prefetchRaw(entry, opts?: { onProgress?; signal?; silenceMs?; workerUrl
   streamed (HARDENING #97). It is a worker log line, as `raw cache busy` is:
   the stock page prints those with `console.debug`, which Chrome shows only
   at the Verbose level.
+- **Cached-only loads (since `1.6.0`, HARDENING #100).**
+  `LeanSession.loadSnapshot(…, transferBytes, { stream: false })` asks the
+  worker to read `<key>.raw` only. It never fetches or inflates. A miss
+  fails the load, recoverably, with one of two codes, both kind `storage`:
+  - `SNAPSHOT_NOT_CACHED`: no region to read. Either there is no OPFS or no
+    cache key; or the region is not stored; or it is unopenable at a size
+    other than the index's; or it has the wrong size (discarded first, with
+    the `raw cache discarded` line ending "the load is cached-only, so it
+    fails").
+  - `SNAPSHOT_CACHE_BUSY`: the region is there at its size but stayed held
+    (another tab's or worker's handle, or an open the browser refused) for
+    about 3 s (the `raw cache busy` line, same ending). It may still be
+    good: do not treat it as gone.
+
+  `capabilities().cachedOnlyLoads` says a worker honours the option; an
+  older one ignores it and streams. `ResidentSession` loads every opt-in
+  entry this way, and never prefetches one, #63's pre-boot download
+  included. Before its runtime boots it checks the region (failing
+  `SNAPSHOT_NOT_CACHED` when there is no OPFS or the region is absent: its
+  lookup fails, which the worker's own lookup reads as not stored too, or it
+  has another size) and the capability (failing `stale`). A stored region it
+  cannot size then is not refused, since another tab's handle may hold it:
+  the worker decides it, with a bounded wait while it is held.
+  `loadSnapshotByName` sends `stream: false` for an opt-in entry but checks
+  no capability: check `ReadyInfo.capabilities.cachedOnlyLoads` before
+  calling it for one.
 - **Every write is checked (HARDENING #97).** A write whose returned count
   is not its length ends the prefetch with `error` and a `storage` cause;
   nothing is committed, and the partial is removed. Chromium keeps a private
@@ -1224,18 +1309,52 @@ function prefetchRaw(entry, opts?: { onProgress?; signal?; silenceMs?; workerUrl
   region, so the Lean worker streams it.
 - **Silence or abort.**
   1. The worker is terminated.
-  2. `<key>.raw.partial` is removed (never `.raw`).
+  2. `<key>.raw.partial` is removed (never `.raw`). The terminated worker
+     can still hold it for a moment: Blink force-terminates a busy worker
+     only 2 s after `terminate()`. So since `1.6.0` (HARDENING #100) a
+     refused removal is retried every 100 ms for up to about 3 s, until the
+     file is removed or gone (`NotFoundError`). A partial still held then
+     stays until a later `prefetchRaw` of the entry (its worker removes it
+     first), `removeRawPartial`, `removeRawRegion` or a sweep.
   3. `.raw` is re-probed, so a commit that beat the bail reports `done`.
+
+  With Web Locks, the flight holds the writer's lock until these steps end:
+  meanwhile `isRawRegionWriting` is true and `removeRawPartial` resolves
+  false. An aborting caller resolves `aborted` at once, before these steps;
+  on a silence, the callers resolve when they end. A new flight of the key
+  in this page waits for them before it asks for the lock or starts a
+  worker, so this page's own cleanup never makes it answer `busy` or call
+  `onBusyWait`, and its worker meets the old one's handle only if that
+  outlives the retries.
 - **After settling,** no message or timer has any effect.
 - **Load failure.** A worker that fails to load resolves `error` with
   `WORKER_LOAD_FAILED` at once.
 - **Same origin only.** An off-origin `entry.url` is refused
   (`SNAPSHOT_URL_REFUSED`) before any worker starts.
+- **Opt-in entries (since `1.6.0`, HARDENING #100).** `prefetchRaw`
+  downloads an opt-in entry (§8) only with `optIn: true`, the visitor's
+  click that named its size. Without it such an entry resolves `error`
+  (`code: "SNAPSHOT_OPT_IN"`, kind `other`) before any worker starts, unless
+  it is already complete (`cached`). For a background download,
+  `onProgress` reports the inflated bytes written (`loaded`) of
+  `entry.bytes` (`total`) every 500 ms while bytes arrive, so
+  `loaded / total` is the share stored. `signal` cancels it (the caller
+  resolves `aborted` at once; the last caller's abort terminates the worker
+  and removes the partial, retried while the dying worker holds it, never
+  `.raw`: "Silence or abort"). `onBusy: "return"` answers `busy`
+  at once while another tab writes the region. `isRawRegionWriting(entry)`
+  says whether any tab of this origin is writing it, or still removing the
+  partial of a write that gave up (its Web Lock is held; null without Web
+  Locks). `removeRawPartial(entry)` removes a left-over
+  `.raw.partial` under that lock (ifAvailable), so a running download is
+  never touched.
 - **It only ever produces `.raw`.** It never throws.
 
 Helpers: `isRawCached(entry)` (null when there is no OPFS),
-`removeRawRegion(entry)`, `isCacheKeyOf(fileName, index)` (for sweeping
-stale bakes) and `SNAPSHOT_CACHE_DIR`.
+`removeRawRegion(entry)` (resolves whether anything was removed: false when
+the files were absent **or** held by another tab),
+`isCacheKeyOf(fileName, index)` (for sweeping stale bakes) and
+`SNAPSHOT_CACHE_DIR`.
 
 `sweepStaleRegions(index)` is a sweep of the stale bakes of `index`'s own
 entries (HARDENING #95). Cache keys name a bake's digest, so each runtime
@@ -1260,6 +1379,14 @@ again. It resolves the names it removed and never throws.
   that index is paired with the runtime you booted. Never pass an unpromoted
   `?snapshots=<dir>` index: its keys differ from the served ones by design.
   A page booted under `?snapshots=` therefore sweeps nothing.
+- **`retired` (since `1.6.0`, HARDENING #100):**
+  `sweepStaleRegions(index, { retired })`. A retired name that `index` does
+  not list loses every key-shaped file (raw, compressed, partials; a held
+  one is skipped). One it lists behaves as above. A name that is not
+  `^[A-Za-z0-9][A-Za-z0-9._-]*$` is ignored. The stock page passes the
+  opt-in names it stored, so an entry the index stops serving (the kill
+  switch, a dropped or renamed entry) frees them at each visitor's next
+  plain load.
 - **Overlays on a shared origin:** every index lists `init`. So on an origin
   that also serves plain loads, a plain load removes an overlay's `init` of
   another digest, and any overlay entry that reuses a served name; the next
@@ -1384,6 +1511,11 @@ itself).
 - **Feature flags.** `capabilities()` reports `protocolRevision` and
   `requests`, the request types the worker answers. A page detects a request
   with `requests?.includes(type)` and keeps its old path otherwise.
+  Since `1.6.0` (HARDENING #100) it also reports `cachedOnlyLoads: true`:
+  the worker honours `loadSnapshot`'s optional `input.stream: false`, a
+  cached-only load (§7.4). A worker before it ignores that input and
+  reports no field, so a page checks the field first. `REVISION` stays "1":
+  the change is additive.
 - **An unknown request is recoverable** (`UNSUPPORTED_REQUEST`). The request
   fails and the session lives. It used to be a death on every reboot, so an
   old tab against a new worker halted.
@@ -1605,9 +1737,17 @@ relay.restart(opts: RestartOptions): void;  // a deliberate replacement, not a d
   later, and reload storms stacked dead multi-GiB heaps until the OS killed
   the renderer). Call it once, from `pagehide` (`addEventListener("pagehide",
   () => relay.unload(), { once: true })`), or when the embedder discards the
-  relay for good. Nothing reboots the killed session (a disposed session
-  reports no death), so discard the relay afterwards and build a new one to
-  check again.
+  relay for good. Nothing reboots a killed session that was serving (a
+  disposed session reports no death). An `unload()` during a boot with a
+  worker request pending rejects that request, though: the relay counts a
+  `bootFailed` death and, unless the breaker halts, builds the replacement
+  session at once, inside `pagehide`. Its boot then waits for `settle`,
+  which a closing document never reaches, but your `makeSession` runs: a
+  side effect there must be harmless after `pagehide` (the stock page's
+  removal of its heavy marker there is final, HARDENING #100). In a page that
+  stays open, that replacement does boot once `settle` has passed, so do not
+  call `unload()` there while a session boots. Discard the relay afterwards
+  and build a new one to check again.
 - **`settle`** is the one wait the relay makes: it awaits it after
   disposing a session and before booting the replacement, on every
   `restart()`, death reboot and `rearm()` (never on the first boot, and a
@@ -1771,6 +1911,8 @@ A snapshot index entry may declare, additively under
   (`init`), which every session loads. `bake-snapshot --maximum-bytes` writes
   it and refuses anything but whole 64 KiB pages up to 16 GiB
   (docs/SNAPSHOT-INDEX.md).
+- `optIn` (since `1.6.0`, HARDENING #100): `true` makes the entry opt-in
+  (below).
 
 An entry may have **any name**. The page then:
 - **Boots** the base (`init`) plus at most **one** other entry for a header:
@@ -1831,6 +1973,54 @@ adoption on (`pipeline/release/adopt-release.sh` passes `bake-snapshot
 entry relies on the fallback above, with the same verdicts. The roots are
 claims, not membership: the kernel's header verdict stays authoritative.
 
+**Opt-in entries (since `1.6.0`, HARDENING #100).** `optIn: true`, written
+only by `bake-snapshot --opt-in` (which needs `--roots` and refuses
+`--name init`), makes the entry a library the visitor chooses. The page
+never reaches it by itself.
+- **No automatic use.** `chooseSnapshots` and `widenTarget` skip every entry
+  that carries the `optIn` key, whatever its value, unless it is the
+  `choice` they are given. So no header, refusal or widen boots or restarts
+  onto it. A loaded opt-in entry's roots still count as loaded: a refusal
+  under them never widens.
+- **The choice.** It names an entry with `optIn: true` and non-empty
+  `roots`; anything else is no choice. Under a choice, the chosen entry
+  replaces every non-base entry whose roots it covers on component
+  boundaries (it shadows the curated `mathlib` under `full`): a header it
+  serves boots it, and a widen reaches it. Every other decision is
+  unchanged.
+  - Under a choice, an overlay that also claims roots of its own is not
+    shadowed. It can still win a tie by size for a header both cover, so
+    serve opt-in entries only beside entries they shadow or that claim
+    other roots.
+  - `makeEditorPolicy(index, choice)` carries the choice into every session
+    the relay builds (after a header change, a crash, a breaker re-arm).
+    Restart options cannot do that: the relay forgets them when the imports
+    change.
+  - The commit (`initialBytes`) and the ceiling (`maximumBytes`) are read by
+    name, whatever chose the list.
+  - `libraryView(index, choice)` gives a page the `chosen` entry as served,
+    the `offers` and the `optInNames`.
+- **Cached-only loads (§7.4).** A session loads an opt-in entry only from a
+  complete raw region in this browser's storage, never streamed. It reads
+  `optIn` from the index it was given (`Qed64Artifacts.snapshots`), by name:
+  give sessions the served index, never a view of it.
+- **Downloads only on a click.** `prefetchRaw` refuses an opt-in entry
+  without `optIn: true` (§7.4).
+- **Strict per entry, never per index.** An `optIn` other than `true`, or
+  `true` without `roots`, is not a malformed index. The entry stays opt-in
+  by its key (no automatic use, cached-only, no download without `optIn`).
+  It is neither offered nor chosen, and the reader warns once
+  (`[qed64] <url>: entry "<name>" declares optIn … so the entry is neither
+  offered nor chosen`). A later shape of the field therefore never takes a
+  1.6.0 reader's index down.
+- **Never on the base**, which every session loads: a cached-only base
+  would refuse every boot that has not stored it. Declare `optIn`, like
+  `maximumBytes`, on the heavy entry only. Its `roots` must cover every root
+  of the entry it is to replace.
+- **Readers before `1.6.0`** ignore the key, and an opt-in entry looks
+  ordinary to them. QED64 serves one only in a deploy whose shell reads it
+  (docs/DEPLOY.md, "Opt-in entries").
+
 ---
 
 ## 9. Internal, and the test hatch
@@ -1838,7 +2028,13 @@ claims, not membership: the kernel's header verdict stays authoritative.
 These are internal and may change in any commit:
 - every other member of `globalThis.qed64` (`relay`, `ui`, `artifacts`,
   `editor`, `status()`);
-- the `qed64.buffer` key;
+- the `qed64.buffer` key, and the library choice's (HARDENING #100): the
+  localStorage keys `qed64.library`, `qed64.optInRegions` and
+  `qed64.heavy.<tab>`; the sessionStorage keys `qed64.tab`,
+  `qed64.library.here`, `qed64.library.carry`, `qed64.library.evicted` and
+  `qed64.library.refused`; the Web Locks `qed64-heavy:<tab>` and
+  `qed64-library-decide`. None of them is read, written or taken under
+  `?embed=1`;
 - every DOM id/class and every label string;
 - `globalThis.__qed64InfoviewEditorApi`;
 - every path not in `exports` / `closure.json`;
@@ -1856,7 +2052,9 @@ product code:
 - `lsp.request(method, params, timeoutMs = 30000)`, whose reply is swallowed
   and returned. On timeout the promise rejects and the hatch sends
   `$/cancelRequest` for its id; the late reply is still swallowed;
-- `lsp.notify(method, params)`.
+- `lsp.notify(method, params)`;
+- `library()` (since `0.2.0`): the stock page's library choice
+  (HARDENING #100), `{active, choice, offers, note, loadNote, download}`.
 
 The worker's `self.__qed64TestExports` is its test hook, under the same
 terms. Its `liveness` member holds the mailbox internals; no fault injection
@@ -2448,3 +2646,76 @@ reads them there, because `docs/history/` is not in the package's `files`.
     its opt-in UI.
   - `API_REVISION` and the worker `REVISION` are unchanged.
   - `EMBED_API_REVISION` → `1.5.0`.
+- **All of Mathlib: opt-in index entries
+  (2026-12-01, library, worker and page tiers; HARDENING #100):** a snapshot
+  index entry may declare `optIn: true` (§8 "Opt-in entries"). It is then a
+  library the visitor chooses: nothing boots, widens to or downloads it by
+  itself, and a session loads it only from this browser's storage.
+  - **Why:** whole Mathlib (`full`: 2.16 GB raw, 0.66 GB to download,
+    3.5-8 GiB of memory) claims curated Mathlib's roots. The tie rule kept
+    plain boots on curated, but nothing kept a restart, a widen without
+    curated beside it, a prefetch, #63's pre-boot download or the worker's
+    own fallback stream from loading it without a click. The user approved
+    it as an opt-in library on 2026-12-01.
+  - **The index:** `SnapshotEntry.optIn`, written only by
+    `bake-snapshot --opt-in` (docs/CLI-CONTRACT.md). An entry whose `optIn`
+    the reader does not understand stays opt-in and is never offered or
+    chosen; the index is not refused.
+  - **The library:**
+    - `chooseSnapshots` and `widenTarget` take an optional `choice`;
+    - `libraryView(index, choice)`; `makeEditorPolicy(index, choice?)`;
+    - cached-only loads: `LeanSession.loadSnapshot`'s `{ stream: false }`
+      and `Capabilities.cachedOnlyLoads`; `ResidentSession` checks the
+      region and the worker before its runtime boots;
+    - `SNAPSHOT_NOT_CACHED` and `SNAPSHOT_CACHE_BUSY` (§7.2, §7.4);
+    - `prefetchRaw`'s `optIn`; `isRawRegionWriting`; `removeRawPartial`;
+      `sweepStaleRegions(index, { retired })`;
+    - for every entry, a silence or the last caller's abort retries the
+      partial's removal for up to about 3 s and holds the writer's lock
+      until its cleanup ends; a new flight of that key in the page waits for
+      the cleanup (§7.4 "Silence or abort").
+  - **The worker:** `loadSnapshot`'s optional `input.stream`, and
+    `capabilities().cachedOnlyLoads` (§7.7).
+  - **Consumers:** nothing changes for an index without `optIn` (lean4game's,
+    the proof sheets', the showcase's overlays) except that cleanup. Every
+    decision, load, download and sweep is otherwise as before, and every new
+    parameter is optional. A consumer that mirrors QED64's served index
+    takes `full` with it once QED64 serves it. The showcase's stock pair
+    copies `public/snapshots/index.json` and every `.snapz` it names, so its
+    next pin takes it too: about 0.66 GB more per pairing in its uploads
+    and in each bootstrap of such a pin, and the All of Mathlib chip on its
+    stock page. To offer an opt-in library of your own:
+    - bake it with `--opt-in --roots …`;
+    - build the policy with `makeEditorPolicy(index, choice)` (or pass
+      `choice` to `chooseSnapshots` and `widenTarget`);
+    - download it only on a click, with `prefetchRaw(entry, { optIn: true })`;
+    - call `removeRawPartial(entry)` at each load: a download that a reload
+      or a closed tab cut short leaves its partial (§7.4);
+    - record each opt-in name you store, and at each load whose index is
+      the served one paired with your runtime, pass those names to
+      `sweepStaleRegions(index, { retired })`: the sweep keeps a name the
+      index no longer lists, so an entry you stop serving would otherwise
+      keep its region in every browser that stored it (§7.4);
+    - for a Remove control, call `removeRawRegion(entry)` only while no
+      other tab of yours runs the entry: it takes no lock, and a running
+      session's worker closed its handle after the boot read;
+    - give sessions the served index.
+  - A direct `loadSnapshotByName` of an opt-in entry needs a worker whose
+    `capabilities().cachedOnlyLoads` is true.
+  - `API_REVISION`, the worker `REVISION`, `PROTOCOL` and `CONTRACT_VERSION`
+    are unchanged.
+  - **The stock page (page tier):**
+    - When the served, paired index offers an opt-in entry (and the URL has
+      no `?snapshots=` or `?runtime=`), the plain page shows a gear chip after
+      Copy link. Its dialog downloads the entry in the background on a click
+      that names the size, and "Switch now" reloads into it. The choice is
+      remembered per browser (§9's keys). It boots only from a complete region,
+      with no crash pending and no other tab holding it; otherwise the tab
+      boots curated with a note.
+    - Under `?embed=1` none of it renders, nothing of it is read or written,
+      and the frame boots the default library (§3).
+    - `restart({snapshots})` refuses an opt-in name other than this load's
+      library with `TypeError` (§2.3); the page API's `API_REVISION` stays
+      `1.0.0`.
+    - The test hatch is `0.2.0`: `library()` (§9).
+  - `EMBED_API_REVISION` → `1.6.0`.

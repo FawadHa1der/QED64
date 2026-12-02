@@ -143,10 +143,23 @@ import in a resident session.
 
 Snapshots are binary-paired: bake them with the *shipped* runtime via `npm run
 bake:snapshot` (the bake script gzips and upserts `index.json`);
-the fork's `lean4-wasm64 unpack` (run by `adopt-release.sh`) reconstructs
-the olean tree the Node-side bake mounts via `--lib`. A missing or failed snapshot is a boot failure of
+the fork's `lean4-wasm64 unpack` (run by `adopt-release.sh`, and for the
+opt-in `full` by `adopt-full.sh`) reconstructs the olean tree the Node-side
+bake mounts via `--lib`. A missing or failed snapshot is a boot failure of
 that session (the relay reports it; the page never silently imports the
 umbrella's 5,195-module closure from oleans).
+
+**Opt-in entries** (HARDENING #100). An entry with `optIn` is a library the
+visitor chooses. QED64's is `full`, whole Mathlib, which the adopt step
+(`pipeline/release/adopt-full.sh`) adds to a served set. No boot, widen or
+session download reaches it by itself. The visitor's choice reaches the
+policy (`makeEditorPolicy(index, choice)`), where the chosen entry shadows
+the entries whose roots it covers. A session loads it only from a complete
+raw region. Before its runtime boots, it checks the region and the
+worker's `capabilities().cachedOnlyLoads`; a stored region it cannot read
+at that moment may be held, not gone, so it is left to the worker. It then
+loads with `stream: false`, which the worker serves from OPFS or fails
+(`SNAPSHOT_NOT_CACHED`, `SNAPSHOT_CACHE_BUSY`), never from the network.
 
 ### What the load actually costs (profiled)
 
@@ -180,7 +193,8 @@ per browser, not once per session. The read opens a read-only handle and
 retries a busy one for about 3 s (another tab's or a predecessor's worker
 mid-read), then logs `[boot] raw cache busy` and streams. A missing,
 unopenable or busy `.raw` streams the `.snapz` from the network and inflates
-it in the Lean worker (one of the wrong size is discarded first). A `.raw`
+it in the Lean worker (one of the wrong size is discarded first). An opt-in
+entry's never streams: its load fails instead (HARDENING #100). A `.raw`
 that opens at its size but comes back short, or is not a compacted region,
 fails the load as `corrupt`; a read the browser itself throws on fails it too,
 classified by its message (often `other`).
@@ -445,14 +459,17 @@ stale markers.
 main.ts on 2026-09-04 so lean4game can vendor it) implements `RelaySession`
 over one `LeanSession` and takes a `ResidentPolicy {snapshotsFor?(headerText),
 initialBytesFor?(headerText, snapshots), maximumBytes?,
-maximumBytesFor?(headerText, snapshots)}`. `start()`: `boot` with no
-pack and an empty `LEAN_PATH` (D1, 2026-11), a 2 GiB initial commit under a
-6 GiB cap (probed downward on constrained machines; the policy can lower
-both, and `maximumBytesFor` can raise the cap for the snapshots a session
-loads: an index entry's `maximumBytes`, through `makeEditorPolicy`,
-HARDENING #99), then load `opts.snapshots ?? ["init", "mathlib"]` in order,
-and write the host's session files. It deliberately does **not** arm: the
-relay arms after its replay.
+maximumBytesFor?(headerText, snapshots)}`. `start()`: an opt-in entry's
+region and the worker's `cachedOnlyLoads` are checked first (HARDENING
+#100); then `boot` with no pack and an empty `LEAN_PATH` (D1, 2026-11), a
+2 GiB initial commit under a 6 GiB cap (probed downward on constrained
+machines; the policy can lower both, and `maximumBytesFor` can raise the
+cap for the snapshots a session loads: an index entry's `maximumBytes`,
+through `makeEditorPolicy(index, choice?)`, whose `choice` is the visitor's
+opt-in library (HARDENING #100), HARDENING #99), then load
+`opts.snapshots ?? ["init", "mathlib"]` in order, and write the host's
+session files. It deliberately does **not** arm: the relay arms after its
+replay.
 
 **The kernel resolver** (patch 0032 K1, `FileWorker.setupImports`) runs once
 per header setup, before any filesystem access: the header's modules are
@@ -520,6 +537,37 @@ only hides the card, which a failure brings back. The harness oracle is
 editor }`; `relay.session.lean` is the `LeanSession`
 (`relay.session.lean.telemetry()` feeds the heap meter and the e2e memory
 rows), `relay.stats` the counters the e2e lane diffs.
+
+**The library choice** (`frontend/src/library-choice.ts`,
+`library-store.ts`, `library-settings.ts`; HARDENING #100). When the served
+index offers an opt-in entry (`full`, All of Mathlib), the plain page shows a
+gear chip after Copy link. Its dialog downloads the region in the
+background, with `prefetchRaw(entry, { optIn: true })` and only from a
+button that names the size, while the editor stays usable. "Switch now"
+stores the choice (`localStorage` `qed64.library`), carries this tab's text
+in sessionStorage, and reloads. Each load decides before the relay exists,
+in one pure function, one load at a time in the origin (a Web Lock). The
+stored choice applies only on the served, paired index (no `?snapshots=` or
+`?runtime=`, never `?embed=1`), and only when its region is stored (a stored
+one whose size the page cannot read at that moment is not gone: the
+session's worker decides it), no crash is pending and no other tab holds it;
+otherwise the tab boots curated with one note. The policy carries the choice
+(`makeEditorPolicy(index, choice)`, and the self-widen's `widenTarget` too),
+and the session boots it cached-only. A per-tab Web Lock
+`qed64-heavy:<tab>`, taken before the next load decides and held for the
+whole load (a light session keeps it), plus a localStorage marker written
+under it while a session loads the library and the tab is visible, catch a
+tab that died with the library loaded and a second tab (it boots curated,
+with "Use it here too"). A discard takes background tabs and a normal quit
+runs the page's exit events, so neither leaves a marker and neither reads
+as a crash; a tab that dies while it is hidden goes unnoticed, until one
+dies while the visitor has it in view. The page
+records each opt-in region it stored (`qed64.optInRegions`) and passes
+those names to the sweep, so a withdrawn entry frees every chooser's
+copy. This is page policy, in `frontend/`, not library rules: no
+library-tier embedder offers an opt-in entry (a page-tier one that serves
+QED64's own page, such as the widgets showcase's stock page, runs this
+policy with it).
 
 Numbers that are load-bearing: ring 64 MiB (frames > 32 MiB refused);
 heartbeat 2 s, loss 6 s + 2 s probe; breaker 3 deaths / 120 s; reboot

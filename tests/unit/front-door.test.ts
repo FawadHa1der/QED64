@@ -443,6 +443,7 @@ describe("front door: worker host wiring (lean.worker.js)", () => {
     const cases = [...readFileSync(path.resolve(__dirname, "../../public/workers/lean.worker.js"), "utf8").matchAll(/^    case "([A-Za-z-]+)":/gm)].map((m) => m[1]);
     expect(new Set(caps.result.requests)).toEqual(new Set([...cases, "lsp"]));
     expect(caps.result.protocolRevision).toBe("1");
+    expect((caps.result as { cachedOnlyLoads?: boolean }).cachedOnlyLoads).toBe(true); // loadSnapshot's stream: false (HARDENING #100)
     expect(imported).toEqual(eager);
   });
   it("dispatches `lsp` without a requestId while a snapshot loads: answers initialize as an `lsp` event, queues the rest, reports status once per change, and does NOT open the loop", () => {

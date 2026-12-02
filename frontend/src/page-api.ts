@@ -131,6 +131,12 @@ export interface PageApiBinding {
   build: BuildInfo;
   /** Snapshot names the served index has (restart() refuses others). */
   snapshotNames: readonly string[];
+  /** The served index's opt-in entries (lib/snapshots.ts libraryView(index).optInNames; HARDENING #100): restart()
+   * accepts one only when it is `library`. */
+  optInNames?: readonly string[];
+  /** This load's library: the opt-in entry the visitor chose on the plain page and this load boots, else null; always
+   * null under ?embed=1. */
+  library?: string | null;
   /** Normalizes a requested initial commit (restart({initialBytes})); throws on a refused value. */
   memoryBytes?: (bytes: number) => number;
   /** The page's sticky commit for every later session (null: back to its default). */
@@ -419,6 +425,9 @@ export function createPageApi(
       if (!binding || binding.relay.state.kind !== "serving") return { accepted: false, fromSession };
       const unknown = (opts.snapshots ?? []).filter((n) => !binding!.snapshotNames.includes(n));
       if (unknown.length > 0) throw new TypeError(`restart: unknown snapshot(s) ${unknown.join(", ")} (served: ${binding.snapshotNames.join(", ")})`);
+      // HARDENING #100 (docs/EMBEDDING.md §2.3): an opt-in library boots only as the visitor's choice, never by name.
+      const unchosen = (opts.snapshots ?? []).filter((n) => binding!.optInNames?.includes(n) && n !== (binding!.library ?? null));
+      if (unchosen.length > 0) throw new TypeError(`restart: ${unchosen.join(", ")} ${unchosen.length === 1 ? "is an opt-in library" : "are opt-in libraries"} this page has not chosen (a visitor chooses one in the page's settings, never under ?embed=1)`);
       let initialBytes: number | undefined;
       if (opts.initialBytes !== undefined) {
         if (!binding.memoryBytes) throw new TypeError("restart: initialBytes is not supported here");

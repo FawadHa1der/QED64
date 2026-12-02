@@ -112,6 +112,20 @@ describe("scripts/upload-artifacts.sh against a stubbed rclone", () => {
     expect(fs.readdirSync(path.join(repo, "public/snapshots")).sort()).toEqual(["index.json", "init.0123456789abcdef.snapz"]);
   });
 
+  it("an opt-in entry's .snapz is uploaded like any other (HARDENING #100)", () => {
+    layout();
+    const FULL = "full.00112233445566aa.snapz";
+    write("public/snapshots/index.json", JSON.stringify({ snapshots: [
+      { name: "init", url: "/snapshots/init.0123456789abcdef.snapz", runtime: BUILD },
+      { name: "full", url: `/snapshots/${FULL}`, runtime: BUILD, optIn: true },
+    ] }));
+    write(`public/snapshots/${FULL}`, "the whole-Mathlib region");
+    const r = run([]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.argv).toContain(SNAPZ_PUT(FULL));
+    expect(r.argv).toEqual([LSF, ...SITE, SNAPZ_PUT(FULL), `rclone ls ${R2}/snapshots`]);
+  });
+
   // The two indexes ship in the deploy (D2), so the upload's set is exactly the guard's: the .snapz the
   // committed index names (an older bake still in the checkout is not re-sent), plus overlays, whose own
   // index travels with them as before.

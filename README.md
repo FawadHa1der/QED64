@@ -51,6 +51,21 @@ a note on the import line. While such an error stands under
 `import Mathlib`, the page shows "not all of Mathlib is here" beside the
 status pill; its version tooltip names the Mathlib commit.
 
+**All of Mathlib (opt-in).** When this site offers it, a ⚙ button after
+"Copy link" lets this browser switch to All of Mathlib: every module of the
+same Mathlib. It is large and labelled experimental. The dialog names the
+download (several hundred MB, and again after each Lean or runtime update),
+the storage (over 2 GB in the browser) and the memory (several GB per tab,
+up to 8 GB during heavy work; 16 GB of RAM recommended; use one QED64 tab at
+a time). With it, every import sees all of Mathlib, so your own names can
+clash with Mathlib's. Nothing downloads until you click the button that
+names its size. The download runs in the background while you keep working,
+and "Switch now" reloads the page and keeps your text. The same button
+switches back, keeping the download for a fast return, or removes it from
+this device. Private and Incognito windows can't store it. The "not all of
+Mathlib is here" note opens the same dialog. Import completion still lists
+curated Mathlib's modules.
+
 ## The browser's stack
 
 A browser gives Lean far less stack than desktop Lean has, so a very long
@@ -344,7 +359,7 @@ its prerequisites and its pass line):
 | `public/{runtime,profiles,snapshots}/` | the served artifacts: manifests tracked, bytes fetched (`npm run fetch:artifacts`), never committed |
 | `infra/` | `edge-worker.js` (`qed64/edge`) and `worker.js`, the live site's Worker |
 | `pipeline/` | `snapshot/` (bake, probes, Node runner, the CLI contract), `release/` (fetch, adopt, promote, verify, release manifest), `artifacts/` (pack, olean reader, umbrella), `toolchain/` (the path rule and the runtime buildId) |
-| `scripts/` | `deploy-app.sh` (and its guard, `deploy-guard.mjs`), `serve-dist.mjs` (`npm run preview:prod`), `upload-artifacts.sh` |
+| `scripts/` | `deploy-app.sh` (and its guard, `deploy-guard.mjs`), `serve-dist.mjs` (`npm run preview:prod`), `upload-artifacts.sh`, `r2-full-cleanup.sh` (deletes superseded All of Mathlib regions from R2 by exact key) |
 | `tests/` | `unit/`, `integration/`, `adversarial/` (the browser lanes), `consumer/` (G2), `mutation/` |
 | `toolchain/`, `embedding/` | the pinned toolchain release record; `closure.json` (what an embedder needs), `base-tree.json` and the served umbrella olean it names under `umbrella/` (its off-host copy; not shipped in the package) |
 | `docs/` | the contracts and the design record; `docs/history/` holds superseded documents |

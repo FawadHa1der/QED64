@@ -33,6 +33,9 @@
 # the covered cell on these snapshots; architecture review R10, decided 2026-11-01). A gate that predates
 # those flags (lean4-wasm64 before 4.35.0-0bf1fb2) ignores them and passes without those cells, so --gate
 # first reads the gate's usage for them and refuses without: use the release's own tools.
+# All of Mathlib (`full`, the opt-in entry; HARDENING #100) is never baked here: pipeline/release/adopt-full.sh adds it
+# to a pairing this script adopted (docs/REBUILD.md §3c). While the served index serves an opt-in entry, the landing
+# warns that landing this pairing as printed removes it, and prints adopt-full.sh's stage and promote for the pairing.
 # Refusals: one stderr line `adopt-release: …`, exit 2. A failed step: ADOPT-FAIL <step>, exit 1.
 # Env: QED64_PUBLIC_DIR (the served tree a release is compared with, default public/; read only),
 # QED64_BASE_TREE (the served base tree a reused --umbrella must match, default embedding/base-tree.json;
@@ -121,6 +124,19 @@ copy_umbrella() { # <src> <W> <fat 0|1> <notes>: the umbrella into each lib tree
   [ "$fat" = 1 ] || return 0
   if [ -f "$src/Essential.olean.private" ]; then cp "$src/Essential.olean.private" "$w/lib-tree/QED64/" || { echo "umbrella: the copy into $w/lib-tree failed"; return 1; }
   else echo "note: $src has no Essential.olean.private: $w/lib-tree carries the slim tree's umbrella files only" | tee -a "$notes"; fi
+}
+full_warning() { # HARDENING #100: the landing's WARNING while the served index serves an opt-in entry (All of Mathlib):
+  # $PUB's index, which landing step 3 copies, lacks it, so landing as printed would remove it from the site
+  node -e 'const i = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit((i.snapshots ?? []).some((e) => e && typeof e === "object" && Object.hasOwn(e, "optIn")) ? 0 : 1)' "$SERVED/snapshots/index.json" 2>/dev/null || return 0
+  cat <<EOF
+ WARNING: the served index serves All of Mathlib (full), and $PUB/snapshots/index.json does not: step 3 would remove it
+    from the site (the kill switch, docs/DEPLOY.md "All of Mathlib"). Before step 1, add it to this pairing, each step
+    under the host lock (docs/REBUILD.md §3c, "Later pairings"):
+      MIN_FREE_GB=16 <the host lock script> qed64-adopt-full-stage pipeline/release/adopt-full.sh --stage --id $ID --digest $DIG $([ "$FROMDIR" = 1 ] && echo --from-dir || echo --from) $SRC --public $PUB --tools $T
+      the later-pairing lanes on the candidate it prints (docs/TESTING.md "All of Mathlib"), then
+      MIN_FREE_GB=16 <the host lock script> qed64-adopt-full-promote pipeline/release/adopt-full.sh --promote --id $ID --digest $DIG --public $PUB
+    Landing without it needs the user's OK.
+EOF
 }
 BID="?"; PATCH="?"; KCOMMIT="?"; LEANVER="?"; MODE="?"; RTV=""
 if [ $FROMDIR = 1 ]; then checkrecord "$SRC/release.json"; fi
@@ -262,6 +278,7 @@ EOF
        Identical: ship slim and record the audit (pin, date, counts) in docs/SERVER-SLIM-REBAKE.md. Different: do not land; record
        both outputs there and take it to the user (the fat-bake fallback went with the fat snapshot).
 EOF
+full_warning
 UPDIR=$(dirname "$PUB"); if [ "$(basename "$PUB")" = public ] && [ -x "$UPDIR/scripts/upload-artifacts.sh" ]; then UPLOAD="(cd $UPDIR && scripts/upload-artifacts.sh)"
 else UPLOAD="first promote the same staging into the uploading checkout's own real public/ (node pipeline/release/promote-staging.mjs --staging $STAGING --public <checkout>/public: verified, additive), then scripts/upload-artifacts.sh there"; fi
 cat <<EOF

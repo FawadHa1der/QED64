@@ -241,6 +241,40 @@ fs.writeFileSync(path.join(work, a.find((x) => x.startsWith("--incr-header-save=
     expect(s.stderr).toMatch(/snapshot init: .* has sha256/);
   });
 
+  test("the same pairing promoted again with one more entry, then without it (adopt-full's --promote and its put-back of the curated set): additive both ways, the index switched each time", () => {
+    // HARDENING #100: adopt-full.sh re-runs this promote on the staged set with `full` added, and a failed promote
+    // re-runs it on the curated set; both lean on it being additive and idempotent at one pairing.
+    const stage = path.join(tmp, "stage-full");
+    const pub = path.join(tmp, "public-full");
+    const { manifest } = stageRuntime(stage, "full");
+    expect(run(promote, ["--staging", stage, "--public", pub]).status).toBe(0);
+    const chunks = fs.readdirSync(path.join(pub, "runtime/chunks")).sort();
+    const indexPath = path.join(stage, "snapshots/index.json");
+    const curatedText = fs.readFileSync(indexPath, "utf8");
+    const body = Buffer.from("the whole-Mathlib region");
+    const fullFile = `full.${sha(body).slice(0, 16)}.snapz`;
+    fs.writeFileSync(path.join(stage, "snapshots", fullFile), body);
+    const idx = JSON.parse(curatedText);
+    idx.snapshots.push({ name: "full", url: `/snapshots/${fullFile}`, digest: `sha256:${sha(body)}`, bytes: 4096, transfer: body.length, imports: ["QED64.Essential", "Mathlib"], runtime: manifest.buildId, roots: ["Mathlib"], optIn: true });
+    fs.writeFileSync(indexPath, JSON.stringify(idx, null, 2));
+    const names = () => JSON.parse(fs.readFileSync(path.join(pub, "snapshots/index.json"), "utf8")).snapshots.map((e: { name: string }) => e.name);
+    const withFull = run(promote, ["--staging", stage, "--public", pub]);
+    expect(withFull.status, withFull.stderr).toBe(0);
+    expect(planLines(withFull.stdout).filter((l) => /^copy {2}.*full\..*snapz$/.test(l))).toHaveLength(1);
+    expect(planLines(withFull.stdout).filter((l) => /^keep {2}.*init\..*snapz$/.test(l))).toHaveLength(1);
+    expect(names()).toEqual(["init", "full"]);
+    expect(fs.readdirSync(path.join(pub, "runtime/chunks")).sort()).toEqual(chunks);
+    // the put-back: the curated index again, promoted; full's region stays (additive), the index no longer names it
+    fs.writeFileSync(indexPath, curatedText);
+    const back = run(promote, ["--staging", stage, "--public", pub]);
+    expect(back.status, back.stderr).toBe(0);
+    expect(names()).toEqual(["init"]);
+    expect(fs.existsSync(path.join(pub, "snapshots", fullFile))).toBe(true);
+    const again = run(promote, ["--staging", stage, "--public", pub]);
+    expect(again.status, again.stderr).toBe(0);
+    expect(planLines(again.stdout).filter((l) => l.startsWith("copy  "))).toEqual([]);
+  });
+
   test("refuses an index whose entries are paired with another runtime, or with none", () => {
     const pub = path.join(tmp, "public-2");
     const mismatched = path.join(tmp, "stage-mismatch");

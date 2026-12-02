@@ -346,7 +346,10 @@ Promote checklist, in order:
    own tools (its tgz installed in a scratch dir,
    `--tools <scratch dir>/node_modules/lean4-wasm64`): an older package
    refuses a v2 record whole, and its gate fails a newer runtime
-   (docs/REBUILD.md §3).
+   (docs/REBUILD.md §3). While the served index serves All of Mathlib,
+   adopt-release's landing warns that landing as printed removes it: run
+   `adopt-full.sh` for the new pairing (its stage, its lanes, its promote)
+   before step 1 (docs/REBUILD.md §3c), or ask the user.
 1. Make one commit with the record (`toolchain/lean4-wasm64-release.json`;
    release-manifest checks its `kernel.commit` against the runtime's
    `sourceRevision`, and its `runtime.buildId` and files against the served
@@ -373,7 +376,8 @@ Promote checklist, in order:
    and the pairing is that release's runtime. It sends only the `.snapz` the
    index names (each a `rclone copyto`; a failed one stops the upload) and
    each overlay directory whole, and no index. Nothing a visitor sees
-   changes.
+   changes. With All of Mathlib served, the index also names
+   `full.<d16>.snapz`: about 0.66 GB more.
 4. Optional: `node scripts/deploy-guard.mjs`, the deploy's guard by hand.
 5. Push `main`. CI runs the tests, the head check, the build and its
    refusals, the guard and `wrangler deploy`: one Worker version with the
@@ -397,7 +401,10 @@ is step 5 alone.
   visitors who loaded the newer pairing no longer hold the older pairing's
   regions: the newer page swept them. A rollback across a pairing makes
   them download those regions again from R2, and a later roll-forward to
-  the same bake does the same.
+  the same bake does the same. With All of Mathlib served, a rollback across
+  a pairing also costs each visitor who chose it a click and about 0.66 GB: a
+  cached-only load never streams the region, so the page boots curated until
+  they download it again.
 - In an emergency, `npx wrangler rollback` restores a version's own
   assets, record and indexes in seconds. Then revert and push, so `main` is
   what is live.
@@ -427,6 +434,35 @@ is step 5 alone.
   root then holds only `.snapz`. Superseded `.snapz` are garbage-collected the
   same way, deliberately, once no rollback needs them (the 2026-10-23 sweep
   kept the live and the previous pairing: `work/r2-gc-2026-10-23/README.md`).
+- Superseded `full.*.snapz` (HARDENING #100), from the second adoption that
+  serves `full` on (the first has none: e4ef493 served no `full`, and Phase
+  0's region was never uploaded): keep every one the live site, the live
+  commit or a rollback target names, and delete the rest by exact key with
+  `scripts/r2-full-cleanup.sh`. Never `rclone sync`.
+  ```sh
+  scripts/r2-full-cleanup.sh --live <live main> --rollback <rollback-target main>   # a dry run: read it
+  scripts/r2-full-cleanup.sh --live <live main> --rollback <rollback-target main> --delete
+  ```
+  `<live main>` is the commit `/qed64-build.json` names. Give `--rollback`
+  once per rollback target: the commit that target was deployed from. Note
+  `/qed64-build.json`'s commit before each push that changes the index (the
+  adopt step's landing says so): after the push, that version is the
+  rollback target. The script reads only each commit's
+  `public/snapshots/index.json`, so any commit with that index will do. If
+  it was not noted, and each index change was deployed on its own, this
+  prints the commit that set the live index, then the one that set the index
+  before it:
+  `git log --first-parent -n 2 --format=%H <live main> -- public/snapshots/index.json`.
+  The script keeps every key that the live site's own
+  `/snapshots/index.json` names, and every key that
+  `public/snapshots/index.json` names at each given commit (`git show` in
+  the checkout). It fails closed: when a `git show`, the site, the R2 listing
+  or a parse fails, when an index names no entry, when a listed key is not
+  `full.<16 hex>.snapz`, when a `--rollback` has `--live`'s index (its
+  commit, or one inside the landed range: it keeps nothing more), or when a
+  kept `full` region is not in R2 (the wrong remote, a commit that was never
+  deployed, or a region already deleted), it refuses and deletes nothing.
+  Without `--delete` it ends with rclone's own `--dry-run`.
 
 **The first deploy of this scheme** (the live Worker is the pre-change one):
 1. Before pushing, both commands must print nothing:
@@ -454,6 +490,9 @@ is step 5 alone.
   `url` field): 200, immutable, `content-length` = its `transfer`. For
   lean-v4.36.0-e4ef493: `/snapshots/init.d7602b5c1a92e329.snapz` 27891220 and
   `/snapshots/mathlib.28e10c40183aa9d4.snapz` 316330801.
+- With All of Mathlib served, the same for `full`'s url: 200, immutable,
+  `content-length` = its `transfer`; and the page requests no `full.*.snapz`
+  until a visitor's click.
 - `curl -sI …/snapshots/x.0123456789abcdef.snapz`: 404 `no-store`.
 - `curl -sI …/runtime/chunks/x.part-000`: 404 `no-store`.
 - `curl -s -o /dev/null -w '%{http_code}\n' -r 0-9 …<the init entry's url>`: 206.
@@ -468,6 +507,93 @@ refuses when the pinned toolchain record, the base tree, the runtime
 manifest, the snapshot index and the profiles disagree about the pairing. docs/RELEASE-BUNDLE.md covers the
 manifest and how a downstream verifies a release with it (nothing publishes
 it: the release bundle was retired on 2026-11-01).
+
+**Opt-in entries (All of Mathlib; HARDENING #100).**
+- **When one may be served.** An index may name an opt-in entry (`optIn`,
+  docs/EMBEDDING.md §8) only in a deploy whose shell reads it:
+  `EMBED_API_REVISION` 1.6.0 or later, with `lib/snapshots.ts`
+  `OPT_IN_RULES` and the page's `OPT_IN_PAGE` at 1 or more. The adopt step
+  refuses otherwise.
+- **Old shells.** A shell before 1.6.0 that reads such an index ("Old
+  shells", below) sees an ordinary entry. Ties keep its boots on curated,
+  and only a same-origin page-API restart could name it. That exposure is
+  accepted (adopt review #6).
+- **The kill switch**, a forward deploy that deletes the entry, frees its
+  region for each visitor who stored it, at their next plain load
+  (`sweepStaleRegions`' `retired` names, from the page's record of the
+  regions it stored); the procedure and the rollback caveat are under "All
+  of Mathlib (`full`)" below (lib review #13).
+- **What a visitor sees** (the page, HARDENING #100 part 2):
+  - At each runtime update the entry's digest changes. A visitor who chose
+    it boots curated, with "QED64 updated All of Mathlib, so it needs a new
+    download of about 660 MB" and a Download button that names the size,
+    and the choice is forgotten. The old region goes at that load. While a
+    tab opened before the update still runs the library, the choice stays,
+    and each load says the same until that tab closes or the visitor
+    downloads.
+  - After the kill switch, a chooser sees "This version of QED64 no longer
+    offers All of Mathlib, so this tab uses curated Mathlib" once, the chip
+    is gone, and the region goes at that load. So does the region of any
+    visitor who only downloaded it (the page's record).
+  - Nobody downloads anything without a click. A rollback to a shell from
+    before the feature frees nothing: see "All of Mathlib (`full`)" below.
+- A `?snapshots=` overlay never serves an opt-in entry to visitors (an
+  overlay's index lives in R2, so it is not atomic with a deploy). The page
+  applies no choice under one.
+- **A site that mirrors this index takes `full` with it.** The widgets
+  showcase's stock pair copies `public/snapshots/index.json` and every
+  `.snapz` it names. Once the tracked index serves `full`, its next pin takes
+  it too: about 0.66 GB more per pairing in its uploads (into the same R2
+  bucket, under its own prefix: "Costs" below) and in each bootstrap of
+  such a pin (its `fetch-artifacts`), and the All of Mathlib chip on its
+  stock page. The user relays this at the first landing (docs/REBUILD.md
+  §3c, "First landing").
+
+**All of Mathlib (`full`): adding, uploading, taking it out** (the adopt step,
+HARDENING #100; docs/REBUILD.md §3c).
+- **Adding it** to a pairing: `adopt-full.sh --stage`, the lanes on its
+  candidate, then `--promote` into the isolated tree. The landing copies the
+  snapshot index. The upload (step 3) then sends `full.<d16>.snapz`, about
+  0.66 GB, with the rest. The deploy guard HEADs it like every entry and
+  refuses a push before its upload.
+- **At each later runtime adoption** `adopt-release.sh`'s landing warns:
+  landed as printed, the new pairing's index has no `full`. Before step 1, run
+  `adopt-full.sh` for that pairing (its stage, its lanes, its promote), or land
+  without it with the user's OK: that is the kill switch.
+- **The kill switch** is the only way to take `full` out: the adopt step has
+  no remove mode. Delete the entry from the tracked index, keeping its format
+  (2-space JSON, no trailing newline). `served-index.test.ts` runs this exact
+  first line:
+  ```sh
+  node -e 'const fs = require("fs"), f = "public/snapshots/index.json", i = JSON.parse(fs.readFileSync(f, "utf8")); i.snapshots = i.snapshots.filter((e) => !Object.hasOwn(e, "optIn")); fs.writeFileSync(f, JSON.stringify(i, null, 2))'
+  npx vitest run --no-cache --configLoader runner tests/unit/served-index.test.ts && node pipeline/release/release-manifest.mjs --worktree > /dev/null
+  ```
+  Then commit and push; no upload is needed. What visitors see is under
+  "Opt-in entries" above: a visitor who chose All of Mathlib boots curated with
+  the page's note, and each visitor who stored the region frees it at their
+  next plain load (the page's record of the regions it stored).
+  - Switch it off only by such a forward deploy. Never use `wrangler rollback`
+    or a revert to a shell from before the feature: that shell keeps the
+    regions until a later forward deploy.
+  - The kill switch leaves the adopting checkout's isolated tree as it is.
+    While that tree's index serves `full`, copying it again would bring `full`
+    back.
+  - Once the landed index no longer serves `full`, later adoptions no longer
+    warn about it. To bring it back, run `adopt-full.sh --stage`, its lanes and
+    `--promote` by hand (docs/REBUILD.md §3c, "First landing").
+- **Costs** (accepted by the user, 2026-12-01):
+  - about 0.66 GB more upload per runtime pairing (about 1.0 GB in all);
+  - R2 holds up to about 1.33 GB of `full` regions (live and one rollback
+    target);
+  - each visitor who chose All of Mathlib downloads about 0.66 GB again after
+    each runtime update, after a click that names the size;
+  - each isolated-tree fill downloads it too (`fetch:artifacts`);
+  - not counted in that acceptance: a site that mirrors this index stores
+    its own copy of each pairing's `full`. The widgets showcase, in the same
+    bucket, adds about 0.66 GB per pairing under `qed64-showcase/`,
+    copy-only and never removed by QED64's R2 clean-up, and its copies
+    count against the same 10 GB free tier as QED64's (the table at the
+    top).
 
 ## The toolchain release prefix (decision 3)
 
@@ -575,7 +701,9 @@ Worker routes by the release record (`infra/worker.js`:
   release's OPFS regions, unless a tab still holds them open. A tab that
   booted before the deploy keeps the region it has in memory. If its session
   reboots, the region is fetched again from its URL, which works while the
-  bucket keeps the previous pairing's snapshots.
+  bucket keeps the previous pairing's snapshots. An old shell from before
+  HARDENING #100 never applies a visitor's opt-in choice: it predates it
+  (see "Opt-in entries" under "Atomic deploys").
 
 ## Security model: who can write what
 

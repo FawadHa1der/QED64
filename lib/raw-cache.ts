@@ -13,7 +13,8 @@
 //   * in this page: callers of one key share one worker; each keeps its own
 //     onProgress, signal, onBusy and busyWaitMs (silenceMs and workerUrl are
 //     the first caller's); an abort detaches only that caller, and the
-//     worker is terminated when every caller has aborted;
+//     worker is terminated when every caller has aborted. A new flight of a
+//     key starts once this page's previous one has ended (`runs`);
 //   * across tabs: the writer holds the Web Lock `qed64-raw:<cacheKey>` for
 //     its whole life. A flight asks for it with ifAvailable first, so "another
 //     tab is writing" is the lock's answer, never a guess from how soon a free
@@ -21,10 +22,13 @@
 //     (onBusy "return") or waits for the lock, re-probes `.raw` and finds it
 //     done (onBusy "wait", what loadSnapshotByName uses).
 // On silence or abort the worker is terminated, `.raw.partial` removed (never
-// `.raw`), and `.raw` re-probed: a commit that finished just before reports
-// "done". After a flight settles no message or timer has any effect. It never
-// throws.
-import { snapshotCacheKey, type SnapshotEntry, type SnapshotIndex } from "./snapshots";
+// `.raw`; retried for up to about 3 s while the dying worker still holds it,
+// with the lock kept), and `.raw` re-probed: a commit that finished just before
+// reports "done". An aborting caller resolves at once, not after that cleanup.
+// After a flight settles no message or timer has any effect. It never throws.
+// Opt-in entries (docs/EMBEDDING.md §8; HARDENING #100) download only with prefetchRaw's `optIn`, the visitor's click;
+// a left-over partial goes only under its writer's lock (removeRawPartial), never while a download runs.
+import { isOptIn, snapshotCacheKey, type SnapshotEntry, type SnapshotIndex } from "./snapshots";
 import { failureCauseOf, type FailureCause } from "./failure";
 
 /** The OPFS directory of the snapshot caches. */
@@ -38,6 +42,9 @@ export function rawRegionName(entry: SnapshotEntry): string | null {
   const key = snapshotCacheKey(entry);
   return key ? `${key}.raw` : null;
 }
+
+/** The Web Lock a raw-region writer holds for its whole life (prefetchRaw's flight, in any tab of this origin). */
+export function rawRegionLockName(entry: SnapshotEntry): string { return `qed64-raw:${snapshotCacheKey(entry)}`; }
 
 /** Does a file in SNAPSHOT_CACHE_DIR belong to an entry of `index` (its
  * compressed copy, its raw region, or either one's partial)? Anything else
@@ -78,12 +85,28 @@ export function networkFailedRecently(entry: SnapshotEntry, now: number = Date.n
 /** @internal Forget it: the region downloaded (or loaded) completely. */
 export function clearNetworkFailure(entry: SnapshotEntry): void { networkFailures.delete(snapshotCacheKey(entry)); }
 
-/** Is the entry's raw region complete in OPFS? (null: no OPFS here) */
-export async function isRawCached(entry: SnapshotEntry): Promise<boolean | null> {
+/** @internal What `entry`'s raw region is in OPFS (HARDENING #100): "complete" (stored at the index's size), "absent"
+ * (not stored: a lookup that fails, for any reason, as the Lean worker's own lookup reads it, SNAPSHOT_NOT_CACHED at
+ * once; another size; a read that says NotFoundError; or no cache key), "unreadable" (the file is there, but reading
+ * its size failed: another tab's or worker's handle may hold it; the Lean worker's open decides it, with a bounded
+ * wait while it is held), or null (no OPFS here). A cached-only boot's check before its runtime (qed64-boot.ts
+ * refuseUncachedOptIn) refuses only "absent" and null: busy is not gone. Never throws. */
+export async function rawRegionState(entry: SnapshotEntry): Promise<"complete" | "absent" | "unreadable" | null> {
   const name = rawRegionName(entry);
   const dir = await cacheDir(true);
-  if (!dir || !name) return dir ? false : null;
-  try { return (await (await dir.getFileHandle(name)).getFile()).size === entry.bytes; } catch { return false; }
+  if (!dir) return null;
+  if (!name) return "absent";
+  let file: FileSystemFileHandle;
+  try { file = await dir.getFileHandle(name); } catch { return "absent"; } // the worker's lookup: not stored
+  try { return (await file.getFile()).size === entry.bytes ? "complete" : "absent"; } catch (error) {
+    return (error as { name?: unknown } | null)?.name === "NotFoundError" ? "absent" : "unreadable"; // removed meanwhile, or held
+  }
+}
+
+/** Is the entry's raw region complete in OPFS? (null: no OPFS here; false when it is absent or cannot be read now) */
+export async function isRawCached(entry: SnapshotEntry): Promise<boolean | null> {
+  const state = await rawRegionState(entry);
+  return state === null ? null : state === "complete";
 }
 
 /** Remove the entry's raw region (and its partial). Resolves whether anything was removed. */
@@ -97,6 +120,38 @@ export async function removeRawRegion(entry: SnapshotEntry): Promise<boolean> {
   }
   return removed;
 }
+
+/** Is a writer filling `entry`'s raw region now, in this tab or another tab of this origin (its Web Lock,
+ * rawRegionLockName, is held)? Also true while a writer that gave up still removes its partial (up to about 3 s).
+ * null when this browser has no Web Locks or the query fails. Never throws. */
+export async function isRawRegionWriting(entry: SnapshotEntry): Promise<boolean | null> {
+  const locks = (navigator as { locks?: LockManager }).locks;
+  if (!locks || typeof locks.query !== "function") return null;
+  try {
+    const name = rawRegionLockName(entry);
+    return ((await locks.query()).held ?? []).some((l) => l.name === name);
+  } catch { return null; }
+}
+
+/** Remove `entry`'s left-over `.raw.partial` (an interrupted download: a reload, a closed tab or a crash ended its
+ * prefetch worker before its own cleanup), never `.raw`. The removal runs under the writer's Web Lock, taken with
+ * ifAvailable: a download that runs keeps its partial, and one that starts meanwhile waits for the removal.
+ * Resolves whether the partial was removed: false when there was none, a writer holds the lock or the file, or
+ * there is no OPFS. Without Web Locks it only tries (a writer's open handle refuses the removal). Never throws. */
+export async function removeRawPartial(entry: SnapshotEntry): Promise<boolean> {
+  const name = rawRegionName(entry);
+  const dir = await cacheDir(false);
+  if (!dir || !name) return false;
+  const remove = async () => { try { await dir.removeEntry(`${name}.partial`); return true; } catch { return false; } };
+  const locks = (navigator as { locks?: LockManager }).locks;
+  if (!locks) return remove();
+  try {
+    return (await locks.request(rawRegionLockName(entry), { ifAvailable: true }, async (lock) => (lock ? remove() : false))) === true;
+  } catch { return false; }
+}
+
+/** A name a bake could have written (bake-snapshot's --name rule): the only retired names sweepStaleRegions uses. */
+const RETIRED_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /** What follows `<name>.` in a cache key snapshotCacheKey makes (digest form, or the size fallback), then the file's
  * own suffix: the compressed copy, the raw region, or either one's partial. */
@@ -113,18 +168,26 @@ const KEY_SUFFIX = /\.(?:[0-9a-f]{16}|\d+\.\d+)\.snapz$/;
  *   (another index's entry under its own name, an unpromoted bake under another name); a key shape this does not
  *   know. So a consumer whose entry names change between releases still removes its unlisted names itself.
  * - A locked file (another tab reading or writing it) is skipped.
+ * - `opts.retired` (HARDENING #100): names whose files go whenever their key is not one of `index`'s. The stock page
+ *   passes the opt-in names it stored, so an entry the index stops serving (the kill switch, a dropped or renamed
+ *   entry) frees its regions; a retired name `index` lists behaves as above.
  * - Names are collected before anything is removed: what a `dir.keys()` walk yields after an entry is removed
  *   during it is unspecified (HARDENING lesson 25, #95).
  * Call it with the index that this page serves: never with an unpromoted (`?snapshots=<dir>`) one, whose keys
  * differ from the served ones by design. A tab of an older release that still runs, and later reboots, downloads
  * its region again (docs/DEPLOY.md "Old shells"). Never throws. */
-export async function sweepStaleRegions(index: SnapshotIndex): Promise<string[]> {
+export async function sweepStaleRegions(index: SnapshotIndex, opts: { retired?: readonly string[] } = {}): Promise<string[]> {
   const dir = await cacheDir(false);
   if (!dir) return [];
-  const listed = index.snapshots.flatMap((e) => {
-    const key = snapshotCacheKey(e);
-    return KEY_SUFFIX.test(key) ? [key.replace(KEY_SUFFIX, "")] : [];
-  });
+  const listed = [
+    ...index.snapshots.flatMap((e) => {
+      const key = snapshotCacheKey(e);
+      return KEY_SUFFIX.test(key) ? [key.replace(KEY_SUFFIX, "")] : [];
+    }),
+    // HARDENING #100: a page's retired names (the opt-in regions it stored). A name the index no longer lists loses every
+    // key-shaped file; a name it lists changes nothing (its live key stays). Names a bake could not write are ignored.
+    ...(Array.isArray(opts?.retired) ? (opts.retired as readonly unknown[]) : []).filter((n): n is string => typeof n === "string" && RETIRED_NAME.test(n)),
+  ];
   const stale = (name: string) => !isCacheKeyOf(name, index)
     && listed.some((n) => name.startsWith(`${n}.`) && KEY_TAIL.test(name.slice(n.length + 1)));
   const names: string[] = [];
@@ -154,6 +217,10 @@ export interface PrefetchRawOptions {
   busyWaitMs?: number;
   /** Called once when this caller starts waiting for another tab's writer (onBusy "wait"). */
   onBusyWait?(): void;
+  /** The visitor's click that named an opt-in entry's size (docs/EMBEDDING.md §8 "Opt-in entries"): without it such an
+   * entry resolves `error` (code SNAPSHOT_OPT_IN, kind other) before any worker starts, unless it is already complete
+   * (`cached`). Ignored for any other entry. */
+  optIn?: boolean;
 }
 export interface PrefetchRawResult {
   /** cached: complete before the call (no worker spawned); done: complete now;
@@ -171,6 +238,11 @@ interface Caller { onProgress?: PrefetchRawOptions["onProgress"]; wait?(): void;
 /** `waiting`: another tab holds the lock and this flight is queued for it. */
 interface Flight { callers: Set<Caller>; abortAll(): void; closed: boolean; waiting: boolean }
 const flights = new Map<string, Flight>();
+/** Per cache key: this page's latest flight until it has ended and released the writer's lock. One that gave up keeps
+ * the lock while it removes its partial (dropPartial, up to about 3 s), and a new flight of the key waits for that here,
+ * not in the lock's queue: this page's own writer never reads as another tab (busy, onBusyWait), and a new prefetch
+ * worker meets the terminated one's handle only if that outlives the retries. */
+const runs = new Map<string, Promise<void>>();
 
 const refused = (entry: SnapshotEntry, why: string): PrefetchRawResult =>
   ({ status: "error", error: { kind: "other", stage: "snapshot", subject: entry.name, code: "SNAPSHOT_URL_REFUSED", message: why } });
@@ -188,6 +260,10 @@ export async function prefetchRaw(entry: SnapshotEntry, opts: PrefetchRawOptions
   const cached = await isRawCached(entry);
   if (cached === null) return { status: "unavailable" };
   if (cached) return { status: "cached", bytes: entry.bytes };
+  if (isOptIn(entry) && opts.optIn !== true) {
+    return { status: "error", error: { kind: "other", stage: "snapshot", subject: entry.name, code: "SNAPSHOT_OPT_IN",
+      message: `snapshot '${entry.name}' is opt-in: it downloads only on the visitor's click (prefetchRaw's optIn)` } };
+  }
   if (opts.signal?.aborted) return { status: "aborted" };
   let flight = flights.get(key);
   if (flight?.closed) flight = undefined; // shutting down: never join it
@@ -221,7 +297,9 @@ export async function prefetchRaw(entry: SnapshotEntry, opts: PrefetchRawOptions
         close(key, f);
         for (const c of f.callers) c.resolve(r);
       };
-      runFlight(entry, key, f, opts).then(settle, (e: unknown) => settle({ status: "error", error: failureCauseOf(e, { stage: "snapshot", subject: entry.name }) }));
+      const run = runFlight(entry, key, f, opts, runs.get(key)).then(settle, (e: unknown) => settle({ status: "error", error: failureCauseOf(e, { stage: "snapshot", subject: entry.name }) }));
+      runs.set(key, run);
+      void run.then(() => { if (runs.get(key) === run) runs.delete(key); });
     }
   });
 }
@@ -232,10 +310,17 @@ function close(key: string, f: Flight): void {
   if (flights.get(key) === f) flights.delete(key);
 }
 
-async function runFlight(entry: SnapshotEntry, key: string, f: Flight, opts: PrefetchRawOptions): Promise<PrefetchRawResult> {
+async function runFlight(entry: SnapshotEntry, key: string, f: Flight, opts: PrefetchRawOptions, before?: Promise<void>): Promise<PrefetchRawResult> {
+  if (before) {
+    // This page's previous flight of the key has not ended (one that gave up still removes its partial, under the
+    // lock): start after it. If every caller leaves meanwhile, nothing starts.
+    f.abortAll = () => close(key, f);
+    await before;
+    if (f.closed) return { status: "aborted" };
+  }
   const locks = (navigator as { locks?: LockManager }).locks;
   if (!locks) return runWorker(entry, key, f, opts);
-  const name = `qed64-raw:${key}`;
+  const name = rawRegionLockName(entry); // = qed64-raw:<key>
   const wait = new AbortController();
   f.abortAll = () => { close(key, f); wait.abort(); };
   const write = async (): Promise<PrefetchRawResult> => {
@@ -269,6 +354,27 @@ function askPersistence(): void {
   Promise.resolve().then(() => navigator.storage.persist?.()).catch(() => { /* best-effort */ });
 }
 
+/** How long a flight that gave up retries removing its partial: the terminated prefetch worker keeps its access handle
+ * until it is gone, and Blink force-terminates a busy worker only 2 s after terminate() (HARDENING #55). Async sleeps,
+ * timed like the Lean worker's RAW_BUSY. */
+const PARTIAL_HELD = { waitMs: 3000, retryMs: 100 };
+
+/** giveUp's cleanup: remove `<key>.raw.partial` (never `.raw`), retried every PARTIAL_HELD.retryMs until it is removed
+ * or gone (NotFoundError), for up to about PARTIAL_HELD.waitMs. One still held then stays for a later prefetch (its
+ * worker removes it first), removeRawPartial, removeRawRegion or a sweep. Never throws. */
+async function dropPartial(key: string): Promise<void> {
+  const dir = await cacheDir(false);
+  if (!dir) return;
+  const started = performance.now();
+  for (;;) {
+    try { await dir.removeEntry(`${key}.raw.partial`); return; } catch (error) {
+      if ((error as { name?: unknown } | null)?.name === "NotFoundError") return; // gone, or never written
+    }
+    if (performance.now() - started >= PARTIAL_HELD.waitMs) return; // still held: left for later
+    await new Promise((r) => setTimeout(r, PARTIAL_HELD.retryMs));
+  }
+}
+
 function runWorker(entry: SnapshotEntry, key: string, f: Flight, opts: PrefetchRawOptions): Promise<PrefetchRawResult> {
   askPersistence();
   const silenceMs = opts.silenceMs ?? PREFETCH_SILENCE_MS;
@@ -291,18 +397,18 @@ function runWorker(entry: SnapshotEntry, key: string, f: Flight, opts: PrefetchR
       w.terminate();
       resolve(r);
     };
-    /** Silence or abort: the worker is gone; drop its partial, and report a commit that beat us to it. */
+    /** Silence or abort: the worker is gone; drop its partial, and report a commit that beat us to it. Resolving ends
+     * the flight and frees the lock, so it waits for the cleanup; an aborting caller was answered before (detach). */
     const giveUp = (status: "silent" | "aborted") => {
       if (settled) return;
       settled = true;
-      close(key, f); // a caller arriving during the cleanup starts afresh
+      close(key, f); // a caller arriving during the cleanup starts a new flight, after this one (runs)
       clearTimeout(bail);
       w.onmessage = null;
       w.onerror = null;
       w.terminate();
       void (async () => {
-        const dir = await cacheDir(false);
-        try { await dir?.removeEntry(`${key}.raw.partial`); } catch { /* absent or held */ }
+        await dropPartial(key); // the terminated worker may still hold it for about 2 s
         resolve((await isRawCached(entry)) ? { status: "done", bytes: entry.bytes } : { status });
       })();
     };

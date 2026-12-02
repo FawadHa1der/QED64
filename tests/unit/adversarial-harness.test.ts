@@ -8,6 +8,7 @@ import path from "node:path";
 import os from "node:os";
 import { MODE, batteryArgv, browserArgv, browserName, coolDown, laneSections, memoryReading, onlyMatches, parseMeminfo, parseVmStat, resolveTarget, settleClass, settleClassFromPhase, strayBrowsers, suiteExitCode } from "../../tests/adversarial/harness.mjs";
 import { COMPILE_ONLY, classify, messageLines, missingInputs } from "../../tests/adversarial/compiler-battery.mjs";
+import { haltedLabel, refusedLabel } from "../../frontend/src/library-choice";
 
 describe("onlyMatches", () => {
   test("a plain name matches exactly, never as a substring", () => {
@@ -50,6 +51,13 @@ describe("settleClass", () => {
     expect(settleClass("halted — heartbeat")).toBe("halted");
     expect(settleClass("elaborating")).toBeNull();
     expect(settleClass("the checker crashed — restarting (~15 s)")).toBeNull();
+    // Under the visitor's library the pill names it (HARDENING #100): the label still settles as refused, and so do the
+    // words of a refused session that does not load it.
+    expect(settleClass(refusedLabel({ name: "full", bytes: 1, label: "All of Mathlib (experimental)" }))).toBe("headerUnresolvable");
+    expect(settleClass(refusedLabel({ name: "full", bytes: 1, label: "All of Mathlib (experimental)" }, false))).toBe("headerUnresolvable");
+    // A halt on its stored copy, or on another file, has its own words (they agree with the note): still halted.
+    expect(settleClass(haltedLabel({ name: "full", bytes: 1, label: "All of Mathlib (experimental)" }, { kind: "storage", code: "SNAPSHOT_NOT_CACHED", subject: "full" })!)).toBe("halted");
+    expect(settleClass(haltedLabel({ name: "full", bytes: 1, label: "All of Mathlib (experimental)" }, { kind: "corrupt", code: "SNAPSHOT_FAILED", subject: "init" })!)).toBe("halted");
   });
   test("main.ts's own headerRefused label settles as headerUnresolvable (no drift from the literal above)", () => {
     const main = fs.readFileSync(path.resolve(__dirname, "../../frontend/src/main.ts"), "utf8");
