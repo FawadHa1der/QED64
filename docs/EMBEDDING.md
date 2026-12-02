@@ -2402,8 +2402,7 @@ reads them there, because `docs/history/` is not in the package's `files`.
     cannot wrap logs a `[boot] WARNING` instead.
   - **On a runtime with the kernel's fix** (its next release) neither fires:
     a thread created at the cap ends in Lean's "out of memory" panic, a death
-    with reason `exit` and code 1. Where libuv starts its threadpool, the same
-    failure is a clean abort instead (`RUNTIME_ABORTED`, kind `other`).
+    with reason `exit` and code 1.
   - **Two exits are no longer missed, on every runtime.** Lean exiting inside
     a compile or a snapshot load (its panic there) used to come back as a
     recoverable `COMPILE_CRASHED` or `SNAPSHOT_FAILED`. Now that reply is

@@ -515,8 +515,8 @@ function mailboxBootLine(m) {
 // tripwire is a backup for the guard: each liveness tick reads the table's
 // entry count through the runtime's own export and dies when it has left its
 // boot value, which catches a wipe that no spawn reported. A runtime with the
-// kernel's fix (EAGAIN before the memset: Lean's own out-of-memory panic, or
-// an abort where libuv starts its threadpool) trips neither.
+// kernel's fix (EAGAIN before the memset: Lean's own out-of-memory panic)
+// trips neither.
 // ---------------------------------------------------------------------------
 const NULL_THREAD_DEATH = "out of memory: a new thread got no memory (pthread_ptr 0)";
 const THREAD_GUARD_ODD_SPAWN = "[boot] WARNING: thread guard: a spawn without a numeric pthread_ptr (the glue changed shape); passed through unguarded";
