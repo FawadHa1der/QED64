@@ -1,20 +1,20 @@
 {
   "schema": "qed64.profile-index/v1",
   "runtime": {
-    "buildId": "wasm64-24f92aa50d027c97",
+    "buildId": "wasm64-72345f402955b510",
     "leanVersion": "4.36.0"
   },
   "profiles": [
     {
       "id": "core",
       "manifest": "/profiles/lean-core.manifest.json",
-      "release": "lean-core-4.36.0-wasm64-24f92aa50d027c97",
+      "release": "lean-core-4.36.0-wasm64-72345f402955b510",
       "modules": 668
     },
     {
       "id": "essential",
       "manifest": "/profiles/mathlib-essential.manifest.json",
-      "release": "mathlib-essential-fc4f59e-wasm64-24f92aa50d027c97",
+      "release": "mathlib-essential-fc4f59e-wasm64-72345f402955b510",
       "modules": 4526
     }
   ]

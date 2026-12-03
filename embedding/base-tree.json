@@ -1,18 +1,18 @@
 {
   "schema": "qed64.base-tree/v1",
-  "releaseId": "lean-v4.36.0-e4ef493",
-  "releaseDigest": "sha256:27dea82eb6d233baf5c762e9e5dfe7c2094f8eda583f7b709b44956a17e17155",
-  "runtime": "wasm64-24f92aa50d027c97",
+  "releaseId": "lean-v4.36.0-8143729",
+  "releaseDigest": "sha256:e7ac96b23522634aaf7018f4e820175bd37ea8db1da054aeaccf7b8aed2c33b2",
+  "runtime": "wasm64-72345f402955b510",
   "packs": [
     {
       "id": "lean-core",
-      "release": "lean-core-4.36.0-wasm64-24f92aa50d027c97",
-      "rawSha256": "sha256:a192639727d2bc1495631b9c4f6b90a255a3d7548cc77b5328817c016b745148"
+      "release": "lean-core-4.36.0-wasm64-72345f402955b510",
+      "rawSha256": "sha256:b9eec027161a00ce32d46a2728b6d2c5f3a385c41d501f159b9b987b72482741"
     },
     {
       "id": "mathlib-essential",
-      "release": "mathlib-essential-fc4f59e-wasm64-24f92aa50d027c97",
-      "rawSha256": "sha256:b9750dc5892868884ac3186ebcf30418ce3a63aff380e820812d8f0aa1eedb7f"
+      "release": "mathlib-essential-fc4f59e-wasm64-72345f402955b510",
+      "rawSha256": "sha256:13c8ce7bdb29e5ab349963d76bbb11212902b3b6909a5f8173f69263d1d3d1ba"
     }
   ],
   "slim": true,
@@ -23,7 +23,7 @@
       "bytes": 410432
     }
   ],
-  "umbrellaSource": "rebuilt with wasm64-24f92aa50d027c97",
+  "umbrellaSource": "rebuilt with wasm64-72345f402955b510",
   "initLib": "lean-lib",
   "digestRule": "sha256 over the lines \"<relpath>\\0<sha256 hex>\\n\" of every file, relpath /-separated, sorted by byte order",
   "trees": {
@@ -32,27 +32,27 @@
       "packs": [
         {
           "id": "lean-lib",
-          "release": "lean-lib-4.36.0-wasm64-24f92aa50d027c97",
-          "rawSha256": "sha256:cfb5b5caa7feb435110c45cab5257ce98614d49496fd080d28a09af733f7ed28"
+          "release": "lean-lib-4.36.0-wasm64-72345f402955b510",
+          "rawSha256": "sha256:35f50ea2571253902a0d8026f6bbbf83cfebd173ce43ba3be2984c087e234be1"
         }
       ],
       "umbrella": [],
       "files": 10355,
-      "bytes": 751530192,
-      "digest": "sha256:bbae296543ab91fc75d1b7bc14d73cb655f2900a441e0f6070805fc4a471a974"
+      "bytes": 771671440,
+      "digest": "sha256:7eba4b19218b9284300c5ce773311d6c30d362b2c3ae44218a32ab33ba555fc4"
     },
     "lib-tree-slim": {
       "slim": true,
       "packs": [
         {
           "id": "lean-core",
-          "release": "lean-core-4.36.0-wasm64-24f92aa50d027c97",
-          "rawSha256": "sha256:a192639727d2bc1495631b9c4f6b90a255a3d7548cc77b5328817c016b745148"
+          "release": "lean-core-4.36.0-wasm64-72345f402955b510",
+          "rawSha256": "sha256:b9eec027161a00ce32d46a2728b6d2c5f3a385c41d501f159b9b987b72482741"
         },
         {
           "id": "mathlib-essential",
-          "release": "mathlib-essential-fc4f59e-wasm64-24f92aa50d027c97",
-          "rawSha256": "sha256:b9750dc5892868884ac3186ebcf30418ce3a63aff380e820812d8f0aa1eedb7f"
+          "release": "mathlib-essential-fc4f59e-wasm64-72345f402955b510",
+          "rawSha256": "sha256:13c8ce7bdb29e5ab349963d76bbb11212902b3b6909a5f8173f69263d1d3d1ba"
         }
       ],
       "umbrella": [
@@ -63,21 +63,21 @@
         }
       ],
       "files": 20777,
-      "bytes": 1540088960,
-      "digest": "sha256:d78174a8d6e95a5fcf3eedfe9d3e1dce87305ff92313c3ab5a72d1e7d5fd9d61"
+      "bytes": 1559578856,
+      "digest": "sha256:b5799e6df9f5936f2fea2127102e1d0f86f912c8c79c36b74319b1a3e67faba4"
     },
     "lib-tree": {
       "slim": false,
       "packs": [
         {
           "id": "lean-core",
-          "release": "lean-core-4.36.0-wasm64-24f92aa50d027c97",
-          "rawSha256": "sha256:a192639727d2bc1495631b9c4f6b90a255a3d7548cc77b5328817c016b745148"
+          "release": "lean-core-4.36.0-wasm64-72345f402955b510",
+          "rawSha256": "sha256:b9eec027161a00ce32d46a2728b6d2c5f3a385c41d501f159b9b987b72482741"
         },
         {
           "id": "mathlib-essential",
-          "release": "mathlib-essential-fc4f59e-wasm64-24f92aa50d027c97",
-          "rawSha256": "sha256:b9750dc5892868884ac3186ebcf30418ce3a63aff380e820812d8f0aa1eedb7f"
+          "release": "mathlib-essential-fc4f59e-wasm64-72345f402955b510",
+          "rawSha256": "sha256:13c8ce7bdb29e5ab349963d76bbb11212902b3b6909a5f8173f69263d1d3d1ba"
         }
       ],
       "umbrella": [
@@ -88,8 +88,8 @@
         }
       ],
       "files": 25971,
-      "bytes": 4062224784,
-      "digest": "sha256:841d4a6d430f0b0d28ca930d63b0be4f39354f556384cce77c96fc1df82a75e5"
+      "bytes": 4057670096,
+      "digest": "sha256:1de64923fab2ebbdb50f712953b81d49480857c4a3f55db2ef76ba7d5e2e1b83"
     }
   }
 }

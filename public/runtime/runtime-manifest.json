@@ -1,8 +1,8 @@
 {
   "schema": "org.lean-browser64.runtime/v1",
-  "buildId": "wasm64-24f92aa50d027c97",
+  "buildId": "wasm64-72345f402955b510",
   "leanVersion": "4.36.0",
-  "sourceRevision": "qed64-wasm64@e4ef4939d6 (upstream v4.36.0)",
+  "sourceRevision": "qed64-wasm64@8143729e52 (upstream v4.36.0)",
   "target": "wasm64-unknown-emscripten",
   "pointerBits": 64,
   "memory": {
@@ -13,53 +13,53 @@
   "files": {
     "lean.js": {
       "bytes": 117883,
-      "sha256": "cfeb0559458e389632b8909121e4d8abe0444234778f4a0fbdfa35001696e890",
+      "sha256": "19182aac615ace17592da3707a4bc6d8a7db44a0ead24baf76be28b6d3e9d454",
       "chunks": [
         {
-          "url": "/runtime/chunks/lean.js.cfeb0559458e389632b8.part-000",
+          "url": "/runtime/chunks/lean.js.19182aac615ace17592d.part-000",
           "bytes": 117883,
-          "sha256": "cfeb0559458e389632b8909121e4d8abe0444234778f4a0fbdfa35001696e890"
+          "sha256": "19182aac615ace17592da3707a4bc6d8a7db44a0ead24baf76be28b6d3e9d454"
         }
       ]
     },
     "lean.wasm": {
-      "bytes": 109427517,
-      "sha256": "24f92aa50d027c9779f825c71f6ac758ad0fe42116d4ee98917bd2bda9e1a1ac",
+      "bytes": 109425315,
+      "sha256": "72345f402955b510e5cfa8e1b0c070271b5844504abbd43376b24baddfa190d6",
       "chunks": [
         {
-          "url": "/runtime/chunks/lean.wasm.594c0aaecabb1a1f4b5b.part-000",
+          "url": "/runtime/chunks/lean.wasm.44936343669e2128e31e.part-000",
           "bytes": 16777216,
-          "sha256": "594c0aaecabb1a1f4b5b18a83a210a2fb137494f89ebeff134e62c7212185268"
+          "sha256": "44936343669e2128e31e375cf701c0e6cfc41f5af9e3dd7649ec99cf9f4b2aac"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.8e17f01d51f282254990.part-001",
+          "url": "/runtime/chunks/lean.wasm.a5a839e77a91026a9b4c.part-001",
           "bytes": 16777216,
-          "sha256": "8e17f01d51f2822549900c578e65ac617d325979a1c0ad2e847f453f27a3632a"
+          "sha256": "a5a839e77a91026a9b4c57bd00556bbbf8afd4fed9ac525c4bad8fd2aae461b1"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.2f1bd1319cab0252fdd1.part-002",
+          "url": "/runtime/chunks/lean.wasm.4df1cd7d277575f75cd0.part-002",
           "bytes": 16777216,
-          "sha256": "2f1bd1319cab0252fdd19135d0d7bca6ac76f0852cddf14e2411e544c9ec040b"
+          "sha256": "4df1cd7d277575f75cd0ebf1de0b3a871425edb745dfee3a19636559ae425899"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.dbe33003e2c9f54ff37d.part-003",
+          "url": "/runtime/chunks/lean.wasm.c0ad0a7b6ebbde125482.part-003",
           "bytes": 16777216,
-          "sha256": "dbe33003e2c9f54ff37dd37ab3846be56e3cf7aebe6ef7ed95320b6afbfa8050"
+          "sha256": "c0ad0a7b6ebbde125482c12eb90d0e695796a0201006991dae2225cecd86b225"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.4b34faf0191e641c1518.part-004",
+          "url": "/runtime/chunks/lean.wasm.042e7d24861c0e7155cd.part-004",
           "bytes": 16777216,
-          "sha256": "4b34faf0191e641c15181aa5f34cb82cbd30743d93a77602aad6a6f4827b63f5"
+          "sha256": "042e7d24861c0e7155cdf009445cb611fd4f62227c829821a52848c48c0b4fe9"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.b8fb7064cbbe2b3a35f6.part-005",
+          "url": "/runtime/chunks/lean.wasm.8899159839e4d831f739.part-005",
           "bytes": 16777216,
-          "sha256": "b8fb7064cbbe2b3a35f62dc3d20198c8d306b4e5b25b5a2261b6981c140ad5bd"
+          "sha256": "8899159839e4d831f739f923d5059c0b73a0e3b1ce18fb7a0eeed5d525e060b3"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.5fe9a8c1590d20733bd0.part-006",
-          "bytes": 8764221,
-          "sha256": "5fe9a8c1590d20733bd02b74107f6ff750f66f9fcd227fcb98ca33770c21c068"
+          "url": "/runtime/chunks/lean.wasm.02b7811b8d4dd9dbb391.part-006",
+          "bytes": 8762019,
+          "sha256": "02b7811b8d4dd9dbb391781331e5a6399e8960c36695570a72f7da3f748dbd29"
         }
       ]
     }
