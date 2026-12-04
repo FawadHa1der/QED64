@@ -32,7 +32,7 @@ import { installSplitter } from "./splitter";
 import { createSearchHint, feedSearchHint } from "./search-hint";
 import { installStackLimitNotes, stackLimitLabel } from "./stack-limit-notes";
 import {
-  CARRY_KEY, CHOICE_KEY, EVICTED_KEY, HERE_KEY, MARK_PREFIX, NO_SWITCH, REFUSED_KEY, REGIONS_KEY, bootCopy, carryRecord, choiceRecord, decideLibrary, evictionReload,
+  CARRY_KEY, CHOICE_KEY, CURATED_NAME, EVICTED_KEY, HERE_KEY, MARK_PREFIX, NO_SWITCH, REFUSED_KEY, REGIONS_KEY, bootCopy, carryRecord, choiceRecord, decideLibrary, evictionReload,
   firstVisitBytes, firstVisitSize, haltedLabel, labelOf, libraryAllowed, othersHolding, parseCarry, parseChoice, parseRegions, provenanceTail,
   refusedLabel, shortReservation, type NoteKind, type Rich,
 } from "./library-choice";
@@ -497,7 +497,7 @@ if (!EMBED) {
   // "qed64") leave it as it is. The pill itself stays render(status), plus page facts (widening, wedged, the search
   // hint and, at ready, the stack-limit count of HARDENING #92): lanes read its /^ready/.
   const coverNote = document.getElementById("mathlibnote")!;
-  coverNote.title = `import Mathlib here is a curated part of Mathlib: ${MATHLIB_GAPS}. An "Unknown identifier" for a name from those areas means it is not served here.`;
+  coverNote.title = `import Mathlib here is ${CURATED_NAME}, a curated part of Mathlib: ${MATHLIB_GAPS}. An "Unknown identifier" for a name from those areas means it is not served here.`;
   // Under All of Mathlib (HARDENING #100) no name is a curated gap: no note. With an opt-in library offered, the note
   // opens the library dialog instead of the README (ui review #18, UD5); a modified click still follows the link.
   pageApi.api.on("diagnostics", (d) => { if (d.origin === "lean") coverNote.hidden = libraryActive !== null || !coverageHint(docText(), d.diagnostics); });
@@ -577,7 +577,7 @@ async function main() {
           document.addEventListener("visibilitychange", visibility, { capture: true });
           visibility();
         }
-        if (choice || d.note) console.info(`[qed64] library: ${active ? `${labelOf(active)}, from this browser's storage` : "curated Mathlib"}${d.note ? ` (${d.note})` : ""}`);
+        if (choice || d.note) console.info(`[qed64] library: ${active ? `${labelOf(active)}, from this browser's storage` : CURATED_NAME}${d.note ? ` (${d.note})` : ""}`);
         return { active, chosen, note: d.note, id };
       });
       libraryActive = out.active; entry = out.chosen ?? entry; loadNote = out.note; tab = out.id;
@@ -586,7 +586,7 @@ async function main() {
       if (libraryActive) writeKey(sessionStore, REFUSED_KEY, null);
     } catch (err) { // never the boot's failure (ui review #6): curated, as before the feature
       heavyTab?.release(); heavyTab = null; libraryActive = null; loadNote = null;
-      console.warn(`[qed64] the library choice failed, so this load uses curated Mathlib: ${(err as Error)?.message ?? err}`);
+      console.warn(`[qed64] the library choice failed, so this load uses ${CURATED_NAME}: ${(err as Error)?.message ?? err}`);
     }
     // Interrupted downloads' partials (lib review #5, ui #13): after the decision, whose writer-lock probe must not see
     // this cleanup's brief hold; a running download keeps its partial (lib/raw-cache.ts removeRawPartial).
@@ -627,7 +627,7 @@ async function main() {
       provenance = [
         `Lean ${rt.leanVersion}`,
         rt.sourceRevision ?? "source revision unknown",
-        ...(MATHLIB ? [`Mathlib ${MATHLIB.tag ? `${MATHLIB.tag} ` : ""}(${MATHLIB.commit.slice(0, 7)}), ${libraryActive ? provenanceTail(libraryActive) : 'a curated part; see README "Which Mathlib"'}`] : []),
+        ...(MATHLIB ? [`Mathlib ${MATHLIB.tag ? `${MATHLIB.tag} ` : ""}(${MATHLIB.commit.slice(0, 7)}), ${libraryActive ? provenanceTail(libraryActive) : `${CURATED_NAME}, a curated part; see README "Which Mathlib"`}`] : []),
         `runtime ${rt.buildId}`,
         "no servers — everything runs in this tab",
       ];

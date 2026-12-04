@@ -226,23 +226,23 @@ describe("10. warningLines", () => {
 describe("11. noteText", () => {
   it("every note, with the entry's figures", () => {
     const expected: Record<NoteKind, string> = {
-      notStored: "All of Mathlib is no longer stored in this browser (the browser may have freed the space), so this tab uses curated Mathlib.",
-      updated: `QED64 updated All of Mathlib, so it needs a new download of about 660${NB}MB. This tab uses curated Mathlib until then.`,
-      withdrawn: "This version of QED64 no longer offers All of Mathlib, so this tab uses curated Mathlib.",
-      noStorage: "This window can't store files (a private window, or site data is blocked), so All of Mathlib can't be used here. This tab uses curated Mathlib.",
-      crashed: "All of Mathlib did not finish last time (the tab may have run out of memory), so this tab uses curated Mathlib.",
-      otherTab: `All of Mathlib is open in another QED64 tab, so this tab uses curated Mathlib: each tab with it can need up to about 8${NB}GB of memory.`,
-      downloadingElsewhere: "Another QED64 tab is downloading All of Mathlib. This tab uses curated Mathlib; reload it when that download has finished.",
+      notStored: "All of Mathlib is no longer stored in this browser (the browser may have freed the space), so this tab uses Mathlib Essentials.",
+      updated: `QED64 updated All of Mathlib, so it needs a new download of about 660${NB}MB. This tab uses Mathlib Essentials until then.`,
+      withdrawn: "This version of QED64 no longer offers All of Mathlib, so this tab uses Mathlib Essentials.",
+      noStorage: "This window can't store files (a private window, or site data is blocked), so All of Mathlib can't be used here. This tab uses Mathlib Essentials.",
+      crashed: "All of Mathlib did not finish last time (the tab may have run out of memory), so this tab uses Mathlib Essentials.",
+      otherTab: `All of Mathlib is open in another QED64 tab, so this tab uses Mathlib Essentials: each tab with it can need up to about 8${NB}GB of memory.`,
+      downloadingElsewhere: "Another QED64 tab is downloading All of Mathlib. This tab uses Mathlib Essentials; reload it when that download has finished.",
       downloaded: "All of Mathlib is downloaded and stored in this browser.",
       halted: "All of Mathlib keeps stopping in this tab (it may need more memory than this computer can give it).",
-      shortMemory: "All of Mathlib can need more memory than was reserved for it in this tab, so heavy work may restart or stop the checker. Curated Mathlib needs less.",
+      shortMemory: "All of Mathlib can need more memory than was reserved for it in this tab, so heavy work may restart or stop the checker. Mathlib Essentials needs less.",
     };
     for (const [kind, text] of Object.entries(expected)) expect(noteText(kind as NoteKind, FULL), kind).toBe(text);
   });
   it("without the entry (the index no longer lists it)", () => {
-    expect(noteText("updated", null)).toBe("QED64 updated All of Mathlib, so it needs a new download. This tab uses curated Mathlib until then.");
-    expect(noteText("otherTab", null)).toBe("All of Mathlib is open in another QED64 tab, so this tab uses curated Mathlib.");
-    expect(noteText("withdrawn", null)).toBe("This version of QED64 no longer offers All of Mathlib, so this tab uses curated Mathlib.");
+    expect(noteText("updated", null)).toBe("QED64 updated All of Mathlib, so it needs a new download. This tab uses Mathlib Essentials until then.");
+    expect(noteText("otherTab", null)).toBe("All of Mathlib is open in another QED64 tab, so this tab uses Mathlib Essentials.");
+    expect(noteText("withdrawn", null)).toBe("This version of QED64 no longer offers All of Mathlib, so this tab uses Mathlib Essentials.");
   });
   it("halted says why, from the last death's cause", () => {
     const memory = "All of Mathlib keeps stopping in this tab (it may need more memory than this computer can give it).";
@@ -267,8 +267,8 @@ describe("11. noteText", () => {
     expect(noteText("halted", FULL, { cause: { kind: "other", code: "WORKER_SCRIPT_LOAD_FAILED" } })).toBe(offline);
   });
   it("shortMemory names the reservation, and blames no browser: #99's device ladder may have chosen the cap", () => {
-    expect(noteText("shortMemory", FULL, { reserved: 4 * GiB })).toBe(`All of Mathlib can need up to about 8${NB}GB of memory, but only about 4${NB}GB was reserved for it in this tab, so heavy work may restart or stop the checker. Curated Mathlib needs less.`);
-    expect(noteText("shortMemory", FULL)).toBe("All of Mathlib can need more memory than was reserved for it in this tab, so heavy work may restart or stop the checker. Curated Mathlib needs less.");
+    expect(noteText("shortMemory", FULL, { reserved: 4 * GiB })).toBe(`All of Mathlib can need up to about 8${NB}GB of memory, but only about 4${NB}GB was reserved for it in this tab, so heavy work may restart or stop the checker. Mathlib Essentials needs less.`);
+    expect(noteText("shortMemory", FULL)).toBe("All of Mathlib can need more memory than was reserved for it in this tab, so heavy work may restart or stop the checker. Mathlib Essentials needs less.");
     // A device reporting under 4 GB of memory gets QED64's own 4 GiB cap (lib/client.ts memoryCandidates); in a browser
     // without deviceMemory (Firefox) QED64 asks for 8 GiB, so words that blame the browser would send the visitor there.
     for (const reserved of [undefined, 2 * GiB, 4 * GiB, 6 * GiB]) expect(noteText("shortMemory", FULL, { reserved })).not.toMatch(/browser/i);
@@ -287,8 +287,8 @@ describe("12. noteActions", () => {
     expect(noteActions("crashed", FULL)).toEqual([{ act: "switch", label: "Try again" }]);
     expect(noteActions("otherTab", FULL)).toEqual([{ act: "here", label: "Use it here too" }]);
     expect(noteActions("downloaded", FULL)).toEqual([{ act: "switch", label: "Switch now" }]);
-    expect(noteActions("halted", FULL)).toEqual([{ act: "curated", label: "Start with curated Mathlib" }, { act: "remove", label: `Remove from this device (2.2${NB}GB)` }]);
-    expect(noteActions("shortMemory", FULL)).toEqual([{ act: "curated", label: "Use curated Mathlib" }]);
+    expect(noteActions("halted", FULL)).toEqual([{ act: "curated", label: "Start with Mathlib Essentials" }, { act: "remove", label: `Remove from this device (2.2${NB}GB)` }]);
+    expect(noteActions("shortMemory", FULL)).toEqual([{ act: "curated", label: "Use Mathlib Essentials" }]);
     for (const kind of ["withdrawn", "noStorage", "downloadingElsewhere"] as const) expect(noteActions(kind, FULL), kind).toEqual([]);
     const kinds: NoteKind[] = ["notStored", "updated", "withdrawn", "noStorage", "crashed", "otherTab", "downloadingElsewhere", "downloaded", "halted", "shortMemory"];
     for (const kind of kinds) expect(noteActions(kind, null), kind).toEqual([]);
@@ -349,10 +349,10 @@ describe("12b. NO_SWITCH", () => {
 
 describe("12c. chipWords", () => {
   it("the chip's name and tooltip: the library in use, and a running download without its percentage", () => {
-    expect(chipWords("Curated Mathlib", null)).toEqual({ label: "Library: Curated Mathlib", title: "Which Mathlib this page loads: Curated Mathlib." });
-    expect(chipWords("Curated Mathlib", "All of Mathlib")).toEqual({ label: "Library: Curated Mathlib (downloading All of Mathlib)", title: "Which Mathlib this page loads: Curated Mathlib. Downloading All of Mathlib." });
+    expect(chipWords("Mathlib Essentials", null)).toEqual({ label: "Library: Mathlib Essentials", title: "Which Mathlib this page loads: Mathlib Essentials." });
+    expect(chipWords("Mathlib Essentials", "All of Mathlib")).toEqual({ label: "Library: Mathlib Essentials (downloading All of Mathlib)", title: "Which Mathlib this page loads: Mathlib Essentials. Downloading All of Mathlib." });
     expect(chipWords("All of Mathlib", null).label).toBe("Library: All of Mathlib");
-    for (const w of Object.values(chipWords("Curated Mathlib", "All of Mathlib"))) expect(w).not.toMatch(/\d/);
+    for (const w of Object.values(chipWords("Mathlib Essentials", "All of Mathlib"))) expect(w).not.toMatch(/\d/);
   });
 });
 
@@ -431,12 +431,12 @@ describe("18. dialogModel", () => {
     for (const s of states) {
       const m = dialogModel(input(s));
       expect(m.optInTitle, s.kind).toBe("All of Mathlib (experimental)");
-      expect(m.optInAbout, s.kind).toBe("Every module of Mathlib v4.36.0 (fc4f59e), for files that import what curated Mathlib leaves out.");
+      expect(m.optInAbout, s.kind).toBe("Every module of Mathlib v4.36.0 (fc4f59e), for files that import what Mathlib Essentials leaves out.");
       expect(m.warning, s.kind).toEqual(warningLines(FULL));
       expect(m.curatedAbout, s.kind).toBe("A curated part of Mathlib, chosen for download size and memory: G.");
       expect(m.curatedFacts, s.kind).toBe(`Download: about 320${NB}MB. Storage: about 1.1${NB}GB. Memory: about 2.5${NB}GB per tab.`);
     }
-    expect(dialogModel(input({ kind: "absent" }, { mathlib: null })).optInAbout).toBe("Every module of this page's Mathlib, for files that import what curated Mathlib leaves out.");
+    expect(dialogModel(input({ kind: "absent" }, { mathlib: null })).optInAbout).toBe("Every module of this page's Mathlib, for files that import what Mathlib Essentials leaves out.");
     expect(dialogModel(input({ kind: "absent" }, { curated: null })).curatedFacts).toBe(`Memory: about 2.5${NB}GB per tab.`);
   });
   it("active", () => {

@@ -242,7 +242,7 @@
     .libcard { border: 1px solid #dfe2ec; border-radius: 8px; padding: 12px 14px; }
     .libcard.inuse { border-color: #4664ee; box-shadow: inset 0 0 0 1px #4664ee; }
     .libcard h3 { margin: 0 0 6px; font-size: 15px; color: #1b1d29; }
-    /* The heading's space before the badge is the rest of the gap, and its name's separator ("Curated Mathlib Default"). */
+    /* The heading's space before the badge is the rest of the gap, and its name's separator ("Mathlib Essentials Default"). */
     .libbadge { margin-left: 2px; padding: 0 6px; border-radius: 999px; background: #eef0f7; color: #4a4f69; font: 11px/1.6 system-ui, sans-serif; vertical-align: middle; }
     .libwarn { margin: 8px 0; padding: 8px 10px; border: 1px solid #b7791f; border-left-width: 4px; border-radius: 6px; background: #fff6e5; color: #7a4b00; }
     .libwarn ul { margin: 4px 0 0; padding-left: 18px; }
@@ -272,7 +272,7 @@
       <button id="fileopen" type="button" title="Open a .lean file (Ctrl/Cmd+O)">Open…</button>
       <button id="filesave" type="button" title="Download this file as .lean (Ctrl/Cmd+S)">Download</button>
       <button id="sharebtn" type="button" title="Copy a link to this code">Copy link</button>
-      <button id="librarybtn" type="button" aria-haspopup="dialog" aria-controls="librarydialog" aria-label="Library: Curated Mathlib" hidden><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="4.25" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 .9v2.2M8 12.9v2.2M.9 8h2.2M12.9 8h2.2M2.98 2.98l1.56 1.56M11.46 11.46l1.56 1.56M2.98 13.02l1.56-1.56M11.46 4.54l1.56-1.56" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span id="libraryname" class="vh">Curated Mathlib</span><span id="libraryprogress" aria-hidden="true" hidden></span></button>
+      <button id="librarybtn" type="button" aria-haspopup="dialog" aria-controls="librarydialog" aria-label="Library: Mathlib Essentials" hidden><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="4.25" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 .9v2.2M8 12.9v2.2M.9 8h2.2M12.9 8h2.2M2.98 2.98l1.56 1.56M11.46 11.46l1.56 1.56M2.98 13.02l1.56-1.56M11.46 4.54l1.56-1.56" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span id="libraryname" class="vh">Mathlib Essentials</span><span id="libraryprogress" aria-hidden="true" hidden></span></button>
     </span>
     <div id="pill" class="busy"><span class="dot"></span><span id="ptext">booting…</span><span id="ptime"></span></div>
     <a id="mathlibnote" href="https://github.com/FawadHa1der/QED64#which-mathlib" target="_blank" rel="noopener noreferrer" hidden>not all of Mathlib is here</a>
@@ -289,8 +289,8 @@
     <div id="boot">
       <div id="bootcard">
         <h1>Loading Lean 4 + Mathlib into your browser</h1>
-        <p id="bootnote">First visit downloads <span id="bootsize">about <b>460&nbsp;MB</b></span> (the Lean runtime and a curated
-        Mathlib environment) and caches it in your browser &mdash; later visits start in
+        <p id="bootnote">First visit downloads <span id="bootsize">about <b>460&nbsp;MB</b></span> (the Lean runtime and
+        Mathlib Essentials, a curated part of Mathlib) and caches it in your browser &mdash; later visits start in
         <b>a few seconds</b>. Everything then runs locally: no servers, and your
         proofs never leave this tab. With the Mathlib environment loaded, this tab
         uses <b>about 2.5&nbsp;GB of memory</b> — on machines with 8&nbsp;GB or less,
@@ -306,7 +306,7 @@
         </ol>
         <button id="bootshow" type="button" hidden>Show the editor while Lean loads</button>
         <button id="bootreload" type="button" hidden>Reload</button>
-        <button id="bootcurated" type="button" hidden>Start with curated Mathlib</button>
+        <button id="bootcurated" type="button" hidden>Start with Mathlib Essentials</button>
       </div>
     </div>
   </div>
@@ -319,11 +319,11 @@
     <p id="libstatus" class="vh" role="status"></p>
     <div id="libcards">
       <section id="libcard-curated" class="libcard" aria-labelledby="libcard-curated-title">
-        <h3 id="libcard-curated-title">Curated Mathlib <span class="libbadge">Default</span></h3>
+        <h3 id="libcard-curated-title">Mathlib Essentials <span class="libbadge">Default</span></h3>
         <p id="libcard-curated-about"></p>
         <p id="libcard-curated-facts" class="libstate"></p>
         <p id="libcard-curated-state" class="libstate"></p>
-        <div class="libactions"><button id="libcurated" type="button" hidden>Use curated Mathlib</button></div>
+        <div class="libactions"><button id="libcurated" type="button" hidden>Use Mathlib Essentials</button></div>
       </section>
       <section id="libcard-optin" class="libcard" aria-labelledby="libcard-optin-title">
         <h3 id="libcard-optin-title"></h3>

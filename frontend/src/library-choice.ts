@@ -1,7 +1,8 @@
 // The stock page's library choice (HARDENING #100, part 2; docs/EMBEDDING.md §3, §9): which Mathlib the plain page
-// boots, and every word it says about it. Curated Mathlib is the default. The served index may offer an opt-in entry
-// (lib/snapshots.ts libraryView: QED64's `full`, All of Mathlib), which a visitor downloads in the background and
-// switches to by reload (library-settings.ts). Each load decides here, before the relay exists:
+// boots, and every word it says about it. The curated selection is the default, and the page calls it Mathlib Essentials
+// (CURATED_NAME). The served index may offer an opt-in entry (lib/snapshots.ts libraryView: QED64's `full`, All of
+// Mathlib), which a visitor downloads in the background and switches to by reload (library-settings.ts). Each load
+// decides here, before the relay exists:
 // - only on the plain page's served, paired index (never ?embed=1, ?snapshots= or ?runtime=);
 // - a remembered choice boots only from its stored region (complete, or held by another handle now: not gone), with no
 //   crash pending and no other tab holding it; otherwise curated, one note, and the choice is forgotten only when the
@@ -39,7 +40,9 @@ export const REFUSED_KEY = "qed64.library.refused";
 export const LOCK_PREFIX = "qed64-heavy:";
 /** Web Lock: held by a plain load while it decides, so loads that start together decide one after another. */
 export const DECIDE_LOCK = "qed64-library-decide";
-export const CURATED_NAME = "Curated Mathlib";
+/** The default library's name, wherever a visitor reads one: the curated umbrella `QED64.Essential`, index entry
+ * `mathlib`. index.html's markup repeats it (tests/unit/page-look.test.ts holds the two together). */
+export const CURATED_NAME = "Mathlib Essentials";
 /** The library's name when the index no longer lists it (v1 offers one opt-in entry, All of Mathlib). */
 export const OPT_IN_FALLBACK = "All of Mathlib";
 /** Every refused-import label starts so: tests/adversarial/harness.mjs settleClass reads /import is not available/. */
@@ -258,7 +261,7 @@ const copyCause = (cause: NoteDetail["cause"], name: string | null): boolean =>
   name !== null && cause?.subject === name && (cause.kind === "storage" || cause.kind === "corrupt");
 /** Why a halt under the library happened, from the last death's cause, and whether removing the stored copy can help.
  * The stored copy is blamed only when the cause names it (copyCause): Remove cures a damaged one (lib UD12), not a busy
- * one (a wait cures it) or a gone one (nothing is there; "Start with curated Mathlib" does the rest). Another file that
+ * one (a wait cures it) or a gone one (nothing is there; "Start with Mathlib Essentials" does the rest). Another file that
  * could not be loaded or stored is not the copy's fault. Remove stays offered for a crash nothing else explains
  * (PLAN §4). It is not offered where it cannot help and would throw a good copy away, as for a page older than the site
  * or a dropped connection, whose words agree with the pill's (stale-notice.ts). The literals are lib/failure.ts's codes
@@ -286,13 +289,13 @@ export function haltedLabel(e: EntryFacts, cause: NoteDetail["cause"]): string |
 export function noteText(kind: NoteKind, e: EntryFacts | null, d: NoteDetail = {}): string {
   const L = nameOf(e);
   switch (kind) {
-    case "notStored": return `${L} is no longer stored in this browser (the browser may have freed the space), so this tab uses curated Mathlib.`;
-    case "updated": return `QED64 updated ${L}, so it needs a new download${e ? ` of ${aboutSize(e.transfer ?? e.bytes)}` : ""}. This tab uses curated Mathlib until then.`;
-    case "withdrawn": return `This version of QED64 no longer offers ${L}, so this tab uses curated Mathlib.`;
-    case "noStorage": return `This window can't store files (a private window, or site data is blocked), so ${L} can't be used here. This tab uses curated Mathlib.`;
-    case "crashed": return `${L} did not finish last time (the tab may have run out of memory), so this tab uses curated Mathlib.`;
-    case "otherTab": return `${L} is open in another QED64 tab, so this tab uses curated Mathlib${e?.maximumBytes ? `: each tab with it can need up to ${aboutMemory(e.maximumBytes)} of memory` : ""}.`;
-    case "downloadingElsewhere": return `Another QED64 tab is downloading ${L}. This tab uses curated Mathlib; reload it when that download has finished.`;
+    case "notStored": return `${L} is no longer stored in this browser (the browser may have freed the space), so this tab uses ${CURATED_NAME}.`;
+    case "updated": return `QED64 updated ${L}, so it needs a new download${e ? ` of ${aboutSize(e.transfer ?? e.bytes)}` : ""}. This tab uses ${CURATED_NAME} until then.`;
+    case "withdrawn": return `This version of QED64 no longer offers ${L}, so this tab uses ${CURATED_NAME}.`;
+    case "noStorage": return `This window can't store files (a private window, or site data is blocked), so ${L} can't be used here. This tab uses ${CURATED_NAME}.`;
+    case "crashed": return `${L} did not finish last time (the tab may have run out of memory), so this tab uses ${CURATED_NAME}.`;
+    case "otherTab": return `${L} is open in another QED64 tab, so this tab uses ${CURATED_NAME}${e?.maximumBytes ? `: each tab with it can need up to ${aboutMemory(e.maximumBytes)} of memory` : ""}.`;
+    case "downloadingElsewhere": return `Another QED64 tab is downloading ${L}. This tab uses ${CURATED_NAME}; reload it when that download has finished.`;
     case "downloaded": return `${L} is downloaded and stored in this browser${d.heldElsewhere ? `, and open in another QED64 tab${e?.maximumBytes ? `: each tab with it can need up to ${aboutMemory(e.maximumBytes)} of memory` : ""}` : ""}.`;
     case "halted": return `${L} keeps stopping in this tab (${haltFacts(d.cause, e?.name ?? null).why}).`;
     case "shortMemory": {
@@ -300,8 +303,8 @@ export function noteText(kind: NoteKind, e: EntryFacts | null, d: NoteDetail = {
       // browser may refuse the higher rungs. "This browser reserved" sent a visitor on a small device to another browser.
       const max = e?.maximumBytes, got = d.reserved;
       return typeof got === "number" && got > 0 && typeof max === "number" && max > 0
-        ? `${L} can need up to ${aboutMemory(max)} of memory, but only ${aboutMemory(got)} was reserved for it in this tab, so heavy work may restart or stop the checker. Curated Mathlib needs less.`
-        : `${L} can need more memory than was reserved for it in this tab, so heavy work may restart or stop the checker. Curated Mathlib needs less.`;
+        ? `${L} can need up to ${aboutMemory(max)} of memory, but only ${aboutMemory(got)} was reserved for it in this tab, so heavy work may restart or stop the checker. ${CURATED_NAME} needs less.`
+        : `${L} can need more memory than was reserved for it in this tab, so heavy work may restart or stop the checker. ${CURATED_NAME} needs less.`;
     }
   }
 }
@@ -318,11 +321,11 @@ export function noteActions(kind: NoteKind, e: EntryFacts | null, d: NoteDetail 
     case "otherTab": return [{ act: "here", label: "Use it here too" }];
     case "downloaded": return [d.heldElsewhere ? { act: "here", label: "Use it here too" } : { act: "switch", label: "Switch now" }];
     case "halted": {
-      const acts: Array<{ act: NoteAction; label: string }> = [{ act: "curated", label: "Start with curated Mathlib" }];
+      const acts: Array<{ act: NoteAction; label: string }> = [{ act: "curated", label: `Start with ${CURATED_NAME}` }];
       if (haltFacts(d.cause, e.name).remove) acts.push({ act: "remove", label: removeLabel(e) });
       return acts;
     }
-    case "shortMemory": return [{ act: "curated", label: "Use curated Mathlib" }];
+    case "shortMemory": return [{ act: "curated", label: `Use ${CURATED_NAME}` }];
     default: return [];
   }
 }
@@ -423,7 +426,7 @@ export function dialogModel(i: DialogInput): DialogModel {
     curatedFacts: c ? `Download: ${aboutSize(c.transfer ?? c.bytes)}. Storage: ${aboutSize(c.bytes)}. Memory: about 2.5${NB}GB per tab.` : `Memory: about 2.5${NB}GB per tab.`,
     curatedState: s.kind === "active" ? "Switching back reloads the page and keeps your text." : "In use in this tab.",
     curatedButton: s.kind === "active" || i.choiceStored,
-    optInTitle: labelOf(e), optInAbout: `Every module of ${ver}, for files that import what curated Mathlib leaves out.`,
+    optInTitle: labelOf(e), optInAbout: `Every module of ${ver}, for files that import what ${CURATED_NAME} leaves out.`,
     warning: warningLines(e), optInState: "",
     progress: null, download: null, cancel: false, switchLabel: null, remove: null,
   };

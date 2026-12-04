@@ -532,9 +532,10 @@ it: the release bundle was retired on 2026-11-01).
     and each load says the same until that tab closes or the visitor
     downloads.
   - After the kill switch, a chooser sees "This version of QED64 no longer
-    offers All of Mathlib, so this tab uses curated Mathlib" once, the chip
-    is gone, and the region goes at that load. So does the region of any
-    visitor who only downloaded it (the page's record).
+    offers All of Mathlib, so this tab uses Mathlib Essentials" (the default
+    library's name on the page) once, the chip is gone, and the region goes at
+    that load. So does the region of any visitor who only downloaded it (the
+    page's record).
   - Nobody downloads anything without a click. A rollback to a shell from
     before the feature frees nothing: see "All of Mathlib (`full`)" below.
 - A `?snapshots=` overlay never serves an opt-in entry to visitors (an

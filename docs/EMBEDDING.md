@@ -327,7 +327,8 @@ In embed mode the page:
    their listeners is installed: no `#fileinput`, and Ctrl/Cmd+S and
    Ctrl/Cmd+O reach the frame as before;
 3. never reads or writes the library choice or its records (§9), and never
-   applies one: a frame boots the default library, the served index's opt-in
+   applies one: a frame boots the default library, Mathlib Essentials (the
+   index's `mathlib`; README "Which Mathlib"), the served index's opt-in
    entries are never offered, and `restart()` refuses their names (§2.3).
 
 ### 3.1 The boot document (both modes)
@@ -1976,7 +1977,9 @@ claims, not membership: the kernel's header verdict stays authoritative.
 **Opt-in entries (since `1.6.0`, HARDENING #100).** `optIn: true`, written
 only by `bake-snapshot --opt-in` (which needs `--roots` and refuses
 `--name init`), makes the entry a library the visitor chooses. The page
-never reaches it by itself.
+never reaches it by itself. Nor does an embedder's policy: without a `choice`,
+`makeEditorPolicy(index)` boots the default library, which QED64's page calls
+Mathlib Essentials (the index's `mathlib`).
 - **No automatic use.** `chooseSnapshots` and `widenTarget` skip every entry
   that carries the `optIn` key, whatever its value, unless it is the
   `choice` they are given. So no header, refusal or widen boots or restarts
@@ -2712,6 +2715,10 @@ reads them there, because `docs/history/` is not in the package's `files`.
       remembered per browser (§9's keys). It boots only from a complete region,
       with no crash pending and no other tab holding it; otherwise the tab
       boots curated with a note.
+    - The page calls the default library Mathlib Essentials (2026-12-04;
+      "curated" in these docs). A name only: the index entry is still
+      `mathlib`, its module `QED64.Essential`, and the page API has no name for
+      it.
     - Under `?embed=1` none of it renders, nothing of it is read or written,
       and the frame boots the default library (§3).
     - `restart({snapshots})` refuses an opt-in name other than this load's

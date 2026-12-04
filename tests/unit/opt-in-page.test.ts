@@ -240,7 +240,7 @@ describe("OPT_IN_PAGE: every page rule of HARDENING #100 exists", () => {
     }
     const at = { stage: "snapshot" as const, subject: "full" };
     expect(halt(embed.failureCauseOf(Object.assign(new Error("busy"), { code: embed.SNAPSHOT_CACHE_BUSY }), at)).acts).toEqual(["curated"]);
-    // Gone: nothing to remove, and "Start with curated Mathlib" does the rest.
+    // Gone: nothing to remove, and "Start with Mathlib Essentials" does the rest.
     expect(halt(embed.failureCauseOf(Object.assign(new Error("gone"), { code: embed.SNAPSHOT_NOT_CACHED }), at)).acts).toEqual(["curated"]);
     expect(halt(embed.failureCauseOf(new Error("SHA-256 verification failed"), at)).acts).toEqual(["curated", "remove"]);
     // A damaged file that is not the library's stored copy: no Remove, and no blame on the copy.

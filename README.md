@@ -38,9 +38,11 @@ Live: **https://qed64.fawadworkaddress.workers.dev/**
 
 ## Which Mathlib
 
-The page serves a curated part of Mathlib v4.36.0: 2,462 of its 8,712
-modules, chosen for download size and memory (with Lean, Std, Batteries,
-Aesop and the other dependencies they make the 4,526 modules above).
+The page serves **Mathlib Essentials**, a curated part of Mathlib v4.36.0:
+2,462 of its 8,712 modules, chosen for download size and memory (with Lean,
+Std, Batteries, Aesop and the other dependencies they make the 4,526 modules
+above). It is the default everywhere: on the site, in an embedded frame and
+in your own page through `qed64/embed` (see "Use QED64").
 `import Mathlib` and `import Mathlib.Tactic` load exactly that part, so a
 name from an area it leaves out is "Unknown identifier" here although
 native Lean knows it. It has none of CategoryTheory, Probability,
@@ -64,7 +66,9 @@ and "Switch now" reloads the page and keeps your text. The same button
 switches back, keeping the download for a fast return, or removes it from
 this device. Private and Incognito windows can't store it. The "not all of
 Mathlib is here" note opens the same dialog. Import completion still lists
-curated Mathlib's modules.
+Mathlib Essentials' modules. An embedded frame never offers the choice; your
+own page can, with the library API ([docs/EMBEDDING.md](docs/EMBEDDING.md) §8,
+"Opt-in entries").
 
 ## The browser's stack
 

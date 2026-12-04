@@ -2,14 +2,15 @@
 // embedders read; no `color-scheme` on the page; the library choice's markup and CSS (HARDENING #100): the chip
 // icon-only at 720 px or less with a dot while a library is in use, a double border under forced colours, the note strip
 // that wraps, the dialog's own live region, #libnotice's focus, the progress bar's fixed name and description, the
-// chip's aria-hidden percentage and the curated card's name; and two copies frontend/src/main.ts keeps of lean4monaco's
-// own values, checked against the INSTALLED dist/leanmonaco.js (frontend/node_modules; skipped on a fresh clone
-// without it, never under CI, as lean4monaco-fixes.test.ts), so a lean4monaco bump that changes them fails here. The
-// layout and folding themselves are checked in a browser (tests/adversarial/page-ux.mjs `look` and `layout`); the note
-// strip's wrap and the narrow chip's mark are not.
+// chip's aria-hidden percentage, the curated card's name and the default library's name in index.html; and two copies
+// frontend/src/main.ts keeps of lean4monaco's own values, checked against the INSTALLED dist/leanmonaco.js
+// (frontend/node_modules; skipped on a fresh clone without it, never under CI, as lean4monaco-fixes.test.ts), so a
+// lean4monaco bump that changes them fails here. The layout and folding themselves are checked in a browser
+// (tests/adversarial/page-ux.mjs `look` and `layout`); the note strip's wrap and the narrow chip's mark are not.
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { CURATED_NAME, chipWords } from "../../frontend/src/library-choice";
 import { stackLimitLabel } from "../../frontend/src/stack-limit-notes";
 // @ts-expect-error — a plain .mjs build module without type declarations
 import { LEAN4MONACO_DIR } from "../../frontend/build/lean4monaco-fixes.mjs";
@@ -113,10 +114,20 @@ describe("frontend/index.html", () => {
     // The chip's percentage is not part of what a screen reader reads (its name stays the same for a whole download).
     expect(/<span id="libraryprogress"[^>]*>/.exec(html)?.[0]).toContain('aria-hidden="true"');
     // The curated card's heading, which also names its region (aria-labelledby): an accessible name joins inline text
-    // with no separator of its own, so the badge needs the space before it, or both read "Curated MathlibDefault".
+    // with no separator of its own, so the badge needs the space before it, or both read "Mathlib EssentialsDefault".
     const heading = /<h3 id="libcard-curated-title">([\s\S]*?)<\/h3>/.exec(dialog)?.[1] ?? "";
-    expect(heading.replace(/<[^>]*>/g, "")).toBe("Curated Mathlib Default");
+    expect(heading.replace(/<[^>]*>/g, "")).toBe(`${CURATED_NAME} Default`);
     expect(tag("libcard-curated")).toContain('aria-labelledby="libcard-curated-title"');
+  });
+  it("index.html calls the default library what library-choice.ts calls it (CURATED_NAME), wherever a visitor reads it", () => {
+    const words = (id: string) => (new RegExp(`<([a-z]+) id="${id}"[^>]*>([\\s\\S]*?)</\\1>`).exec(html)?.[2] ?? "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+    expect(/<button id="librarybtn"[^>]*aria-label="([^"]*)"/.exec(html)?.[1]).toBe(chipWords(CURATED_NAME, null).label);
+    expect(words("libraryname")).toBe(CURATED_NAME);
+    expect(words("bootcurated")).toBe(`Start with ${CURATED_NAME}`);
+    expect(words("libcurated")).toBe(`Use ${CURATED_NAME}`);
+    expect(words("bootnote")).toContain(`(the Lean runtime and ${CURATED_NAME}, a curated part of Mathlib)`);
+    // No second name for it (only comments may say "curated Mathlib").
+    expect(html.replace(/\/\*[\s\S]*?\*\//g, "").replace(/<!--[\s\S]*?-->/g, "")).not.toMatch(/curated[ -]mathlib/i);
   });
   it("declares no color-scheme (a frame whose scheme differs from its document's gets an opaque canvas)", () => {
     expect(html).not.toMatch(/color-scheme\s*:|name="color-scheme"/); // neither the CSS property nor the meta

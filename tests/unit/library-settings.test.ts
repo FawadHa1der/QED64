@@ -246,7 +246,7 @@ describe("where the settings speak, in which order, and where the focus goes (HA
     expect(doc.dialog.getAttribute("aria-describedby")).toBe("libnotice libintro");
   });
 
-  it("Use curated Mathlib, while another library is stored but not in use, hides itself: the focus goes to the title", async () => {
+  it("Use Mathlib Essentials, while another library is stored but not in use, hides itself: the focus goes to the title", async () => {
     vi.mocked(rawRegionState).mockResolvedValue("complete");
     const t = setup();
     t.local.set(CHOICE_KEY, JSON.stringify({ name: "full", crashed: true }));
@@ -260,7 +260,7 @@ describe("where the settings speak, in which order, and where the focus goes (HA
     expect(t.local.has(CHOICE_KEY)).toBe(false);
     expect(el("libcurated").hidden).toBe(true);
     expect(focusId()).toBe("libtitle");
-    expect(el("libstatus").textContent).toBe("Curated Mathlib is your choice in this browser now.");
+    expect(el("libstatus").textContent).toBe("Mathlib Essentials is your choice in this browser now.");
   });
 
   it("a download this window refused puts the focus on its message, not on the disabled Download, and says it there once", async () => {
@@ -323,13 +323,13 @@ describe("the chip during a download (#13)", () => {
     const t = setup();
     installLibrarySettings(t.host);
     const chip = el("librarybtn");
-    expect(chip.getAttribute("aria-label")).toBe("Library: Curated Mathlib");
+    expect(chip.getAttribute("aria-label")).toBe("Library: Mathlib Essentials");
     el("librarybtn").click();
     await flush();
     const p = pendingPrefetch();
     el("libdownload").click();
     await flush();
-    const during = chipWords("Curated Mathlib", "All of Mathlib");
+    const during = chipWords("Mathlib Essentials", "All of Mathlib");
     const writes = [chip.labelWrites, chip.titleWrites];
     for (const loaded of [1e8, 5e8, 1.0e9, 1.5e9, 2.0e9]) {
       p.progress?.({ loaded, total: FULL.bytes, step: "download" });
@@ -341,7 +341,7 @@ describe("the chip during a download (#13)", () => {
     expect(el("libraryprogress").textContent).toBe("92%");
     p.end({ status: "done", bytes: FULL.bytes });
     await flush();
-    expect(chip.getAttribute("aria-label")).toBe("Library: Curated Mathlib");
+    expect(chip.getAttribute("aria-label")).toBe("Library: Mathlib Essentials");
   });
 
   it("waiting for another tab's download, then downloading: the same name and tooltip, never rewritten", async () => {
@@ -353,7 +353,7 @@ describe("the chip during a download (#13)", () => {
     const p = pendingPrefetch();
     el("libdownload").click();
     await flush();
-    const during = chipWords("Curated Mathlib", "All of Mathlib");
+    const during = chipWords("Mathlib Essentials", "All of Mathlib");
     expect([chip.getAttribute("aria-label"), chip.title]).toEqual([during.label, during.title]);
     const writes = [chip.labelWrites, chip.titleWrites];
     p.busyWait?.(); // another tab is downloading it: this download waits

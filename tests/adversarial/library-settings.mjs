@@ -409,7 +409,7 @@ const SCENARIOS = {
     const files = await opfs(p.page);
     const store = await storageOf(p.page);
     const chip = await p.page.evaluate(() => ({ rendered: (document.getElementById("librarybtn")?.getClientRects().length ?? 0) > 0, nameW: document.getElementById("libraryname")?.getBoundingClientRect().width ?? null }));
-    const named = await p.page.getByRole("button", { name: "Library: Curated Mathlib", exact: true }).count();
+    const named = await p.page.getByRole("button", { name: "Library: Mathlib Essentials", exact: true }).count();
     // From the runtime manifest and the index as the lane fetched them, never from the page; and the page must have
     // written #bootsize: the markup's own "about 460 MB" reads the same whenever the computed figure rounds there.
     const expectSize = `about ${W.shortSize(W.firstVisitBytes(manifest, index, CURATED))}`;
@@ -417,7 +417,7 @@ const SCENARIOS = {
       "ready on curated": phase === "ready" && eq(st.snapshots, CURATED),
       "no full request": fullSince(c, t0) === 0,
       "no full file in OPFS": fullFiles(files).length === 0,
-      "the chip renders, icon-only, named Library: Curated Mathlib": chip.rendered && chip.nameW !== null && chip.nameW <= 1 && named === 1,
+      "the chip renders, icon-only, named Library: Mathlib Essentials": chip.rendered && chip.nameW !== null && chip.nameW <= 1 && named === 1,
       "the first-visit figure is computed": lane?.bootsizeWritten === true && lane.bootsize === expectSize,
       "the card says a few seconds": /a few seconds/.test(lane?.bootnote ?? ""),
       "no note": !(await visible(p.page, "librarynote")),
@@ -776,7 +776,7 @@ const SCENARIOS = {
     await closeDialog(p.page);
     const chipIconOnly = !(await p.page.evaluate(() => document.getElementById("librarybtn").classList.contains("optin")));
     const checks = {
-      "Use curated Mathlib: one navigation, ready on curated": curatedShown && p.navs === navs + 1 && phase === "ready" && eq(st.snapshots, CURATED),
+      "Use Mathlib Essentials: one navigation, ready on curated": curatedShown && p.navs === navs + 1 && phase === "ready" && eq(st.snapshots, CURATED),
       "no .snapz request after it": snapzSince(c, t0) === 0,
       "the text was carried": (text ?? "").endsWith("-- sentinel\n"),
       "no choice, no marker, no heavy lock; the region kept": !("qed64.library" in store.local) && heavyKeys(store.local).length === 0 && !held.some((n) => n.startsWith("qed64-heavy:")) && files[REGION] === full.bytes,
@@ -1217,10 +1217,10 @@ const SCENARIOS = {
     const dots = { ready: readyDot, halted: dot, readyAgain: await dotOf(p.page) };
     const checks = {
       "the relay halts after 3 deaths": !!halted && deaths === 3,
-      "the note says why, with curated and Remove": note === W.noteText("halted", full, { cause: st.lastDeath?.cause ?? null }) && eq(acts, ["Start with curated Mathlib", W.removeLabel(full)]),
+      "the note says why, with curated and Remove": note === W.noteText("halted", full, { cause: st.lastDeath?.cause ?? null }) && eq(acts, ["Start with Mathlib Essentials", W.removeLabel(full)]),
       "the pill says halted": pill === "the checker keeps crashing on this content — edit the file to retry",
       "the pill's dot is green at ready and not while halted": dots.ready === "rgb(82, 196, 123)" && dots.halted !== dots.ready && dots.readyAgain === dots.ready,
-      "Start with curated Mathlib: one navigation, no library, the choice gone": p.navs === navs + 1 && l.active === null && !("qed64.library" in store.local) && eq(set, CURATED),
+      "Start with Mathlib Essentials: one navigation, no library, the choice gone": p.navs === navs + 1 && l.active === null && !("qed64.library" in store.local) && eq(set, CURATED),
       "the carried text halts the checker on curated too, by its own exit": curatedPhase === "halted" && eq(curatedDeaths, ["exit 3", "exit 3", "exit 3"]),
       "an edit there re-arms it: Mathlib to ready, with no other death": edited === "ready" && eq(deathsAfter, curatedDeaths),
     };
@@ -1310,7 +1310,7 @@ const SCENARIOS = {
     const note = await textOf(p.page, "librarynote-text");
     const acts = await p.page.evaluate(() => ["librarynote-act1", "librarynote-act2"].filter((id) => !document.getElementById(id).hidden).map((id) => document.getElementById(id).textContent));
     const warnings = p.console.slice(warned).filter((t) => /asks for a memory ceiling/.test(t)).length;
-    const fullDeaths = await deathsOk(p.page); // the short-reservation document's, before Use curated Mathlib replaces it
+    const fullDeaths = await deathsOk(p.page); // the short-reservation document's, before Use Mathlib Essentials replaces it
     const navs = p.navs;
     const back = await clickReload(p, "#librarynote-act1");
     const st2 = await statusOf(p.page);
@@ -1318,9 +1318,9 @@ const SCENARIOS = {
     const files = await opfs(p.page);
     const checks = {
       "full boots with a 4 GiB ceiling": phase === "ready" && eq(st.snapshots, FULL_SET) && memory === 4 * GiB,
-      "the note names the reservation, with Use curated Mathlib": !!noted && note === W.noteText("shortMemory", full, { reserved: 4 * GiB }) && eq(acts, ["Use curated Mathlib"]),
+      "the note names the reservation, with Use Mathlib Essentials": !!noted && note === W.noteText("shortMemory", full, { reserved: 4 * GiB }) && eq(acts, ["Use Mathlib Essentials"]),
       "#99's console warning appeared once": warnings === 1,
-      "Use curated Mathlib: one navigation, curated, the region kept": p.navs === navs + 1 && back === "ready" && eq(st2.snapshots, CURATED) && !("qed64.library" in store.local) && files[REGION] === full.bytes,
+      "Use Mathlib Essentials: one navigation, curated, the region kept": p.navs === navs + 1 && back === "ready" && eq(st2.snapshots, CURATED) && !("qed64.library" in store.local) && files[REGION] === full.bytes,
       "no full request": fullSince(c, t0) === 0,
       "0 worker deaths": fullDeaths && await deathsOk(p.page),
     };

@@ -308,7 +308,7 @@ export function installLibrarySettings(host: LibraryHost): LibrarySettings {
     if (shown === "crashed" || shown === "otherTab" || shown === "downloadingElsewhere") showNote(null);
     message = null;
     await reprobe();
-    report("Curated Mathlib is your choice in this browser now.", curatedButton); // hidden now that no choice is stored: the title
+    report(`${CURATED_NAME} is your choice in this browser now.`, curatedButton); // hidden now that no choice is stored: the title
   }
   async function removeRegion(thenCurated: boolean): Promise<void> {
     if (!e) return;
