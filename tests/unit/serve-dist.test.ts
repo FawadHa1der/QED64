@@ -17,6 +17,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import shipped from "../../infra/worker.js";
 import { createWorker, isImmutable, parseRange, QED64_LEGACY, resolveRange } from "../../infra/edge-worker.js";
 import type { EdgeWorker } from "../../infra/edge-worker.js";
@@ -343,6 +344,29 @@ describe.each(["legacy", "hardened"] as const)("serve-dist, edge=%s", (edge) => 
     // the worker alone has no such route
     const viaWorker = await shipped.fetch(new Request("http://x/embed-host.html"), { ASSETS: memAssets(), ARTIFACTS: memBucket() });
     expect(viaWorker.status).toBe(404);
+  });
+});
+
+describe("a client that is gone before the body starts", () => {
+  // The body's file must be closed at once: Node 26 ends the process when it collects an open FileHandle (older versions
+  // warn). That stopped a preview server in the middle of the browser lanes on 2026-12-04.
+  test("its file is closed, and nothing is logged", () => {
+    const dir = fs.mkdtempSync(path.join(tmp, "gone-"));
+    fs.writeFileSync(path.join(dir, "big.js"), "x".repeat(300_000)); // more than a stream reads ahead
+    const code = `
+      import { PassThrough } from "node:stream";
+      import { createDistServer } from ${JSON.stringify(pathToFileURL(SCRIPT).href)};
+      const server = createDistServer({ dist: ${JSON.stringify(dir)}, publicDir: ${JSON.stringify(dir)} });
+      for (let i = 0; i < 20; i++) {
+        const res = Object.assign(new PassThrough(), { writeHead() { return this; } });
+        res.destroy(); // the socket closed while the worker looked the file up
+        server.emit("request", { method: "GET", url: "/big.js", headers: { host: "x" }, rawHeaders: ["host", "x"] }, res);
+      }
+      for (let i = 0; i < 4; i++) { await new Promise((r) => setTimeout(r, 100)); gc(); }
+      console.log("alive");`;
+    const r = spawnSync(process.execPath, ["--expose-gc", "--input-type=module", "-e", code], { encoding: "utf8" });
+    expect(r.stderr).not.toMatch(/garbage collection|serve-dist/);
+    expect([r.status, r.stdout.trim()]).toEqual([0, "alive"]);
   });
 });
 

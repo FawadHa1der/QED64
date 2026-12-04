@@ -469,14 +469,18 @@ async function writeResponse(req, res, response) {
   try {
     await pipeline(source, res);
   } catch (err) {
-    // pipeline has destroyed both ends. The client going away is routine;
-    // anything else (a read error after the head) is the server's and logged.
+    // pipeline has destroyed both ends, unless the client was gone before it
+    // began (ERR_STREAM_UNABLE_TO_PIPE). Then the body still holds its file,
+    // and Node 26 ends the process when it collects an open FileHandle.
+    source.destroy();
+    // The client going away is routine; anything else (a read error after the
+    // head) is the server's and logged.
     if (!CLIENT_GONE.has(err?.code)) console.error(`serve-dist: ${req.method} ${req.url}: body failed after the head: ${err?.stack ?? err}`);
   }
 }
 
-// Error codes of a client that went away mid-body.
-const CLIENT_GONE = new Set(["ERR_STREAM_PREMATURE_CLOSE", "EPIPE", "ECONNRESET"]);
+// Error codes of a client that went away mid-body, or (the last) before it.
+const CLIENT_GONE = new Set(["ERR_STREAM_PREMATURE_CLOSE", "EPIPE", "ECONNRESET", "ERR_STREAM_UNABLE_TO_PIPE"]);
 
 function plain(res, status, text, extra = {}) {
   res.writeHead(status, { "content-type": "text/plain", ...ISOLATION, ...extra }).end(text);
