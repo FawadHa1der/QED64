@@ -26,7 +26,8 @@
 //      into the shared node_modules/.vite-temp).
 //   3. Copy work/optin-page/served-tree/snapshots/index.json over work/optin-page/dist/snapshots/index.json. The hardened
 //      edge (infra/worker.js) answers /snapshots/index.json and /profiles/index.json from DIST, never from ROOT, and the
-//      build copied the tracked index there, which lists no `full`: without this step the preflight below refuses.
+//      build copied the tracked index there, which names this checkout's own pairing (without `full` while the kill
+//      switch of docs/DEPLOY.md is on), not ROOT's: where the two differ, the preflight below refuses without this step.
 //   4. The server: scripts/serve-dist.mjs createDistServer({ dist, publicDir: root, edge: "hardened" }) behind a small
 //      Node script that logs every /runtime/ and /snapshots/ request as `<ISO time> <method> <url>` on stdout, started
 //      with DIST and ROOT as above on a free 127.0.0.1 port, its stdout to <out>/serve.log (pass it as --server-log).
@@ -123,7 +124,7 @@ try {
   manifest = await fetchJson(target.manifestUrl).catch((e) => refuse(`the runtime manifest: ${e.message}`));
   const names = (index?.snapshots ?? []).map((e) => e?.name);
   const fulls = (index?.snapshots ?? []).filter((e) => e?.name === "full");
-  if (fulls.length !== 1) refuse(`${target.indexUrl} lists ${JSON.stringify(names)}: not exactly one entry named full (a dist that still carries the tracked index lists none: Setup (a) step 3)`);
+  if (fulls.length !== 1) refuse(`${target.indexUrl} lists ${JSON.stringify(names)}: not exactly one entry named full (the tracked index under the kill switch, or a dist without ROOT's index: Setup (a) step 3)`);
   full = fulls[0];
   const pos = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
   const bad = [

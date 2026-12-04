@@ -231,7 +231,7 @@ describe("11. noteText", () => {
       withdrawn: "This version of QED64 no longer offers All of Mathlib, so this tab uses Mathlib Essentials.",
       noStorage: "This window can't store files (a private window, or site data is blocked), so All of Mathlib can't be used here. This tab uses Mathlib Essentials.",
       crashed: "All of Mathlib did not finish last time (the tab may have run out of memory), so this tab uses Mathlib Essentials.",
-      otherTab: `All of Mathlib is open in another QED64 tab, so this tab uses Mathlib Essentials: each tab with it can need up to about 8${NB}GB of memory.`,
+      otherTab: `All of Mathlib is open in another QED64 tab, so this tab uses Mathlib Essentials: each tab with All of Mathlib can need up to about 8${NB}GB of memory.`,
       downloadingElsewhere: "Another QED64 tab is downloading All of Mathlib. This tab uses Mathlib Essentials; reload it when that download has finished.",
       downloaded: "All of Mathlib is downloaded and stored in this browser.",
       halted: "All of Mathlib keeps stopping in this tab (it may need more memory than this computer can give it).",

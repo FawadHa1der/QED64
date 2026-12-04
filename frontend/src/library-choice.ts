@@ -294,7 +294,7 @@ export function noteText(kind: NoteKind, e: EntryFacts | null, d: NoteDetail = {
     case "withdrawn": return `This version of QED64 no longer offers ${L}, so this tab uses ${CURATED_NAME}.`;
     case "noStorage": return `This window can't store files (a private window, or site data is blocked), so ${L} can't be used here. This tab uses ${CURATED_NAME}.`;
     case "crashed": return `${L} did not finish last time (the tab may have run out of memory), so this tab uses ${CURATED_NAME}.`;
-    case "otherTab": return `${L} is open in another QED64 tab, so this tab uses ${CURATED_NAME}${e?.maximumBytes ? `: each tab with it can need up to ${aboutMemory(e.maximumBytes)} of memory` : ""}.`;
+    case "otherTab": return `${L} is open in another QED64 tab, so this tab uses ${CURATED_NAME}${e?.maximumBytes ? `: each tab with ${L} can need up to ${aboutMemory(e.maximumBytes)} of memory` : ""}.`;
     case "downloadingElsewhere": return `Another QED64 tab is downloading ${L}. This tab uses ${CURATED_NAME}; reload it when that download has finished.`;
     case "downloaded": return `${L} is downloaded and stored in this browser${d.heldElsewhere ? `, and open in another QED64 tab${e?.maximumBytes ? `: each tab with it can need up to ${aboutMemory(e.maximumBytes)} of memory` : ""}` : ""}.`;
     case "halted": return `${L} keeps stopping in this tab (${haltFacts(d.cause, e?.name ?? null).why}).`;

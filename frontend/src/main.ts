@@ -497,7 +497,7 @@ if (!EMBED) {
   // "qed64") leave it as it is. The pill itself stays render(status), plus page facts (widening, wedged, the search
   // hint and, at ready, the stack-limit count of HARDENING #92): lanes read its /^ready/.
   const coverNote = document.getElementById("mathlibnote")!;
-  coverNote.title = `import Mathlib here is ${CURATED_NAME}, a curated part of Mathlib: ${MATHLIB_GAPS}. An "Unknown identifier" for a name from those areas means it is not served here.`;
+  coverNote.title = `import Mathlib here is ${CURATED_NAME}, a curated part of Mathlib: ${MATHLIB_GAPS}. An "Unknown identifier" for a name from those areas means ${CURATED_NAME} leaves it out.`;
   // Under All of Mathlib (HARDENING #100) no name is a curated gap: no note. With an opt-in library offered, the note
   // opens the library dialog instead of the README (ui review #18, UD5); a modified click still follows the link.
   pageApi.api.on("diagnostics", (d) => { if (d.origin === "lean") coverNote.hidden = libraryActive !== null || !coverageHint(docText(), d.diagnostics); });
