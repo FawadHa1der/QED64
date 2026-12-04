@@ -321,6 +321,7 @@ describe.skipIf(!hasGit)("cross-checks refuse doctored inputs", () => {
   test("an opt-in entry (HARDENING #100) is described like any other: no refusal, the same keys, no optIn", () => {
     const fresh = "c0ffee".padEnd(64, "0");
     doctored("public/snapshots/index.json", editJson((si) => {
+      si.snapshots = si.snapshots.filter((e: { name: string }) => e.name !== "full"); // HEAD's own, once the site serves it
       si.snapshots.push({
         name: "full", url: `/snapshots/full.${fresh.slice(0, 16)}.snapz`, digest: `sha256:${fresh}`, bytes: 2156246605, transfer: 663539796,
         imports: ["QED64.Essential", "Mathlib"], runtime: buildId, roots: ["Mathlib"], label: "All of Mathlib (experimental)",
