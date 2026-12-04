@@ -36,7 +36,9 @@
 // named `full`, with optIn true, a sha256 digest, positive bytes, transfer, initialBytes and maximumBytes, and roots;
 // the refusal names the entries the index lists. The runtime manifest's buildId must equal every entry's runtime.
 // Everything about `full` is read from the served entry: the region file is snapshotCacheKey(full) + ".raw", the
-// `updated` scenario's digest is derived from the served one, and the expected words come from library-choice.ts.
+// `updated` scenario's digest is derived from the served one, and the expected words come from library-choice.ts. The
+// version line's Mathlib comes from this checkout's toolchain record, when that record is the served runtime's (else the
+// line may be hidden, or must name the served Lean). So start the lane from the checkout the served shell was built from.
 //
 // Scenarios (each in a fresh persistent profile, <out>/<browser>/<scenario>/profile, removed afterwards unless
 // --keep-profiles; each also needs no unexpected page error and no renderer crash, except Chromium's `crash`, which
@@ -81,6 +83,8 @@ import { snapshotCacheKey } from "../../lib/snapshots.ts";
 import * as W from "../../frontend/src/library-choice.ts";
 import { coverageHint } from "../../frontend/src/mathlib-coverage.ts";
 
+/** The toolchain record the page built from this checkout names its Mathlib from (frontend/vite.config.ts). */
+const RECORD = JSON.parse(fs.readFileSync(new URL("../../toolchain/lean4-wasm64-release.json", import.meta.url), "utf8"));
 const usage = (why) => { console.log(`library-settings: usage: ${why ? `${why}; ` : ""}--url <served origin> --out <dir> [--browser chromium|firefox] [--only <scenario>] [--server-log <file>] [--wait-ms N] [--beyond <module>] [--keep-profiles] [--firefox-private]`); process.exit(2); };
 const URL_ = arg("url", "");
 const OUT = arg("out", "");
@@ -453,13 +457,17 @@ const SCENARIOS = {
     const d = await p.page.evaluate(() => {
       const dlg = document.getElementById("librarydialog");
       const shown = (id) => { const e = document.getElementById(id); return !!e && !e.hidden && e.getClientRects().length > 0; };
-      const dl = document.getElementById("libdownload");
+      const dl = document.getElementById("libdownload"), link = document.getElementById("libmathlib");
       return {
+        version: { shown: shown("libversion"), text: document.getElementById("libversion")?.textContent ?? null, link: link?.textContent ?? null, href: link?.href ?? null },
         modal: dlg.open && dlg.matches(":modal"), focus: document.activeElement?.id ?? null, title: document.getElementById("libcard-optin-title").textContent,
         warning: [...document.querySelectorAll("#libwarning-list li")].map((li) => li.textContent), download: dl.textContent, downloadEnabled: !dl.disabled && shown("libdownload"),
         describedBy: dl.getAttribute("aria-describedby") ?? "", hidden: ["libswitch", "libremove", "libcancel", "libcurated"].filter((id) => !shown(id)),
       };
     });
+    // Exact when this checkout's record is the served runtime's; another checkout's page may name another Mathlib, or none (header).
+    const pinned = RECORD.runtime?.buildId === manifest.buildId ? W.mathlibLink(RECORD.mathlib) : null, ofLean = ` for Lean ${manifest.leanVersion}.`;
+    const version = pinned ? { shown: true, text: `Both choices are built from ${pinned.text}${ofLean}`, link: pinned.text, href: pinned.href } : null;
     await closeDialog(p.page);
     const focusBack = await p.page.evaluate(() => document.activeElement?.id ?? null);
     const after = await storageOf(p.page);
@@ -488,6 +496,7 @@ const SCENARIOS = {
       "ready on curated, no note": phase === "ready" && eq(st.snapshots, CURATED) && l0.loadNote === null && l0.note === null,
       "the malformed marker was removed": !(`${W.MARK_PREFIX}garbage1` in before.local),
       "the dialog is modal and focuses its title": d.modal && d.focus === "libtitle",
+      "the version line names the pinned Mathlib, linked to its source, and the Lean": version ? eq(d.version, version) : !d.version.shown || d.version.text.endsWith(ofLean),
       "the card title is the entry's label": d.title === W.labelOf(full),
       "the warning is warningLines(full)": eq(d.warning, W.warningLines(full)),
       "the download button names the size, enabled, described by the warning": d.download === W.downloadLabel(full) && d.downloadEnabled && /\blibwarning\b/.test(d.describedBy),
@@ -499,7 +508,7 @@ const SCENARIOS = {
       "no full request": fullSince(c, t0) === 0,
       "0 worker deaths": await deathsOk(p.page),
     };
-    return { checks, detail: { d, focusBack, before, after, layout } };
+    return { checks, detail: { d, version, focusBack, before, after, layout } };
   },
 
   "download-cancel": async (engine, rec) => {
@@ -1098,7 +1107,7 @@ const SCENARIOS = {
       return { state: document.getElementById("libcard-optin-state").textContent, download: shown("libdownload") ? dl.textContent : null, enabled: !dl.disabled, switch: shown("libswitch"), remove: shown("libremove") };
     });
     await closeDialog(B.page);
-    const want = served ? W.dialogModel({ entry: served, curated: null, state: { kind: "absent" }, choiceStored: true, gaps: "", mathlib: null, message: null }) : null;
+    const want = served ? W.dialogModel({ entry: served, curated: null, state: { kind: "absent" }, choiceStored: true, gaps: "", message: null }) : null;
     const aActive = (await lib(A.page)).active, firstDeaths = (await deathsOk(A.page)) && (await deathsOk(B.page)); // A's and B's first documents
     const regionBesideA = (await opfs(B.page))[REGION] ?? null; // recorded, not checked: B's sweep may remove it under A
     await leave(A);

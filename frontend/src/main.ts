@@ -594,6 +594,7 @@ async function main() {
   } else if (sweepOk) {
     void sweepStaleRegions(servedIndex!).then(swept); // an embed frame, a ?runtime= load: no retired names (HARDENING #95)
   }
+  const mathlib = mathlibOf(artifacts.runtime.buildId);
   // The boot card says what this load downloads or loads (lib review #11; REPORT finding 5: "about 460 MB" drifted).
   const curatedNames = allowed && servedIndex ? chooseSnapshots(servedIndex, ["Mathlib"]) : [];
   if (libraryActive) {
@@ -608,7 +609,7 @@ async function main() {
         // This tab's id only while this load holds its heavy lock (armed): a curated load holds none, and a duplicate of a
         // curated tab keeps its id, so its twin's library lock must read as another tab's (Remove refused).
         active: libraryActive !== null, local: localStore, session: sessionStore, locks: navigator.locks, tab: heavyTab?.armed ? tab : "",
-        gaps: MATHLIB_GAPS, mathlib: MATHLIB, announce, reload: reloadForLibrary,
+        gaps: MATHLIB_GAPS, mathlib, lean: artifacts.runtime.leanVersion || null, announce, reload: reloadForLibrary,
       });
       librarySettings.note(loadNote);
     } catch (err) {
@@ -627,7 +628,7 @@ async function main() {
       provenance = [
         `Lean ${rt.leanVersion}`,
         rt.sourceRevision ?? "source revision unknown",
-        ...(MATHLIB ? [`Mathlib ${MATHLIB.tag ? `${MATHLIB.tag} ` : ""}(${MATHLIB.commit.slice(0, 7)}), ${libraryActive ? provenanceTail(libraryActive) : `${CURATED_NAME}, a curated part; see README "Which Mathlib"`}`] : []),
+        ...(mathlib ? [`Mathlib ${mathlib.tag ? `${mathlib.tag} ` : ""}(${mathlib.commit.slice(0, 7)}), ${libraryActive ? provenanceTail(libraryActive) : `${CURATED_NAME}, a curated part; see README "Which Mathlib"`}`] : []),
         `runtime ${rt.buildId}`,
         "no servers — everything runs in this tab",
       ];
@@ -955,8 +956,11 @@ let wasReady = false;
 // and one composer, so each keeps the other's lines (UX F1.11, HARDENING #89: the meter's first sample, at ready,
 // replaced the whole title, so the provenance showed only during the boot).
 declare const __QED64_MATHLIB__: { commit: string; tag: string | null } | null;
-/** The Mathlib the served environment is built from (frontend/vite.config.ts, from the toolchain record), or null. */
-const MATHLIB = __QED64_MATHLIB__;
+declare const __QED64_BUILD_ID__: string;
+/** The Mathlib the served environment is built from (frontend/vite.config.ts, from the toolchain record), or null. Only for
+ * the runtime this page was built with: a page restored from a cache after an import boots the new release (docs/DEPLOY.md
+ * "Old shells"), whose Mathlib it does not know. */
+const mathlibOf = (buildId: string) => (buildId === __QED64_BUILD_ID__ ? __QED64_MATHLIB__ : null);
 let provenance: string[] = [];
 let heapLines: string[] = [];
 function renderBuildTitle(): void {

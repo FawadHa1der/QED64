@@ -5,9 +5,9 @@
 // focus goes after an action hides or disables its control, the chip's name and tooltip during a download (waiting or
 // downloading), a refusal that a stored region overrules, a region held now that the dialog shows as stored (as the load
 // decision reads it), a refused Remove, a duplicate of a curated tab whose twin runs the library, what a Remove that
-// found nothing says, the finished download's note while another tab holds the library, and which outcome retries the
-// partial's removal. lib/raw-cache.ts is mocked; storage and Web Locks are fakes. A real page is checked by
-// tests/adversarial/library-settings.mjs.
+// found nothing says, the finished download's note while another tab holds the library, which outcome retries the
+// partial's removal, and the version line. lib/raw-cache.ts is mocked; storage and Web Locks are fakes. A real page is
+// checked by tests/adversarial/library-settings.mjs.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
@@ -22,7 +22,7 @@ vi.mock("../../lib/raw-cache", () => ({
 import { isRawCached, prefetchRaw, rawRegionState, removeRawPartial, removeRawRegion, type PrefetchRawOptions, type PrefetchRawResult } from "../../lib/raw-cache";
 import type { SnapshotEntry } from "../../lib/snapshots";
 import { installLibrarySettings, liveText, type LibraryHost } from "../../frontend/src/library-settings";
-import { CHOICE_KEY, HERE_KEY, LOCK_PREFIX, MARK_PREFIX, NO_SWITCH, REFUSED_KEY, TAB_KEY, chipWords, noteText, othersHolding, outcomeText, shortSize } from "../../frontend/src/library-choice";
+import { CHOICE_KEY, HERE_KEY, LOCK_PREFIX, MARK_PREFIX, NO_SWITCH, REFUSED_KEY, TAB_KEY, chipWords, mathlibLink, noteText, othersHolding, outcomeText, shortSize } from "../../frontend/src/library-choice";
 import { createHeavyTab, heldLockNames, readMarkers, storeOf, tabIdOf, type KV, type Locks } from "../../frontend/src/library-store";
 
 const D = "sha256:" + "f7".repeat(32);
@@ -95,7 +95,7 @@ class FakeDoc {
   get activeElement(): El { const f = this.focused; return f && f.rendered && !f.disabled ? f : this.body; }
   createElement() { return new El("", this, false); }
 }
-const HIDDEN = new Set(["librarybtn", "libraryprogress", "librarynote", "librarynote-act1", "librarynote-act2", "libnotice", "libprogressrow",
+const HIDDEN = new Set(["librarybtn", "libraryprogress", "librarynote", "librarynote-act1", "librarynote-act2", "libversion", "libnotice", "libprogressrow",
   "libcurated", "libdownload", "libcancel", "libswitch", "libremove"]);
 
 const kvOf = (m: Map<string, string>): KV => ({
@@ -120,7 +120,7 @@ function setup(over: Partial<LibraryHost> = {}) {
   const reloads: number[] = [];
   const host: LibraryHost = {
     entry: FULL, curated: CURATED, active: false, local: storeOf(() => kvOf(local)), session: storeOf(() => kvOf(session)), locks, tab: "",
-    gaps: "G", mathlib: null, announce: (t) => { said.push(t); },
+    gaps: "G", mathlib: null, lean: null, announce: (t) => { said.push(t); },
     reload: () => { reloads.push(1); return false; },
     ...over,
   };
@@ -150,6 +150,26 @@ beforeEach(() => {
   vi.mocked(prefetchRaw).mockReset();
 });
 afterEach(() => { vi.unstubAllGlobals(); });
+
+describe("the dialog's version line (#libversion)", () => {
+  const mathlib = { tag: "v4.36.0", commit: "fc4f59e577feb1a4956671bc04ac18aaaf8cd842" };
+  it("names the Mathlib both choices are built from, linked to its source, and the Lean", () => {
+    installLibrarySettings(setup({ mathlib, lean: "4.36.0" }).host);
+    expect(el("libversion").hidden).toBe(false);
+    const { text, href } = mathlibLink(mathlib);
+    expect(el("libmathlib").textContent).toBe(text);
+    expect((el("libmathlib") as unknown as HTMLAnchorElement).href).toBe(href);
+    expect(el("liblean").textContent).toBe("4.36.0");
+  });
+  it("stays hidden when the toolchain record names no Mathlib, or the runtime no Lean", () => {
+    for (const over of [{ mathlib: null, lean: "4.36.0" }, { mathlib, lean: null }]) {
+      doc = new FakeDoc();
+      vi.stubGlobal("document", doc);
+      installLibrarySettings(setup(over).host);
+      expect(el("libversion").hidden).toBe(true);
+    }
+  });
+});
 
 describe("where the settings speak, in which order, and where the focus goes (HARDENING #100, the second review's #6 and #12)", () => {
   it("in the dialog's own live region while it is open (the modal makes #pstatus inert), through the page's otherwise; a message the dialog shows takes the focus and is said there once, and the live region keeps no older words beside it", async () => {

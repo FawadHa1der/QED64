@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import {
   OPT_IN_PAGE, aboutMemory, aboutSize, bootCopy, carryRecord, chipWords, choiceRecord, decideLibrary, dialogModel, downloadLabel, evictionReload,
-  firstVisitBytes, firstVisitSize, haltedLabel, labelOf, libraryAllowed, markerRecord, markerVerdict, noteActions, noteText, othersHolding, outcomeText,
+  firstVisitBytes, firstVisitSize, haltedLabel, labelOf, libraryAllowed, markerRecord, markerVerdict, mathlibLink, noteActions, noteText, othersHolding, outcomeText,
   parseCarry, parseChoice, parseMarker, parseRegions, progressText, provenanceTail, refusedLabel, removeLabel, shortName, shortReservation, shortSize,
   warningLines, NO_SWITCH, REFUSED_PREFIX, type DialogInput, type LoadFacts, type NoteKind, type OptInState,
 } from "../../frontend/src/library-choice";
@@ -421,7 +421,7 @@ describe("16-17. the boot card and the curated-only strings", () => {
 
 describe("18. dialogModel", () => {
   const input = (state: OptInState, over: Partial<DialogInput> = {}): DialogInput => ({
-    entry: FULL, curated: CURATED, state, choiceStored: false, gaps: "G", mathlib: { tag: "v4.36.0", commit: "fc4f59e0123" }, message: null, ...over,
+    entry: FULL, curated: CURATED, state, choiceStored: false, gaps: "G", message: null, ...over,
   });
   const states: OptInState[] = [
     { kind: "active" }, { kind: "absent" }, { kind: "noStorage" }, { kind: "refused" }, { kind: "downloading", loaded: 1078123302, total: 2156246605 },
@@ -431,12 +431,11 @@ describe("18. dialogModel", () => {
     for (const s of states) {
       const m = dialogModel(input(s));
       expect(m.optInTitle, s.kind).toBe("All of Mathlib (experimental)");
-      expect(m.optInAbout, s.kind).toBe("Every module of Mathlib v4.36.0 (fc4f59e), for files that import what Mathlib Essentials leaves out.");
+      expect(m.optInAbout, s.kind).toBe("Every module of Mathlib, for files that import what Mathlib Essentials leaves out.");
       expect(m.warning, s.kind).toEqual(warningLines(FULL));
       expect(m.curatedAbout, s.kind).toBe("A curated part of Mathlib, chosen for download size and memory: G.");
       expect(m.curatedFacts, s.kind).toBe(`Download: about 320${NB}MB. Storage: about 1.1${NB}GB. Memory: about 2.5${NB}GB per tab.`);
     }
-    expect(dialogModel(input({ kind: "absent" }, { mathlib: null })).optInAbout).toBe("Every module of this page's Mathlib, for files that import what Mathlib Essentials leaves out.");
     expect(dialogModel(input({ kind: "absent" }, { curated: null })).curatedFacts).toBe(`Memory: about 2.5${NB}GB per tab.`);
   });
   it("active", () => {
@@ -467,6 +466,11 @@ describe("18. dialogModel", () => {
     expect([h.switchLabel, h.remove?.disabled]).toEqual(["Use it here too", true]);
     expect(h.optInState.endsWith("Close that tab to remove it from this device.")).toBe(true);
     expect(dialogModel(input({ kind: "stored", crashed: true, heldElsewhere: true })).switchLabel).toBe("Use it here too");
+  });
+  it("mathlibLink names the tag and the commit, and opens that commit's source", () => {
+    const commit = "fc4f59e577feb1a4956671bc04ac18aaaf8cd842", href = `https://github.com/leanprover-community/mathlib4/tree/${commit}`;
+    expect(mathlibLink({ tag: "v4.36.0", commit })).toEqual({ text: "Mathlib v4.36.0 (commit fc4f59e)", href });
+    expect(mathlibLink({ tag: null, commit })).toEqual({ text: "Mathlib commit fc4f59e", href });
   });
   it("a message is the notice", () => {
     expect(dialogModel(input({ kind: "absent" }, { message: "m" })).notice).toBe("m");

@@ -261,7 +261,7 @@ describe("OPT_IN_PAGE: every page rule of HARDENING #100 exists", () => {
     const decided = main.indexOf("libraryActive = out.active;");
     expect(decided).toBeGreaterThan(0);
     expect(main.slice(decided, main.indexOf("} catch (err) {", decided))).toContain("if (libraryActive) writeKey(sessionStore, REFUSED_KEY, null);");
-    const dialog = (state: Parameters<typeof dialogModel>[0]["state"]) => dialogModel({ entry: FULL, curated: null, state, choiceStored: false, gaps: "G", mathlib: null, message: null });
+    const dialog = (state: Parameters<typeof dialogModel>[0]["state"]) => dialogModel({ entry: FULL, curated: null, state, choiceStored: false, gaps: "G", message: null });
     expect(dialog({ kind: "refused" }).download?.disabled).toBe(true);
     expect(dialog({ kind: "stored", crashed: false, heldElsewhere: true }).remove?.disabled).toBe(true);
   });

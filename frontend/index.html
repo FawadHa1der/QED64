@@ -257,7 +257,7 @@
     #librarydialog button[hidden] { display: none; }
     #librarydialog button:focus-visible { outline: 2px solid #1b1d29; outline-offset: 2px; }
     .libfoot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
-    .libfoot a { color: #4664ee; }
+    #librarydialog a { color: #4664ee; }
   </style>
 </head>
 <body>
@@ -314,6 +314,7 @@
     <h2 id="libtitle" tabindex="-1">Which Mathlib?</h2>
     <p id="libintro">QED64 checks your file against one Mathlib, loaded into this tab. Your choice is remembered in this
     browser, and switching reloads the page and keeps your text.</p>
+    <p id="libversion" class="libstate" hidden>Both choices are built from <a id="libmathlib" target="_blank" rel="noopener noreferrer"></a> for Lean <span id="liblean"></span>.</p>
     <p id="libnotice" class="libwarn" tabindex="-1" hidden></p>
     <!-- What the settings say while the dialog is open (library-settings.ts): the modal makes #pstatus inert. -->
     <p id="libstatus" class="vh" role="status"></p>

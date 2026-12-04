@@ -56,8 +56,8 @@ status pill; its version tooltip names the Mathlib commit.
 
 **All of Mathlib (opt-in).** A ⚙ button after "Copy link" lets this browser
 switch to All of Mathlib: every module of the same Mathlib. It is large and
-labelled experimental. The dialog names the download (several hundred MB, and
-again after each Lean or runtime update),
+labelled experimental. The dialog names the exact Mathlib version and commit,
+the download (several hundred MB, and again after each Lean or runtime update),
 the storage (over 2 GB in the browser) and the memory (several GB per tab,
 up to 8 GB during heavy work; 16 GB of RAM recommended; use one QED64 tab at
 a time). With it, every import sees all of Mathlib, so your own names can

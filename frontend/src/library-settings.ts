@@ -5,7 +5,7 @@
 import { prefetchRaw, rawRegionState, removeRawPartial, removeRawRegion } from "../../lib/raw-cache";
 import type { SnapshotEntry } from "../../lib/snapshots";
 import {
-  CHOICE_KEY, CURATED_NAME, HERE_KEY, NO_SWITCH, REFUSED_KEY, REGIONS_KEY, chipWords, choiceRecord, dialogModel, labelOf, noteActions, noteText,
+  CHOICE_KEY, CURATED_NAME, HERE_KEY, NO_SWITCH, REFUSED_KEY, REGIONS_KEY, chipWords, choiceRecord, dialogModel, labelOf, mathlibLink, noteActions, noteText,
   othersHolding, outcomeText, parseChoice, parseRegions, shortName, shortSize, type NoteAction, type NoteDetail, type NoteKind, type OptInState,
 } from "./library-choice";
 import { heldLockNames, readKey, readMarkers, recordRegion, writeKey, type Locks, type Store } from "./library-store";
@@ -24,7 +24,9 @@ export interface LibraryHost {
   tab: string;
   /** mathlib-coverage.ts MATHLIB_GAPS. */
   gaps: string;
+  /** The Mathlib and the Lean both choices are built from (the dialog's version line, shown when both are known). */
   mathlib: { tag: string | null; commit: string } | null;
+  lean: string | null;
   /** main.ts announce (#pstatus), for what the settings say while their dialog is closed (#libstatus while it is open). */
   announce(text: string): void;
   /** main.ts reloadForLibrary: carries this tab's text, runs `store`, reloads; false when nothing reloaded. */
@@ -134,6 +136,13 @@ export function installLibrarySettings(host: LibraryHost): LibrarySettings {
   }
 
   // ---- The dialog ----
+  if (host.mathlib && host.lean) {
+    const link = $("libmathlib") as HTMLAnchorElement, m = mathlibLink(host.mathlib);
+    link.textContent = m.text;
+    link.href = m.href;
+    $("liblean").textContent = host.lean;
+    $("libversion").hidden = false;
+  }
   function probeFlight(): OptInState {
     return flight?.waiting ? { kind: "waiting" } : { kind: "downloading", loaded: flight?.loaded ?? 0, total: flight?.total ?? e?.bytes ?? 0 };
   }
@@ -168,7 +177,7 @@ export function installLibrarySettings(host: LibraryHost): LibrarySettings {
   let warningShown = "";
   function paint(): void {
     if (!e || !state) return;
-    const m = dialogModel({ entry: e, curated: host.curated, state, choiceStored: choiceStored(), gaps: host.gaps, mathlib: host.mathlib, message });
+    const m = dialogModel({ entry: e, curated: host.curated, state, choiceStored: choiceStored(), gaps: host.gaps, message });
     notice.hidden = m.notice === null;
     notice.textContent = m.notice ?? "";
     dialog.setAttribute("aria-describedby", m.notice === null ? "libintro" : "libnotice libintro");

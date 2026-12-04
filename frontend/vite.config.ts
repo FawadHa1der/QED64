@@ -25,11 +25,11 @@ const pairedBuildId = JSON.parse(
   readFileSync(new URL("../public/runtime/runtime-manifest.json", import.meta.url), "utf8"),
 ).buildId as string;
 
-// The Mathlib the served environment is built from, for the page's version tooltip (UX F1.11). The pinned toolchain
-// record names it (tests/unit/toolchain-pin.test.ts holds the record to the tracked manifests). It changes only at a
-// Lean/Mathlib import, when the paired runtime above changes the bundle anyway; never the page's own commit, which
-// would change every chunk on every push (HARDENING #74's stale chunks; dist/qed64-build.json carries it). null if the
-// record names none.
+// The Mathlib the served environment is built from, for the page's version tooltip (UX F1.11) and the library dialog's
+// version line (HARDENING #100), which links to the whole commit. The pinned toolchain record names it
+// (tests/unit/toolchain-pin.test.ts holds the record to the tracked manifests). It changes only at a Lean/Mathlib import,
+// when the paired runtime above changes the bundle anyway; never the page's own commit, which would change every chunk
+// on every push (HARDENING #74's stale chunks; dist/qed64-build.json carries it). null if the record names none.
 const recordMathlib = (JSON.parse(
   readFileSync(new URL("../toolchain/lean4-wasm64-release.json", import.meta.url), "utf8"),
 ) as { mathlib?: { commit?: string; tag?: string } }).mathlib;

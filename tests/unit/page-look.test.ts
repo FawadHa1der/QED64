@@ -46,7 +46,7 @@ describe("frontend/index.html", () => {
       "bootfill", "bootstat", "bootlabel", "bootnums", "bootstages", "bootshow", "bootreload", "pstatus",
       // The library choice (HARDENING #100; library-settings.ts, tests/adversarial/library-settings.mjs).
       "librarybtn", "libraryname", "libraryprogress", "librarynote", "librarynote-text", "librarynote-act1", "librarynote-act2", "librarynote-close",
-      "librarydialog", "libtitle", "libintro", "libnotice", "libstatus", "libcards", "libcard-curated", "libcard-curated-about", "libcard-curated-facts",
+      "librarydialog", "libtitle", "libintro", "libversion", "libmathlib", "liblean", "libnotice", "libstatus", "libcards", "libcard-curated", "libcard-curated-about", "libcard-curated-facts",
       "libcard-curated-state", "libcurated", "libcard-optin", "libcard-optin-title", "libcard-optin-about", "libwarning", "libwarning-list",
       "libcard-optin-state", "libprogressrow", "libprogress", "libprogresstext", "libdownload", "libcancel", "libswitch", "libremove", "libclose",
       "bootsize", "bootcurated"]) {
@@ -118,6 +118,11 @@ describe("frontend/index.html", () => {
     const heading = /<h3 id="libcard-curated-title">([\s\S]*?)<\/h3>/.exec(dialog)?.[1] ?? "";
     expect(heading.replace(/<[^>]*>/g, "")).toBe(`${CURATED_NAME} Default`);
     expect(tag("libcard-curated")).toContain('aria-labelledby="libcard-curated-title"');
+  });
+  it("the page names a Mathlib only for the runtime it was built with (docs/DEPLOY.md, Old shells; HARDENING #100)", () => {
+    expect(main).toContain("(buildId === __QED64_BUILD_ID__ ? __QED64_MATHLIB__ : null)");
+    expect(main.split("__QED64_MATHLIB__")).toHaveLength(3); // its declaration and that one use
+    expect(main).toContain("const mathlib = mathlibOf(artifacts.runtime.buildId);");
   });
   it("index.html calls the default library what library-choice.ts calls it (CURATED_NAME), wherever a visitor reads it", () => {
     const words = (id: string) => (new RegExp(`<([a-z]+) id="${id}"[^>]*>([\\s\\S]*?)</\\1>`).exec(html)?.[2] ?? "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();

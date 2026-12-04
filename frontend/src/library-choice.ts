@@ -397,11 +397,16 @@ export type OptInState =
   | { kind: "downloading"; loaded: number; total: number }                       // this page's download
   | { kind: "waiting" }                                                          // this page's download waits for another tab's
   | { kind: "stored"; crashed: boolean; heldElsewhere: boolean };                // complete, or held now (unreadable); curated in use here
+/** The dialog's version line (#libversion): the Mathlib both choices are built from, linked to its source at that commit. */
+export const mathlibLink = (m: { tag: string | null; commit: string }): { text: string; href: string } => {
+  const commit = `commit ${m.commit.slice(0, 7)}`;
+  return { text: `Mathlib ${m.tag ? `${m.tag} (${commit})` : commit}`, href: `https://github.com/leanprover-community/mathlib4/tree/${m.commit}` };
+};
 export interface DialogInput {
   entry: EntryFacts; curated: EntryFacts | null; state: OptInState;
   /** CHOICE_KEY names `entry` (it may be stored without being in use: a crash, another tab). */
   choiceStored: boolean;
-  gaps: string; mathlib: { tag: string | null; commit: string } | null;
+  gaps: string;
   /** A download's outcome or a refusal, shown in #libnotice until the next action. */
   message: string | null;
 }
@@ -418,7 +423,6 @@ export interface DialogModel {
 }
 export function dialogModel(i: DialogInput): DialogModel {
   const e = i.entry, L = nameOf(e), s = i.state;
-  const ver = i.mathlib ? `Mathlib ${i.mathlib.tag ? `${i.mathlib.tag} ` : ""}(${i.mathlib.commit.slice(0, 7)})` : "this page's Mathlib";
   const c = i.curated;
   const m: DialogModel = {
     notice: i.message,
@@ -426,7 +430,7 @@ export function dialogModel(i: DialogInput): DialogModel {
     curatedFacts: c ? `Download: ${aboutSize(c.transfer ?? c.bytes)}. Storage: ${aboutSize(c.bytes)}. Memory: about 2.5${NB}GB per tab.` : `Memory: about 2.5${NB}GB per tab.`,
     curatedState: s.kind === "active" ? "Switching back reloads the page and keeps your text." : "In use in this tab.",
     curatedButton: s.kind === "active" || i.choiceStored,
-    optInTitle: labelOf(e), optInAbout: `Every module of ${ver}, for files that import what ${CURATED_NAME} leaves out.`,
+    optInTitle: labelOf(e), optInAbout: `Every module of Mathlib, for files that import what ${CURATED_NAME} leaves out.`,
     warning: warningLines(e), optInState: "",
     progress: null, download: null, cancel: false, switchLabel: null, remove: null,
   };
