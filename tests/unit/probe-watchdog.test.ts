@@ -32,15 +32,21 @@ if (mode === "slow-exit") {
   process.exit = (c) => { const t = Date.now() + Number(process.env.FAKE_EXIT_DELAY_MS); while (Date.now() < t) {} realExit.call(process, c); };
 }
 Object.assign(M, {
-  getValue: (p, t) => (t === "i64" ? 1n : 0), // tag 0, scalar box(0)
+  getValue: (p, t) => (t === "i64" ? 1n : p === 96 + 7 ? 1 : 0), // tag 0, scalar box(0); object 96 is an IO error (tag 1)
   stringToNewUTF8: () => 8, _lean_mk_string: () => 16, _free() {}, _malloc: () => 64,
   _lean_initialize_runtime_module() {}, _lean_initialize() {}, _lean_io_mark_end_initialization() {},
   _lean_init_search_path: () => 32,
   _lean_wasm_load_snapshot: () => 48,
   _lean_wasm_load_snapshot_mem: () => 48,
+  _lean_io_result_show_error: (r) => M.printErr("uncaught exception: failed to allocate for file '/lib/lean/M.ir' (result " + r + ")"),
   _lean_wasm_compile: () => {
     if (mode === "hang") for (;;) {}
     if (mode === "abort") M.onAbort("fake abort");
+    if (mode === "io-error") return 96;
+    if (mode === "grow") { // can the heap take one more page?
+      const grow = (n) => { try { M.wasmMemory.grow(n); return "ok"; } catch (e) { return e.name; } };
+      M.print(JSON.stringify({ grow: grow(1n), pages: M.wasmMemory.buffer.byteLength / 65536 }));
+    }
     M.print('{"severity":"information","pos":{"line":1,"column":0},"data":"1 : Nat"}');
     if (mode === "error") M.print('{"severity":"error","pos":{"line":1,"column":0},"data":"unknown identifier foo"}');
     return 48;
@@ -64,7 +70,12 @@ beforeAll(() => {
   snap = path.join(tmp, "probe-input.snap");
   fs.writeFileSync(snap, "not a real snapshot");
   preload = path.join(tmp, "pid-log.cjs");
-  fs.writeFileSync(preload, 'if (process.env.PROBE_PID_LOG) require("node:fs").appendFileSync(process.env.PROBE_PID_LOG, JSON.stringify({ pid: process.pid, ppid: process.ppid, execArgv: process.execArgv }) + "\\n");\n');
+  fs.writeFileSync(preload, `if (process.env.PROBE_PID_LOG) require("node:fs").appendFileSync(process.env.PROBE_PID_LOG, JSON.stringify({ pid: process.pid, ppid: process.ppid, execArgv: process.execArgv }) + "\\n");
+if (process.env.PROBE_MAXIMUM_LOG) { // the heap's maximum the probe asks for, written down and not reserved
+  const Memory = WebAssembly.Memory;
+  WebAssembly.Memory = function (d) { require("node:fs").appendFileSync(process.env.PROBE_MAXIMUM_LOG, d.maximum + "\\n"); return new Memory({ ...d, maximum: d.initial }); };
+}
+`);
 });
 afterAll(() => { fs.rmSync(tmp, { recursive: true, force: true }); });
 
@@ -159,6 +170,7 @@ describe("snapshot-probe watchdog", () => {
         ]);
       }
       if (name === "abort") expect(r.stderr).toBe("ABORT: fake abort\n");
+      if (name === "error") expect(r.stderr).not.toContain("uncaught exception"); // a result that is no IO error is never shown as one
     }
   });
 
@@ -185,6 +197,47 @@ describe("snapshot-probe watchdog", () => {
       oneProcess(r);
       expect(fs.readdirSync(c.tmpdir)).toEqual([]);
     }
+  });
+
+  test("--maximum-bytes is the heap's maximum, 8 GiB without it; a value the runtime cannot have exits before any side effect", () => {
+    for (const bad of ["soon", "-65536", "1.5", "0", "268369920", "268435457", "17179934720"]) { // no number; under the initial 256 MiB; not whole pages; past 16 GiB
+      const c = caseDir();
+      const r = run([...baseArgs(), "--maximum-bytes", bad], c);
+      expect(r.status, bad).toBe(2);
+      expect(r.stderr.split("\n").filter(Boolean)).toEqual([
+        `snapshot-probe: --maximum-bytes takes a whole number of 64 KiB pages in bytes, from 268435456 (256 MiB) to 17179869184 (16 GiB, the runtime's declared maximum) (got ${bad})`,
+        `usage: ${SPECS["snapshot-probe"]!.synopsis}`,
+      ]);
+      expect(reservedHit(r.stderr)).toBeNull();
+      oneProcess(r);
+      expect(fs.readdirSync(c.tmpdir)).toEqual([]);
+    }
+    const grown = (extra: string[]) => {
+      const r = run([...baseArgs(), "--dump-messages", ...extra], caseDir(), { FAKE_LEAN_MODE: "grow" });
+      expect(r.status, r.stderr).toBe(0);
+      const line = r.stdout.split("\n").find((l) => l.startsWith('[lean:stdout] {"grow"'))!;
+      return JSON.parse(line.slice("[lean:stdout] ".length));
+    };
+    // the initial 4096 pages are the whole of a 256 MiB maximum: one more page is refused there, and taken at the default
+    expect(grown(["--maximum-bytes", "268435456"])).toEqual({ grow: "RangeError", pages: 4096 });
+    expect(grown([])).toEqual({ grow: "ok", pages: 4097 });
+    // what it asks the engine for, in pages: 8 GiB, or the 16 GiB adopt-full.sh passes
+    const asked = (extra: string[]) => {
+      const c = caseDir(), log = path.join(c.d, "maximum");
+      const r = run([...baseArgs(), ...extra], c, { PROBE_MAXIMUM_LOG: log });
+      expect(r.status, r.stderr).toBe(0);
+      return fs.readFileSync(log, "utf8");
+    };
+    expect(asked([])).toBe("131072\n");
+    expect(asked(["--maximum-bytes", "17179869184"])).toBe("262144\n");
+    expect(SPECS["snapshot-probe"]!.flags.find((f) => f.name === "maximum-bytes")!.default).toBe("8589934592");
+  });
+
+  test("a compile that ends in an IO error (no Lean message: an import out of heap) prints the runtime's own error text", () => {
+    const r = run([...baseArgs(), "--dump-messages"], caseDir(), { FAKE_LEAN_MODE: "io-error" });
+    expect(r.status).toBe(1);
+    expect(r.stdout).toMatch(/^compile: tag=1 elapsed=\d+ms errors=0$/m);
+    expect(r.stderr.split("\n").filter(Boolean)).toEqual(["SNAPSHOT PROBE FAIL: probe compile failed", "  [lean:stderr] uncaught exception: failed to allocate for file '/lib/lean/M.ir' (result 96)"]);
   });
 
   test("--watchdog-ms 0: no watchdog, a hung compile stays hung until the caller kills it", () => {

@@ -574,7 +574,25 @@ describe("full-checks.mjs: the decisions", () => {
     expect(reason(verdict({ ...R, exit: 3 }, F))).toMatch(/the region arm ended with exit 3/);
     expect(reason(verdict(R, { ...F, exit: 137 }))).toMatch(/exit 137/);
     expect(reason(verdict({ ...R, log: log({ load: false }) }, F))).toMatch(/did not load full\.snap/);
-    expect(reason(verdict({ ...R, log: log({ compile: null }) }, F))).toMatch(/no single `compile: tag=0` line/);
+    expect(reason(verdict({ ...R, log: log({ compile: null }) }, F))).toMatch(/the region arm printed no single `compile: tag=0` line/);
+    // an arm that stopped: the reason names the arm, the probe's FAIL line (node's own when the probe crashed) and the runtime's words
+    const tail = (...lines: string[]) => lines.map((l) => `  [lean:stderr] ${l}\n`).join("");
+    const ioError = "compile: tag=1 elapsed=9591ms errors=0\nSNAPSHOT PROBE FAIL: probe compile failed\n"; // the first real stage, 2026-12-03: the fat arm out of heap
+    const trap = "SNAPSHOT PROBE FAIL: memory access out of bounds\n";
+    for (const [arm, stopped, why] of [
+      ["fat", ioError, "SNAPSHOT PROBE FAIL: probe compile failed"],
+      ["fat", ioError + tail("uncaught exception: failed to allocate for file '/lib/lean/M.ir'"), "SNAPSHOT PROBE FAIL: probe compile failed; uncaught exception: failed to allocate for file '/lib/lean/M.ir'"],
+      ["fat", ioError + tail("uncaught exception: unknown module prefix 'M'", "", "No directory 'M' or file 'M.olean' in the search path entries:", "/lib/lean"), "SNAPSHOT PROBE FAIL: probe compile failed; uncaught exception: unknown module prefix 'M'"],
+      ["fat", trap + tail("[DEBUG:PROGRESS] 9/9: M"), "SNAPSHOT PROBE FAIL: memory access out of bounds"],
+      ["fat", "node:internal/x:1\n\nRangeError: WebAssembly.Memory(): could not allocate memory\n    at file:///p.mjs:1:1\n\nNode.js v26.3.0\n", "RangeError: WebAssembly.Memory(): could not allocate memory"],
+      ["region", `${log({ compile: null })}${trap}  ${msg("expected error", 20, "error")}\n`, "SNAPSHOT PROBE FAIL: memory access out of bounds"],
+    ] as const) {
+      const v = arm === "fat" ? verdict(R, { log: stopped, exit: 1 }) : verdict({ log: stopped, exit: 1 }, F);
+      expect(reason(v)).toBe(`d1: the ${arm === "fat" ? "fat-tree" : "region"} arm printed no single \`compile: tag=0\` line (${why})`);
+    }
+    const noLoad = (stopped: string) => reason(verdict({ log: stopped, exit: 1 }, F));
+    expect(noLoad("SNAPSHOT PROBE FAIL: malloc failed\n")).toBe("d1: the region arm did not load full.snap: no `load: tag=0 scalar=0` line (SNAPSHOT PROBE FAIL: malloc failed)");
+    expect(noLoad(`load: tag=0 scalar=1 elapsed=1ms\n${tail("[WASM DEBUG] wasmLoadSnapshotMem failed: bad magic")}SNAPSHOT PROBE FAIL: snapshot load reported failure\n`)).toBe("d1: the region arm did not load full.snap: no `load: tag=0 scalar=0` line (SNAPSHOT PROBE FAIL: snapshot load reported failure; [WASM DEBUG] wasmLoadSnapshotMem failed: bad magic)");
     expect(reason(verdict(R, { ...F, log: log({ load: false, compile: "compile: tag=0 elapsed=5ms errors=2" }) }))).toMatch(/errors=1 on the region, 2 on the fat tree/);
     const three = [msg("QED64-D1 modules=9", 5, "information"), msg("expected error", 20, "error"), msg("one more", 21, "warning")];
     expect(reason(verdict(R, { ...F, log: log({ load: false, messages: three }) }))).toMatch(/2 messages on the region, 3 on the fat tree/);
@@ -745,7 +763,8 @@ describe("adopt-full.sh --stage against fakes", { timeout: 120_000 }, () => {
     expect(fetches[0].join(" ")).toContain("--only lean-core,mathlib-essential,mathlib-game-extra,mathlib-rest,lists");
     const probes = repo.calls("probe").map((a: string[]) => a.join(" "));
     expect(probes.filter((p: string) => p.includes("--via-mem") && p.includes(`--snap ${repo.FV}/snapshot/full.snap`) && p.includes(`--lib ${repo.FV}/lib-tree-slim`))).toHaveLength(1);
-    expect(probes.filter((p: string) => p.includes("--fresh-import") && p.includes(`--lib ${repo.FV}/lib-tree `))).toHaveLength(1);
+    expect(probes.filter((p: string) => p.includes(`--fresh-import --maximum-bytes 17179869184 --lib ${repo.FV}/lib-tree `))).toHaveLength(1); // a fresh import of the whole fat tree needs a 10 GiB heap, past the probe's 8 GiB
+    expect(probes.filter((p: string) => p.includes("--maximum-bytes"))).toHaveLength(1);
     expect(probes).toHaveLength(2);
     const residents = repo.calls("resident").map((a: string[]) => a.join(" "));
     expect(residents).toHaveLength(1);

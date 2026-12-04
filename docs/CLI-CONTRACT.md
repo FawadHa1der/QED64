@@ -410,8 +410,11 @@ So **new output must not contain** any of these substrings (case-sensitive):
 The rule covers help text and WARNINGs (`RESERVED_OUTPUT`, `reservedHit` in
 `cli.mjs`; the unit test checks every help text). It does not cover output
 that predates the contract and means exactly this, such as node-runner's
-`error: … not found` and `ABORT:`. It does not cover the registry dump
-`--print-specs` either. A WARNING echoes the flag the user typed verbatim.
+`error: … not found` and `ABORT:`. Nor does it cover the runtime's own text
+that a tool passes on: Lean's output through the runner, and the
+`  [lean:stdout]` / `  [lean:stderr]` tail of a `SNAPSHOT PROBE FAIL`. It does
+not cover the registry dump `--print-specs` either. A WARNING echoes the flag
+the user typed verbatim.
 
 ## The tools
 
@@ -717,6 +720,7 @@ usage: snapshot-probe.mjs (--snap <file> | --fresh-import --lib <tree>) (--probe
 | `--workspace <dir>` | — | Mounted at `/workspace`, the compile's cwd. Game probes need `.lake/gamedata`. |
 | `--dump-messages` | off | Echoes every line Lean prints on stdout as `[lean:stdout] <line>`. |
 | `--watchdog-ms <ms>` | `--budget-ms` + `120000` | The wall-clock limit of the run, kept by a worker thread (below). Past it the probe prints the `watchdog` line and SIGKILLs itself. `0`: no watchdog thread, as before the watchdog. Not a whole number: exit 2. |
+| `--maximum-bytes <bytes>` | `8589934592` | The wasm heap's maximum: a whole number of 64 KiB pages in bytes, from 268435456 (256 MiB, the heap it starts with) to 17179869184 (16 GiB, the runtime's declared maximum). Any other value: exit 2. The default, 8 GiB, holds every region, and a fresh import of a curated fat tree. `--fresh-import` loads every part of a module that the tree has, `.olean.private` too, so whole Mathlib's fat tree needs more (`adopt-full.sh` passes 16 GiB; HARDENING #100, Part 3). |
 
 - **Environment:** `QED64_LEAN_ARTIFACT`, `QED64_LIB_TREE` (the path rule),
   `QED64_PROFILE_INIT`.
@@ -787,8 +791,8 @@ a larger one.
 | Exit | Meaning |
 |---|---|
 | 0 | `SNAPSHOT PROBE PASS`. |
-| 1 | `SNAPSHOT PROBE FAIL`: the load failed, the probe has errors, or it blew the budget. Also a crash before the runtime started, such as an unreadable `--probe-file` or a missing `lean.js`. |
-| 2 | Usage: no snapshot source, or no probe; a `--watchdog-ms` that is not a whole number; or no `--artifact` / `--lib` and its variable unset (`no-path`). |
+| 1 | `SNAPSHOT PROBE FAIL`: the load failed, the probe has errors, or it blew the budget. Also a crash before the runtime started, such as an unreadable `--probe-file` or a missing `lean.js`. A compile that ended in an IO error (`compile: tag=1`, no Lean message: an import that ran out of heap) prints the runtime's own text in the tail, as `  [lean:stderr] …`. |
+| 2 | Usage: no snapshot source, or no probe; a `--watchdog-ms` that is not a whole number; a `--maximum-bytes` the runtime cannot have; or no `--artifact` / `--lib` and its variable unset (`no-path`). |
 | 3 | The wasm runtime aborted (the legacy overload). |
 | killed by SIGKILL | The watchdog fired (after its one `watchdog` line), or the caller killed the probe. |
 
@@ -819,6 +823,11 @@ the SIGKILL, so a watchdog kill leaves no hard link behind.
   probe under `/usr/bin/time -l` for its peak memory footprint (E1), which the
   watchdog leaves the probe's own (one process).
 - lean4game's `build-from-source.sh --verify-snapshots` (the installed package).
+- QED64's `pipeline/release/adopt-full.sh` (HARDENING #100, D1) runs it with
+  `--via-mem`, and with `--fresh-import --maximum-bytes`, both with
+  `--dump-messages`. `full-checks.mjs` parses `load:`, `compile:`,
+  `[lean:stdout]`, and for an arm that stopped the `SNAPSHOT PROBE FAIL` line
+  and the tail's `  [lean:stderr]` lines.
 
 ### supervised-run
 
@@ -1531,6 +1540,7 @@ output, as QED64's own gate did.
 | 5 | 2026-12-01 | HARDENING #99, **bake-snapshot `--maximum-bytes <bytes>`** writes the entry's `maximumBytes` page field (docs/SNAPSHOT-INDEX.md, docs/EMBEDDING.md §8 "Caps": the reservation ceiling of a session that loads the entry) right after `initialBytes`. The value must be a positive whole number of 64 KiB pages in bytes, at most 17179869184 (16 GiB, the runtime's declared maximum); anything else exits 2 before any side effect with one `bake-snapshot: refusing --maximum-bytes <json>: expected a positive whole number of 64 KiB pages in bytes, at most 17179869184 (16 GiB, the runtime's declared maximum)` line. `--entry-fields` now refuses the `maximumBytes` key (it goes through the flag, which validates it). No consumer passes either, and no served snapshot or index changes; QED64's whole-Mathlib entry is to pass `--maximum-bytes 8589934592` at its bake. | additive (a flag); a refusal (`--entry-fields` `maximumBytes`, exit 2; it narrows an input no consumer passes, checked 2026-12-01) |
 | 5 | 2026-12-01 | HARDENING #100, **bake-snapshot `--opt-in`** writes the entry's `optIn: true` page field (docs/SNAPSHOT-INDEX.md; docs/EMBEDDING.md §8 "Opt-in entries": a library the visitor chooses, never booted, widened to or downloaded by itself, and loaded only from the browser's storage) right after `maximumBytes`. It needs `--roots` and is refused for `--name init`: exit 2 before any side effect, with one line each, `bake-snapshot: refusing --opt-in for --name init: every session loads the base entry, so it cannot be opt-in` and `bake-snapshot: refusing --opt-in without --roots: an opt-in entry is chosen for the roots it serves`. `--entry-fields` now refuses the `optIn` key (it goes through the flag). No consumer passes either (grep of 2026-12-01 for `--opt-in` and `optIn`: lean4game wasm64-port 5a42976, the proof sheets' main, website-v4.34 and website-v4.35 branches, the showcase post-p12 591b3a2), and no served snapshot or index changes; QED64's whole-Mathlib entry passes `--opt-in` at its bake. | additive (a flag); a refusal (`--entry-fields` `optIn`, exit 2; it narrows an input no consumer passes) |
 | 5 | 2026-12-01 | HARDENING #100 (the adopt step of All of Mathlib), **olean-imports `--edges-out <file>`**: with `--audit`, every `import all` edge of the tree also goes to `<file>`, one `<importer>\t<imported>` line each, sorted by byte order, through a temp file and a rename. Stdout, the markers and exits 0 and 1 are unchanged; `--edges-out` with `--entries`, without a value, or in a directory that does not exist is a usage refusal (exit 2). No consumer passes it (grep of 2026-12-01 for `edges-out`, `adopt-full` and `full-checks`: lean4game wasm64-port 5a42976, the proof sheets' main ae7261a, website-v4.34 4aa54ce and website-v4.35 b9c90df, the showcase post-p12 591b3a2); QED64's new `pipeline/release/adopt-full.sh` does. Also new and tier 3, not shipped: `adopt-full.sh` and `full-checks.mjs` ("Tiers"). | additive (a flag, one written file); tier 3 (two internal scripts) |
+| 5 | 2026-12-03 | HARDENING #100 (the adopt step of All of Mathlib), **snapshot-probe `--maximum-bytes <bytes>`**: the wasm heap's maximum, 8589934592 (8 GiB) as before without it. The value must be a whole number of 64 KiB pages in bytes, from 268435456 to 17179869184; anything else exits 2 before any side effect, with one line and the usage line. A fresh import loads every part of a module that the tree has, `.olean.private` too, so a fresh import of whole Mathlib's fat tree does not fit in 8 GiB (it needs 10.0 GiB): `adopt-full.sh`'s differential stopped on `compile: tag=1 … errors=0` at its first real run. That line said nothing more, so a compile that ends in an IO error now also prints the runtime's own text (`  [lean:stderr] uncaught exception: …`, stderr, in the FAIL's tail, of a run that has already failed). No consumer passes the flag, and a run that passes or fails on Lean messages prints what it did. | additive (a flag; stderr text on one failure) |
 
 ## Open decisions
 

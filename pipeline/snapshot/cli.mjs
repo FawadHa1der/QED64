@@ -361,13 +361,14 @@ export const SPECS = {
       { name: "workspace", value: "<dir>", doc: "host dir mounted at /workspace, the compile's cwd (game probes need .lake/gamedata)" },
       { name: "dump-messages", doc: "echo every line Lean prints on stdout as `[lean:stdout] <line>`" },
       { name: "watchdog-ms", value: "<ms>", default: "--budget-ms + 120000", doc: "wall-clock limit of the run, kept by a worker thread: past it one watchdog FAIL line and the probe SIGKILLs itself (a hung lean_wasm_compile, kernel 0037 on); 0 for no watchdog" },
+      { name: "maximum-bytes", value: "<bytes>", default: "8589934592", doc: "the wasm heap's maximum: a whole number of 64 KiB pages in bytes, from 268435456 (256 MiB) to 17179869184 (16 GiB, the runtime's declared maximum); --fresh-import loads every part of a module the tree has (.olean.private too), so whole Mathlib's fat tree needs more than the default" },
     ],
     required: [["snap", "fresh-import"], ["probe-file", "probe"]],
     env: ["QED64_LEAN_ARTIFACT", "QED64_LIB_TREE", "QED64_PROFILE_INIT"],
     exits: {
       0: "SNAPSHOT PROBE PASS",
       1: "SNAPSHOT PROBE FAIL (load failed, the probe has errors or blew the budget), or a crash before the runtime started (an unreadable --probe-file, a missing lean.js)",
-      2: "usage: no snapshot source or no probe; a --watchdog-ms that is not a whole number; or no --artifact / --lib and its variable unset",
+      2: "usage: no snapshot source or no probe; a --watchdog-ms that is not a whole number; a --maximum-bytes the runtime cannot have; or no --artifact / --lib and its variable unset",
       3: "the wasm runtime aborted (legacy overload of class 3)",
     },
     markers: [

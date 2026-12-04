@@ -546,11 +546,14 @@ promoted there, `init.snap` of the init entry's size) and the umbrella that
 10. **D1**: one probe (the entry's header, a module-count line, then the
     bodies of `full-edges.lean` and `slim-stress.lean`) through
     `snapshot-probe --via-mem` on `full.snap` and `--fresh-import` of the fat
-    tree. The messages must be byte-identical, none on a header line, with an
-    error on each line the fixtures mark `-- expect: error` and on no other
+    tree, the latter in a 16 GiB heap (`--maximum-bytes`): an import loads
+    every part of a module that the tree has, `.olean.private` too, and needs
+    10.0 GiB. The messages must be byte-identical, none on a header line, with
+    an error on each line the fixtures mark `-- expect: error` and on no other
     line, and no unknown constant, identifier or namespace (a case that
     stopped elaborating fails alike on both arms). The region must hold the
-    receipt's module count.
+    receipt's module count. The drop's reason names an arm that stopped and
+    why; its whole output is in `full-d1-region.log` or `full-d1-fat.log`.
 11. **resident**: `resident-probe --snapshots init,full --mathlib` passes (the
     resident load of both regions).
 12. **candidate**: a clone of `--public` with the merged set promoted into it
@@ -602,9 +605,9 @@ the candidate it prints (docs/TESTING.md "All of Mathlib"), and
 now copies an index with `full`. Landing without it needs the user's OK: it is
 the kill switch.
 
-**Disk, time, memory** (estimates from Phase 0's sizes; this step's own run
-has not measured them yet). About 20 GB free under `work/`: release files 2.6
-GB, slim tree 3.1 GB, `full.snap` 2.2 GB, the staged copy and the candidate 1.3
+**Disk, time, memory** (measured at lean-v4.36.0-8143729, 2026-12-03, on an
+Apple M4 Max with 36 GB). About 20 GB free under `work/`: release files 2.5
+GB, slim tree 3.0 GB, `full.snap` 2.2 GB, the staged copy and the candidate 1.3
 GB, and the fat tree 8.3 GB while D1 runs. Each floor measures the volume its
 write lands on:
 - A re-run first removes the previous `$W/full` (about 9 GB after a stage,
@@ -626,8 +629,12 @@ write lands on:
 - `--promote` needs 2 GB on `--public`'s volume, where full's `.snapz` (about
   0.66 GB) lands.
 
-About 10-15 minutes, and a 10 GiB peak during the bake. The fat-tree unpack
-of mathlib-rest holds about 4.7 GB in memory.
+Under 3 minutes with the release on local disk (the bake 97 s, the fat tree
+and D1 37 s); from a URL, add the download. Two steps peak at about 10 GiB of
+memory: the bake (9.6 GiB, Phase 0's) and D1's fresh import (9.3 GiB). Each
+unpack of mathlib-essential or mathlib-rest, slim or fat, briefly holds the
+compressed and the raw pack twice: about 8.8 GiB by `unpack.mjs`'s code (not
+sampled).
 
 **Fills.** While `full` is served,
 `npm run -s fetch:artifacts -- --out <tree> --with-manifests` downloads

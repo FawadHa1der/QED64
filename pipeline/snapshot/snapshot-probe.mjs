@@ -93,6 +93,17 @@ if (!Number.isSafeInteger(watchdogMs) || watchdogMs < 0) {
   console.error(`usage: ${USAGE}`);
   process.exit(2);
 }
+// --maximum-bytes: the wasm heap's maximum. The default, 8 GiB, holds every region and a fresh import of a curated fat
+// tree. A fresh import loads every part of a module that the tree has, `.olean.private` too (the kernel's
+// readModuleDataPartsOfMod), so whole Mathlib's fat tree needs more (HARDENING #100, Part 3). At most what lean.wasm declares.
+const WASM_PAGE_BYTES = 65536, INITIAL_PAGES = 4096, RUNTIME_MAXIMUM_BYTES = 262144 * WASM_PAGE_BYTES;
+const maximumBytesArg = arg("maximum-bytes", null);
+const maximumBytes = maximumBytesArg === null ? 131072 * WASM_PAGE_BYTES : Number(maximumBytesArg);
+if (!Number.isSafeInteger(maximumBytes) || maximumBytes % WASM_PAGE_BYTES !== 0 || maximumBytes < INITIAL_PAGES * WASM_PAGE_BYTES || maximumBytes > RUNTIME_MAXIMUM_BYTES) {
+  console.error(`snapshot-probe: --maximum-bytes takes a whole number of 64 KiB pages in bytes, from ${INITIAL_PAGES * WASM_PAGE_BYTES} (256 MiB) to ${RUNTIME_MAXIMUM_BYTES} (16 GiB, the runtime's declared maximum) (got ${maximumBytesArg})`);
+  console.error(`usage: ${USAGE}`);
+  process.exit(2);
+}
 const watchdogDeadline = Date.now() + watchdogMs;
 const verdictCell = watchdogMs > 0 ? new Int32Array(new SharedArrayBuffer(4)) : null;
 /** Call before printing a verdict: returns when the verdict is this thread's, else waits for the watchdog's SIGKILL. */
@@ -167,12 +178,12 @@ process.argv[1] = "/bin/lean";
 // Provide the Memory64 ourselves (as the browser worker does) so --via-mem
 // can write snapshot bytes straight into the heap; the glue does not export
 // its own memory object.
-const sharedMem = new WebAssembly.Memory({ address: "i64", initial: 4096n, maximum: 131072n, shared: true });
+const sharedMem = new WebAssembly.Memory({ address: "i64", initial: BigInt(INITIAL_PAGES), maximum: BigInt(maximumBytes / WASM_PAGE_BYTES), shared: true });
 
 globalThis.Module = {
   noInitialRun: true,
   wasmMemory: sharedMem,
-  INITIAL_MEMORY: 268435456,
+  INITIAL_MEMORY: INITIAL_PAGES * WASM_PAGE_BYTES,
   locateFile: (f) => path.join(path.dirname(leanJs), f),
   mainScriptUrlOrBlob: leanJs,
   print: capture("stdout"),
@@ -295,6 +306,9 @@ globalThis.Module = {
       }
       console.log(`compile: tag=${ioTag(cr)} elapsed=${compileMs.toFixed(0)}ms errors=${errors.length}`);
       for (const e of errors.slice(0, 3)) console.error(`  error: ${String(e).slice(0, 120)}`);
+      // An IO error is no Lean message (a fresh import out of heap printed nothing but `tag=1`): the runtime prints its
+      // text on stderr, which the tail of a FAIL shows.
+      if (ioTag(cr) !== 0 && M._lean_io_result_show_error) M._lean_io_result_show_error(asPtr(cr));
       if (ioTag(cr) !== 0 || errors.length > 0) throw new Error("probe compile failed");
       if (compileMs > budgetMs) {
         throw new Error(

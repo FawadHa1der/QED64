@@ -103,6 +103,7 @@ FULL_INITIAL=3758096384
 FULL_MAXIMUM=8589934592
 FULL_LABEL="All of Mathlib (experimental)"
 FULL_MIN_PATCH=0050
+FAT_MAXIMUM=17179869184 # D1's fat arm: its import loads every part the tree has, .olean.private too, past the probe's 8 GiB (HARDENING #100, Part 3)
 FULL_START_GB=20; FULL_BAKE_GB=14; FULL_FAT_GB=11
 WATCH_MIB=${QED64_ADOPT_WATCH_MIB:-2048}; WATCH_S=${QED64_ADOPT_WATCH_S:-30}
 FREL="$FV/release"; FSLIM="$FV/lib-tree-slim"; FFAT="$FV/lib-tree"; FSNAP="$FV/snapshot"; FSTG="$FV/staging"; CAND="$FV/candidate"
@@ -237,7 +238,7 @@ adopt-full plan (--stage) for $ID: runtime $BID, Lean $LEANVER, kernel.patch $PA
   bake       env -u QED64_RUNNER node --stack-size=8192 pipeline/snapshot/bake-snapshot.mjs --artifact $W/artifact --work $FSNAP --out $FSTG/snapshots --name full --lib $FSLIM --reserve $FULL_RESERVE --probe \$'import QED64.Essential\nimport Mathlib' --roots $UROOTS --label '$FULL_LABEL' --initial-bytes $FULL_INITIAL --maximum-bytes $FULL_MAXIMUM --opt-in ($FSTG/snapshots starts as a copy of $CURATED)
   entry      the written entry read back: optIn true, maximumBytes $FULL_MAXIMUM, roots = mathlib's, more bytes than mathlib, raw <= 2.9e9, .snapz <= 0.9e9; the compactor headroom estimated at 37.45 B per object
   fat-tree   node $T/cli.mjs unpack --manifest … --out $FFAT for the same four packs, the umbrella; removed right after D1$([ $KEEP = 1 ] && echo " (kept: --keep)")
-  d1         node --stack-size=8192 pipeline/snapshot/snapshot-probe.mjs --via-mem --snap $FSNAP/full.snap --lib $FSLIM, and --fresh-import --lib $FFAT, both --dump-messages on $L/full-d1.lean: identical messages, errors only on the fixtures' \`-- expect: error\` lines, the receipt's module count
+  d1         node --stack-size=8192 pipeline/snapshot/snapshot-probe.mjs --via-mem --snap $FSNAP/full.snap --lib $FSLIM, and --fresh-import --maximum-bytes $FAT_MAXIMUM --lib $FFAT, both --dump-messages on $L/full-d1.lean: identical messages, errors only on the fixtures' \`-- expect: error\` lines, the receipt's module count
   resident   node --stack-size=8192 pipeline/snapshot/resident-probe.mjs --snapshots init,full --mathlib
   candidate  a clone of $PUB (from another volume, a copy: its floor counts $PUB's size) with $FSTG promoted into it: $CAND; overlays snapshots/full-alone and snapshots/full-plain (full without optIn)
   next       the lanes on the candidate (docs/TESTING.md "All of Mathlib"), then: pipeline/release/adopt-full.sh --promote --id $ID --digest $DIG --public $PUB
@@ -298,7 +299,7 @@ EOF
   local re fe
   watched "$L/full-d1-region.log" "${sp[@]}" --via-mem --lib "$FSLIM" --snap "$FSNAP/full.snap" --budget-ms 600000; re=$?
   [ "$WATCHDOG_FIRED" = 0 ] || drop "d1-region: stopped by the memory watchdog ($L/full-d1-region.log)"
-  watched "$L/full-d1-fat.log" "${sp[@]}" --fresh-import --lib "$FFAT" --budget-ms 1800000; fe=$?
+  watched "$L/full-d1-fat.log" "${sp[@]}" --fresh-import --maximum-bytes "$FAT_MAXIMUM" --lib "$FFAT" --budget-ms 1800000; fe=$?
   [ "$WATCHDOG_FIRED" = 0 ] || drop "d1-fat: stopped by the memory watchdog ($L/full-d1-fat.log)"
   if [ $KEEP = 0 ]; then rm -rf "$FFAT"; FAT_MADE=0; fi
   step d1 "${F[@]}" d1-verdict --probe "$L/full-d1.lean" --index "$FSTG/snapshots/index.json" --receipt "$FV/receipt.json" \

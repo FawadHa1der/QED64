@@ -276,10 +276,16 @@ export function d1Verdict({ probeText, imports, expectedModules, region, fat }) 
   for (const [arm, r] of [["region", region], ["fat-tree", fat]]) {
     if (r.exit !== 0 && r.exit !== 1) return no(`the ${arm} arm ended with exit ${r.exit} (${(r.log.trimEnd().split("\n").at(-1) ?? "").slice(0, 160)})`);
   }
-  if (!/^load: tag=0 scalar=0 elapsed=\d+ms$/m.test(region.log)) return no("the region arm did not load full.snap (no `load: tag=0 scalar=0` line)");
+  // why an arm stopped: the probe's FAIL line (node's error line when the probe itself crashed), then the runtime's own words
+  const cause = (log) => [/^(?:SNAPSHOT PROBE FAIL|\w*Error): .*/m.exec(log)?.[0] ?? log.trimEnd().split("\n").at(-1),
+    /^ {2}\[lean:stderr\] (.*(?:uncaught exception|INTERNAL PANIC|wasmLoadSnapshotMem failed): .*)/m.exec(log)?.[1]].filter(Boolean).join("; ").slice(0, 200);
+  if (!/^load: tag=0 scalar=0 elapsed=\d+ms$/m.test(region.log)) return no(`the region arm did not load full.snap: no \`load: tag=0 scalar=0\` line (${cause(region.log)})`);
   const compile = (log) => [...log.matchAll(/^compile: tag=(\d+) elapsed=(\d+)ms errors=(\d+)$/gm)];
   const rc = compile(region.log), fc = compile(fat.log);
-  if (rc.length !== 1 || fc.length !== 1 || rc[0][1] !== "0" || fc[0][1] !== "0") return no("an arm printed no single `compile: tag=0` line");
+  for (const [arm, r, c] of [["region", region, rc], ["fat-tree", fat, fc]]) {
+    if (c.length === 1 && c[0][1] === "0") continue;
+    return no(`the ${arm} arm printed no single \`compile: tag=0\` line (${cause(r.log)})`);
+  }
   if (rc[0][3] !== fc[0][3]) return no(`errors=${rc[0][3]} on the region, ${fc[0][3]} on the fat tree`);
   const messages = (log) => log.split("\n").filter((l) => l.startsWith("[lean:stdout] ")).map((l) => l.slice("[lean:stdout] ".length));
   const rm = messages(region.log), fm = messages(fat.log);
