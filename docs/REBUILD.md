@@ -667,7 +667,7 @@ tree.
   entry; docs/ARCHITECTURE.md's "Exactly two snapshots ship" becomes two plus
   the opt-in `full`; docs/PROVENANCE.md gains its rows; docs/SERVER-SLIM-REBAKE.md
   records the audit; DEPLOY's live checks name full's url and size;
-  HARDENING #100's gates get their numbers. Two more, true until then:
+  HARDENING #100's gates get their numbers. Three more, true until then:
   - README.md's `fetch:artifacts` figures ("about 1.6 GB", "the two
     snapshots, 352 MB", and "~1.6 GB" under "Build from source") and
     docs/TESTING.md's "~1.6 GB" ("A fresh clone") gain full's `.snapz`,
@@ -676,6 +676,9 @@ tree.
     initial commit under a 6 GiB cap" in the ResidentSession paragraph, and
     the load-bearing "boot 2 GiB initial / 6 GiB cap") gains the opt-in
     entry's own: 3.5 GiB under 8 GiB for a session that loads `full`.
+  - docs/HARDENING.md #99 ("What a visitor sees today") and docs/EMBEDDING.md
+    §12 (its `1.5.0` row and the stage2 core's) say that no such entry is
+    served yet. Name the landing there instead.
 - Relay to the widgets showcase (the user does). Its stock pair copies
   `public/snapshots/index.json` and every `.snapz` it names, so its next pin
   takes `full` with it. That costs about 0.66 GB more per pairing in its
