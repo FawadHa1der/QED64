@@ -32,7 +32,7 @@ every downstream artifact is a function of those, with two caveats:
 | The kernel commit to build | the record's `kernel.commit` (40 hex) and `kernel.patch`; `qed64.release/v1` `toolchain.kernel.commit` (docs/RELEASE-BUNDLE.md). `pipeline/toolchain/KERNEL-PIN` was retired in 2026-10 (plan B2c; it is in git history) | yes |
 | The base trees the snapshots were baked from | `embedding/base-tree.json` (`qed64.base-tree/v1`, §3 step 6), and the umbrella's bytes beside it, `embedding/umbrella/QED64/Essential.olean` (the files base-tree.json names; checked against it by `tests/unit/adopt-release.test.ts` and by every runtime-only adoption) | yes |
 | Patch series | the fork: `wasm64-build/PATCHES.md` on branch `qed64-wasm64` (a release names its level in `release.json` `kernel.patch`). QED64's old copy (`pipeline/toolchain/patches/`) was deleted in plan B1 (it is in git history); `pipeline/toolchain/PATCHES.md` is now a pointer to the fork | in the fork |
-| Build environment (emsdk 7.0.0 from lean-v4.36.0-e4ef493, kernel 0048, and 6.0.5 before it; cmake, ccache; the record's `docker` names the image: `qed64-toolchain:emsdk-7.0.0` on `emscripten/emsdk:7.0.0`) | `docker-wasm64/` in the kernel tree | yes (in the kernel repo) |
+| Build environment (emsdk 7.0.0 from lean-v4.36.0-e4ef493, kernel 0048, and 6.0.5 before it; cmake, ccache; the record's `docker` names the image: `qed64-toolchain:emsdk-7.0.0-0049` from kernel 0049 on, whose `pthread_create.c` is patched, and `qed64-toolchain:emsdk-7.0.0` at 0048, both on `emscripten/emsdk:7.0.0`) | `docker-wasm64/` in the kernel tree | yes (in the kernel repo) |
 | Source checkout | your clone of the fork at `release.json` `kernel.commit` | no |
 | Built compiler | the release's `runtime/` (fetched), or `wasm64-build/` output in your fork clone | no — build output |
 | Served artifacts | `public/runtime`, `public/profiles`, `public/snapshots` | no — content-addressed; manifests (the digest roots) ARE committed |
@@ -173,10 +173,14 @@ package or an earlier one fails that runtime, in S2 (`_lean_wasm_reset` and
 gate's node-runner also stops at `FS.filesystems`. The 0bf1fb2 gate lists
 the R10 flags, so `--gate` does not refuse it up front, and the failure
 comes at step 8, after the umbrella compile and the bakes. So install the
-release's tgz in a scratch dir and pass `--tools` (the 4.36.0-e4ef493 tools
-still pass the published emsdk 6.0.5 runtimes); adopt-release notes a
+release's tgz in a scratch dir and pass `--tools`; adopt-release notes a
 version difference and hints on a failed record fetch, and installs nothing
 itself.
+
+It holds the other way too. The 4.36.0-e4ef493 tools still pass the published
+emsdk 6.0.5 runtimes, but the 4.36.0-8143729 tools fail lean-v4.36.0-e4ef493,
+the release before it, on all three [0049] checks and the [0050] one, again
+only at step 8. To re-adopt an older release, pass its own tools as well.
 
 In order (`--dry-run` validates the inputs and prints exactly this plan,
 fetching and writing nothing):
@@ -658,7 +662,7 @@ tree.
   records the audit; DEPLOY's live checks name full's url and size;
   HARDENING #100's gates get their numbers. Two more, true until then:
   - README.md's `fetch:artifacts` figures ("about 1.6 GB", "the two
-    snapshots, 344 MB", and "~1.6 GB" under "Build from source") and
+    snapshots, 352 MB", and "~1.6 GB" under "Build from source") and
     docs/TESTING.md's "~1.6 GB" ("A fresh clone") gain full's `.snapz`,
     about 0.66 GB ("Fills" above), with the landed sizes.
   - docs/ARCHITECTURE.md's boot memory (the Memory step's commit, "a 2 GiB

@@ -2576,9 +2576,9 @@ reads them there, because `docs/history/` is not in the package's `files`.
 - **A thread created at the heap's cap ends the session (2026-12-01, worker
   tier; HARDENING #98):** at the wasm heap's cap, Emscripten's thread creation
   overwrote the start of memory, the runtime's native-symbol table included,
-  and reported success (every runtime so far). The session then wedged,
-  trapped, or went on checking with the table wiped. The worker now kills it
-  at once.
+  and reported success (every runtime before lean-v4.36.0-8143729). The
+  session then wedged, trapped, or went on checking with the table wiped. The
+  worker now kills it at once.
   - **What you see:** a death with reason `crash` and a cause of kind `oom`
     (`code: "crash"`). Its message is `out of memory: a new thread got no
     memory (pthread_ptr 0)`, or the tripwire's `out of memory: the runtime's
@@ -2598,9 +2598,9 @@ reads them there, because `docs/history/` is not in the package's `files`.
   - **The boot log** gains `[boot] thread guard: spawnThread wrapped;
     tripwire armed at N native-symbol table entries`. A glue the worker
     cannot wrap logs a `[boot] WARNING` instead.
-  - **On a runtime with the kernel's fix** (its next release) neither fires:
-    a thread created at the cap ends in Lean's "out of memory" panic, a death
-    with reason `exit` and code 1.
+  - **On a runtime with the kernel's fix** (lean-v4.36.0-8143729 on) neither
+    fires: a thread created at the cap ends in Lean's "out of memory" panic, a
+    death with reason `exit` and code 1.
   - **Two exits are no longer missed, on every runtime.** Lean exiting inside
     a compile or a snapshot load (its panic there) used to come back as a
     recoverable `COMPILE_CRASHED` or `SNAPSHOT_FAILED`. Now that reply is
@@ -2641,9 +2641,9 @@ reads them there, because `docs/history/` is not in the package's `files`.
     policy. Your `maximumBytes` stays the floor, raised only for a session
     that loads an entry declaring more.
   - **The stock page** serves no such entry yet, so every session's ceiling
-    is still 6 GiB. The whole-Mathlib entry ships later, baked from the
-    kernel's next runtime release with `--maximum-bytes 8589934592`, behind
-    its opt-in UI.
+    is still 6 GiB. The whole-Mathlib entry ships later, baked from
+    lean-v4.36.0-8143729 with `--maximum-bytes 8589934592`, behind its opt-in
+    UI.
   - `API_REVISION` and the worker `REVISION` are unchanged.
   - `EMBED_API_REVISION` → `1.5.0`.
 - **All of Mathlib: opt-in index entries
@@ -2719,3 +2719,36 @@ reads them there, because `docs/history/` is not in the package's `files`.
       `1.0.0`.
     - The test hatch is `0.2.0`: `library()` (§9).
   - `EMBED_API_REVISION` → `1.6.0`.
+- **The runtime moves to a stage2 core (2026-12-03, lean-v4.36.0-8143729,
+  runtime `wasm64-72345f402955b510`; kernel patches 0049 and 0050):** a
+  runtime change a consumer meets at its re-pin, with no API or worker-policy
+  change. Lean stays 4.36.0 and Mathlib `fc4f59e577`.
+  - **Pair by `runtime.buildId`, never by the Lean version.** This release and
+    lean-v4.36.0-e4ef493 both say Lean 4.36.0 with the same Mathlib, but every
+    core olean differs, and the pack-to-runtime rule compares the version
+    only. Rebake every snapshot of yours against this buildId, and recompile
+    every olean you built against e4ef493's packs or with its native64.
+  - **Rebuild a Lake workspace from clean**, or give `lake` a `LEAN_GITHASH` of
+    your own for this release. Both releases' native64 have an empty githash,
+    so Lake sees no change and replays the oleans built on the old core.
+  - **Core's exported definitions unfold as on stock Lean again** (HARDENING
+    #101). On e4ef493, the exported names of 454 of core's 2,584 modules
+    differed from stock's, so an `unfold` could leave a `match` where stock
+    reduces it. Re-run your own proofs: one adapted to e4ef493's goals can need
+    its stock form back. A definition whose body its `module` file keeps private
+    (`Nat.toDigits`) still stays closed in a plain file, as before.
+  - **A thread created at the heap's cap ends in Lean's out-of-memory panic**
+    (kernel 0049): a death with reason `exit`, code 1 and a cause of kind
+    `other` ("lean --worker exited with code 1"). On earlier runtimes the guard
+    of HARDENING #98 reports `crash` and kind `oom`, so code that looks for
+    `oom` no longer sees this case. Lean's own words, "INTERNAL PANIC: out of
+    memory", go to the session's log (`onLog`, stderr). Keep the guard for the
+    runtimes you still pin. A `spawnThread` wrapper of your own must not refuse
+    a spawn by returning 6 (EAGAIN): on this runtime that becomes the panic.
+  - **The download** is larger: QED64's two snapshots are 30.7 MB (init) and
+    321.5 MB (Mathlib), from 27.9 and 316.3 MB.
+  - **The whole of Mathlib** is in the release: a fourth pack, `mathlib-rest`,
+    completes lean-core, mathlib-essential and mathlib-game-extra. QED64 serves
+    nothing from it yet.
+  - `API_REVISION`, `EMBED_API_REVISION` and the worker `REVISION` are
+    unchanged.

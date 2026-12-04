@@ -2321,6 +2321,34 @@
         "zeroErrors": true
       },
       "rationale": "The browser twin of module-public-meta-def, run after another `module` buffer in the same session: 0042's review found a later file's `public meta def` failing once a first file's `meta` flags had stuck."
+    },
+    {
+      "name": "core-unfold-plain",
+      "category": "core-exports",
+      "source": "import Mathlib\nnamespace Float.Model.UnpackedFloat\ntheorem probe (spec : Format) (s : Sign) (m : Nat) (e : Int) (h : 0 < m) : pack spec (.finite s m e h) = pack spec (.finite s m e h) := by\n  unfold pack\n  trace_state\n  rfl\nend Float.Model.UnpackedFloat\n",
+      "expect": {
+        "panicFree": true,
+        "mustSucceed": true,
+        "containsMsgs": [
+          "⊢ (have actualMantissaBits"
+        ],
+        "budgetMs": 60000
+      },
+      "rationale": "Lean's core library keeps some equations only in a module's private part when the wrong compiler builds it. lean-v4.36.0-e4ef493's core was built by stage0: the exported names of 454 of its 2,584 modules differed from stock Lean's (6 still do, through the fork's own patches), so from its deploy on 2026-11-23 `unfold pack` left the `match` unreduced on the site, where stock shows `⊢ (have actualMantissaBits`. Kernel 0050 (lean-v4.36.0-8143729) ships a stage2 core, as upstream does. This is a plain file on the umbrella snapshot: the kernel's gate checks `module` files only, and the runtime imports every file at `.server`, which uses no module's private part, so plain files lost the names too."
+    },
+    {
+      "name": "core-unfold-module",
+      "category": "core-exports",
+      "source": "module\nimport Init.Data.OfScientific\npublic section\nnamespace Float.Model.UnpackedFloat\ntheorem probe (spec : Format) (s : Sign) (m : Nat) (e : Int) (h : 0 < m) : pack spec (.finite s m e h) = pack spec (.finite s m e h) := by\n  unfold pack\n  trace_state\n  rfl\nend Float.Model.UnpackedFloat\n",
+      "expect": {
+        "panicFree": true,
+        "mustSucceed": true,
+        "containsMsgs": [
+          "⊢ (have actualMantissaBits"
+        ],
+        "budgetMs": 60000
+      },
+      "rationale": "Lean's core library keeps some equations only in a module's private part when the wrong compiler builds it. lean-v4.36.0-e4ef493's core was built by stage0: the exported names of 454 of its 2,584 modules differed from stock Lean's (6 still do, through the fork's own patches), so from its deploy on 2026-11-23 `unfold pack` left the `match` unreduced on the site, where stock shows `⊢ (have actualMantissaBits`. Kernel 0050 (lean-v4.36.0-8143729) ships a stage2 core, as upstream does. This is the kernel gate's own [0050] file, on QED64's slim tree."
     }
   ]
 }

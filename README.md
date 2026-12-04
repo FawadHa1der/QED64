@@ -31,8 +31,8 @@ Live: **https://qed64.fawadworkaddress.workers.dev/**
 **To build or test it:**
 - macOS or Linux, **Node 24+** (Memory64 on by default) and npm.
 - Disk: `npm run fetch:artifacts` writes about 1.6 GB into `public/` (the
-  runtime, 110 MB; the two profile packs, 1.17 GB; the two snapshots,
-  344 MB). Adopting a release and rebaking needs 12 GB free under `work/`
+  runtime, 110 MB; the two profile packs, 1.16 GB; the two snapshots,
+  352 MB). Adopting a release and rebaking needs 12 GB free under `work/`
   (16 GB with `--fat-tree`), the floor `pipeline/release/adopt-release.sh`
   checks.
 

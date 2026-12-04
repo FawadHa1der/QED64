@@ -262,10 +262,10 @@ The kernel's `runtime-contract.mjs` checks the first four rows statically
 (K6, kernel side; its gate's `S6 K6` line cites them as rows 1-4, so a new
 row goes below them). Its `waitAsyncPolyfilled` check (the flag present and
 mutable) also covers the fifth (`EMBED-RUNTIME.md` §5), and S6's other line
-checks the last four (its `spawnThread` check, made for node-runner's thread
-count, holds the binding the guard wraps). QED64 checks the hook, message
-mode and the thread guard at every runtime change with two lanes
-(docs/REBUILD.md "Test before landing").
+checks the last four (its `spawnThread` check holds the binding the guard
+wraps, and names the guard from lean-v4.36.0-8143729's tools on). QED64
+checks the hook, message mode and the thread guard at every runtime change
+with two lanes (docs/REBUILD.md "Test before landing").
 
 ## Transport (resident; the page's only transport since 2026-09-04)
 

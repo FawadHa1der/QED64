@@ -136,7 +136,7 @@ messages, 6 lines each: the unused-variable linter on the `linarith` case,
 `#check`, the two `#eval`s, and `decide` stuck at `Nat.toDigits 10 123`. The
 last is the import level, not slim: a non-`@[expose]` body of a `module`
 file lives in its `.olean.private`, which an import at `.server` does not
-read from either tree (stock Lean imports a legacy file at `.private`; the
+use from either tree (stock Lean imports a legacy file at `.private`; the
 fork's wasm level is `.server` since kernel 0042, `.exported` before it). Repeat
 this audit at every Mathlib pin.
 
@@ -164,6 +164,20 @@ Differential half, on `work/slim-stress-436.lean`: the 4.35 file plus `cases'` a
 - The `cases'` and `induction'` proofs elaborate without a message on both sides.
 
 Repeat this audit at every Mathlib pin.
+
+## Audit at kernel 0050's stage2 core (Mathlib `fc4f59e`, v4.36.0), 2026-12-03 — slim ships
+
+Runtime `wasm64-72345f402955b510`: kernel patch 0050, Emscripten 7.0.0, imports still at the `.server` level. Mathlib and the served modules are those of the audit above. The core library is not: a stage2 core (HARDENING #101) changes every core olean, and with it what a core module keeps private, so the audit was repeated without a new pin.
+
+Static half:
+- 310 `import all` edges over 5,195 modules, 16 of them outside Init/Std/Lean/Lake: the list above, edge for edge.
+- The slim bake imported every umbrella module with zero errors.
+
+Differential half, on `tests/fixtures/slim-stress.lean`:
+- The slim snapshot (`--via-mem`) and a fresh import of the fat tree print byte-identical messages with `--dump-messages`, 5 each.
+- They are the audit above's 5, word for word. `decide` is still stuck at `Nat.toDigits 10 123`: that is the import level, not how the core was built.
+
+This audit compares slim with fat on one core, so it cannot see a core that differs from stock Lean's. e4ef493's did: its slim snapshot and a fresh import of its fat tree leave the same `match` after `unfold Float.Model.UnpackedFloat.pack`, where stock reduces it, because an import at `.server` uses nothing from a module's `.olean.private`, in either tree (2026-12-03). The battery's two `core-exports` cases hold the served core to stock's own goal.
 
 ## The whole-Mathlib entry (`full`, HARDENING #100)
 
