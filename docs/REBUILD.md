@@ -30,7 +30,7 @@ every downstream artifact is a function of those, with two caveats:
 |---|---|---|
 | The toolchain release QED64 serves and tests against | `toolchain/lean4-wasm64-release.json` (a byte copy of that release's `release.json`, schema `lean4-wasm64.release/v1`) | yes |
 | The kernel commit to build | the record's `kernel.commit` (40 hex) and `kernel.patch`; `qed64.release/v1` `toolchain.kernel.commit` (docs/RELEASE-BUNDLE.md). `pipeline/toolchain/KERNEL-PIN` was retired in 2026-10 (plan B2c; it is in git history) | yes |
-| The base trees the snapshots were baked from | `embedding/base-tree.json` (`qed64.base-tree/v1`, §3 step 6), and the umbrella's bytes beside it, `embedding/umbrella/QED64/Essential.olean` (the files base-tree.json names; checked against it by `tests/unit/adopt-release.test.ts` and by every runtime-only adoption) | yes |
+| The base trees the init and mathlib snapshots were baked from (`full`'s: docs/RELEASE-BUNDLE.md) | `embedding/base-tree.json` (`qed64.base-tree/v1`, §3 step 6), and the umbrella's bytes beside it, `embedding/umbrella/QED64/Essential.olean` (the files base-tree.json names; checked against it by `tests/unit/adopt-release.test.ts` and by every runtime-only adoption) | yes |
 | Patch series | the fork: `wasm64-build/PATCHES.md` on branch `qed64-wasm64` (a release names its level in `release.json` `kernel.patch`). QED64's old copy (`pipeline/toolchain/patches/`) was deleted in plan B1 (it is in git history); `pipeline/toolchain/PATCHES.md` is now a pointer to the fork | in the fork |
 | Build environment (emsdk 7.0.0 from lean-v4.36.0-e4ef493, kernel 0048, and 6.0.5 before it; cmake, ccache; the record's `docker` names the image: `qed64-toolchain:emsdk-7.0.0-0049` from kernel 0049 on, whose `pthread_create.c` is patched, and `qed64-toolchain:emsdk-7.0.0` at 0048, both on `emscripten/emsdk:7.0.0`) | `docker-wasm64/` in the kernel tree | yes (in the kernel repo) |
 | Source checkout | your clone of the fork at `release.json` `kernel.commit` | no |
@@ -641,7 +641,8 @@ sampled).
 `full.<d16>.snapz` too: about 0.66 GB more download and disk per isolated
 tree.
 
-**First landing** (the first commit that serves `full`), after the lanes:
+**First landing** (the first commit that serves `full`: done 2026-12-04. The list
+stays for `full`'s return after the kill switch), after the lanes:
 - The lanes are docs/TESTING.md's first-landing row, with the three runs
   HARDENING #99 names for the entry: a death near 8 GiB on `full-alone`,
   with the renderer sampled every 0.5 s through the relay's reboots; a
@@ -663,27 +664,21 @@ tree.
     after the gear, rather than the name, may mark a library in use at
     720 px or less; and whether a screen reader (NVDA, VoiceOver) must first
     be heard reading the dialog in Chromium and release Firefox.
-- Beside the printed steps: docs/SNAPSHOT-INDEX.md's served example gains the
-  entry; docs/ARCHITECTURE.md's "Exactly two snapshots ship" becomes two plus
-  the opt-in `full`; docs/PROVENANCE.md gains its rows; docs/SERVER-SLIM-REBAKE.md
-  records the audit; DEPLOY's live checks name full's url and size;
-  HARDENING #100's gates get their numbers. Three more, true until then:
-  - README.md's `fetch:artifacts` figures ("about 1.6 GB", "the two
-    snapshots, 352 MB", and "~1.6 GB" under "Build from source") and
-    docs/TESTING.md's "~1.6 GB" ("A fresh clone") gain full's `.snapz`,
-    about 0.66 GB ("Fills" above), with the landed sizes.
-  - docs/ARCHITECTURE.md's boot memory (the Memory step's commit, "a 2 GiB
-    initial commit under a 6 GiB cap" in the ResidentSession paragraph, and
-    the load-bearing "boot 2 GiB initial / 6 GiB cap") gains the opt-in
-    entry's own: 3.5 GiB under 8 GiB for a session that loads `full`.
-  - docs/HARDENING.md #99 ("What a visitor sees today") and docs/EMBEDDING.md
-    §12 (its `1.5.0` row and the stage2 core's) say that no such entry is
-    served yet. Name the landing there instead.
+- Beside the printed steps, the docs. The landing of 2026-12-04 changed:
+  docs/SNAPSHOT-INDEX.md's served example, docs/ARCHITECTURE.md (the snapshots
+  that ship, the boot memory of a session that loads `full`),
+  docs/PROVENANCE.md's rows, docs/SERVER-SLIM-REBAKE.md's audit, DEPLOY's live
+  checks and costs, README.md (the sizes, "All of Mathlib (opt-in)", and what
+  "Use QED64" says about it), the sizes in docs/TESTING.md and
+  docs/RELEASE-BUNDLE.md, HARDENING #99 and #100, and docs/EMBEDDING.md §6,
+  §6.1 (b), §8 ("Offer it in your own page") and §12.
+  At a return, redo what was changed back after the kill switch, with the new
+  pairing's digests and sizes.
 - Relay to the widgets showcase (the user does). Its stock pair copies
   `public/snapshots/index.json` and every `.snapz` it names, so its next pin
   takes `full` with it. That costs about 0.66 GB more per pairing in its
   uploads (copy-only, under its own prefix in `qed64-artifacts`, the bucket
-  QED64 uses, so against the same 10 GB free tier) and in each
+  QED64 uses, so it adds to the same bill) and in each
   `fetch-artifacts` bootstrap of such a pin. Its stock page then shows
   the All of Mathlib chip, where its visitors can store the 2.2 GB region.
   Its `--no-stock-snapshots` variant avoids the upload and the chip but

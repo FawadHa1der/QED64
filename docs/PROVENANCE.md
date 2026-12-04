@@ -34,11 +34,12 @@ own bakes against that runtime. Four tracked files hold the whole identity:
   chunk and transport part of the runtime and the packs, by sha256.
 - `public/snapshots/index.json`: every snapshot's digest and the `runtime`
   that baked it.
-- `embedding/base-tree.json` (`qed64.base-tree/v1`): the olean trees the
-  snapshots were baked from (per-tree pack ids, raw digests, the umbrella
-  module's bytes and the tree digests); the umbrella's bytes are committed
-  beside it, `embedding/umbrella/QED64/Essential.olean` (`a88d25c4…`,
-  410,432 B for this landing).
+- `embedding/base-tree.json` (`qed64.base-tree/v1`): the olean trees the init
+  and mathlib snapshots were baked from (per-tree pack ids, raw digests, the
+  umbrella module's bytes and the tree digests); the umbrella's bytes are
+  committed beside it, `embedding/umbrella/QED64/Essential.olean`
+  (`a88d25c4…`, 410,432 B for this landing). It has no tree for `full`:
+  docs/RELEASE-BUNDLE.md says which packs and umbrella files make that one.
 
 | Served from this landing on (lean-v4.36.0-8143729, adopted 2026-12-03) | Identity | Source |
 |---|---|---|
@@ -47,13 +48,13 @@ own bakes against that runtime. Four tracked files hold the whole identity:
 | **Runtime `wasm64-72345f402955b510`** | lean.js `19182aac…` (117,883 B, 1 chunk), lean.wasm `72345f40…` (109,425,315 B, 7 chunks) | the release's `runtime/`, byte-identical to the served chunks; the buildId is `wasm64-` + the first 16 hex of sha256(lean.wasm) |
 | `lean-core` (4.36.0) | pack release `lean-core-4.36.0-wasm64-72345f402955b510`, raw `b9eec027…` (385,193,976 B), 668 modules | the release's pack, cut from this release's build: 0050 changes every core olean |
 | `mathlib-essential` (4.36.0) | pack release `mathlib-essential-fc4f59e-wasm64-72345f402955b510`, raw `13c8ce7b…` (3,676,981,893 B), 4,526 modules | Mathlib `fc4f59e` (tag `v4.36.0`) and its Lake dependencies (Batteries `b4b25a3886`) plus the kernel's `Lean`/`Std`, built natively on that core; the same modules as at e4ef493 (the closure of its roots plus the 98 `deprecated_module` shims inside it) |
+| `mathlib-game-extra` and `mathlib-rest` (4.36.0) | pack releases `mathlib-game-extra-fc4f59e-wasm64-72345f402955b510`, raw `9943bd31…` (662,382,084 B), 746 modules, and `mathlib-rest-fc4f59e-wasm64-72345f402955b510`, raw `7a8f39e6…` (3,551,141,711 B), 5,605 modules | the release's packs, cut from the same build. With the two above they hold all of Mathlib. Only `full` is baked from them, and the site serves neither |
 | Snapshots | init `3ec8fc04…` (111,690,533 B raw, 30,684,538 B download), mathlib `901269dc…` (1,100,082,573 B raw, 321,500,402 B download) | slim bakes (no `*.olean.private`) against `wasm64-72345f402955b510` by `pipeline/release/adopt-release.sh` in packs-change mode (`--rebuild-umbrella`): init from the release's `lean-lib` tree, mathlib from lean-core + mathlib-essential with the `QED64.Essential` umbrella rebuilt for this release (one legacy `.olean` over all 4,526 essential modules, HARDENING #79; byte-identical to e4ef493's; `embedding/base-tree.json`); the slim audit was repeated on the new core (docs/SERVER-SLIM-REBAKE.md, "Audit at kernel 0050's stage2 core") |
+| Snapshot `full` (All of Mathlib, opt-in; served from 2026-12-04 on) | `744ccc4c…` (2,156,246,573 B raw, 663,547,735 B download) | a slim bake against the same runtime by `pipeline/release/adopt-full.sh` (docs/REBUILD.md §3c), from the four packs and the same `QED64.Essential` umbrella: the environment of `import QED64.Essential` and `import Mathlib`, 11,546 modules. A fresh import of the fat tree prints the same messages (docs/SERVER-SLIM-REBAKE.md, "The whole-Mathlib entry") |
 
 The release also carries `lean-lib` (the runtime's own `lib/lean`, 2,591
-modules, the tree the init snapshot is baked from), `mathlib-game-extra`
-(lean4game's) and `mathlib-rest` (the 5,605 modules that complete
-`import Mathlib`). The site serves none of the three; All of Mathlib is to be
-baked from the last two beside the served packs (HARDENING #100).
+modules, the tree the init snapshot is baked from), which the site does not
+serve. `mathlib-game-extra` is also lean4game's.
 
 Toolchain identity: Lean `4.36.0`, target `wasm64-unknown-emscripten`,
 `USE_GMP=OFF`, `USE_MIMALLOC=OFF` (Lean's own allocator; since kernel 0043
@@ -119,6 +120,17 @@ Before 2026-09-03, the runtimes were QED64's clean-room builds of
 Mathlib `de3a9cf` packs of that time. This file's git history before 2026-10
 lists them with their digests.
 
+## What All of Mathlib changed for users (2026-12-04)
+
+- **Nothing without a click.** Mathlib Essentials, the curated part, stays the
+  default, and no visitor downloads anything new by itself.
+- **A ⚙ button after "Copy link"** offers All of Mathlib: every one of the
+  8,712 modules of the same Mathlib (`fc4f59e`), where Essentials has 2,462. It is
+  marked experimental: a 664 MB download, 2.2 GB of browser storage, and 3.5 to
+  8 GiB of memory in its tab.
+- **Not changed:** import completion still lists Mathlib Essentials' modules, and
+  private windows cannot store the library.
+
 ## What the stage2 core changed for users (2026-12-03)
 
 The landing of lean-v4.36.0-8143729 serves the same Lean 4.36.0, Mathlib
@@ -138,7 +150,7 @@ it:
 - **Running out of memory** while Lean starts a thread now ends in Lean's own
   panic instead of the page's guard (HARDENING #98). The page still says that
   the checker crashed and is restarting; the panic's words are only in the
-  browser's console. No test session of the served library has reached that
+  browser's console. No test session of Mathlib Essentials has reached that
   point.
 - **Downloads** are a little larger: the snapshots are 30.7 MB (init) and
   321.5 MB (Mathlib) compressed, from 27.9 and 316.3 MB. A returning visitor

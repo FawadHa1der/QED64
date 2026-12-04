@@ -62,6 +62,34 @@ QED64's served index (`public/snapshots/index.json`, runtime
         "Plausible",
         "LeanSearchClient"
       ]
+    },
+    {
+      "name": "full",
+      "url": "/snapshots/full.744ccc4cbd4afee3.snapz",
+      "digest": "sha256:744ccc4cbd4afee3d8923ee4d03117710ab6bf87a4b899e033c3f6eafb449a71",
+      "bytes": 2156246573,
+      "transfer": 663547735,
+      "imports": [
+        "QED64.Essential",
+        "Mathlib"
+      ],
+      "runtime": "wasm64-72345f402955b510",
+      "roots": [
+        "Mathlib",
+        "Batteries",
+        "MIL",
+        "QED64",
+        "Lean",
+        "Std",
+        "Aesop",
+        "Qq",
+        "Plausible",
+        "LeanSearchClient"
+      ],
+      "label": "All of Mathlib (experimental)",
+      "initialBytes": 3758096384,
+      "maximumBytes": 8589934592,
+      "optIn": true
     }
   ]
 }

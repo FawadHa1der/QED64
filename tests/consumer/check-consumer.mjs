@@ -25,7 +25,8 @@
 //      await, so built under §6.1 step 2's build.target; the packed README.md's
 //      headless block, the ```ts block constructing `new LspRelay(`, must equal it),
 //      type-checked with the repo's
-//      tsc and built with the repo's vite (`vite build --config`), the built
+//      tsc (with recipe.ts, §8's "Offer it in your own page" block, also
+//      verbatim) and built with the repo's vite (`vite build --config`), the built
 //      page still carries the probe script (package.json `sideEffects` keeps
 //      client.ts's side-effect import), and the built worker answered one
 //      request; §6.1 step 3's staging script, also verbatim from the packed
@@ -258,8 +259,12 @@ if (!/^\s*build: \{ target: "es2022" \},/m.test(sec61)) fail('docs/EMBEDDING.md 
 }
 fs.writeFileSync(path.join(consumer, "snippet.ts"), snippet + "\n");
 ok(`docs/EMBEDDING.md §6.1 (a) extracted from the tarball: snippet.ts, ${snippet.split("\n").length} lines`);
+// §8's recipe for offering an opt-in library in a page, verbatim from the packed document too (type-checked below).
+const recipe = /\n```ts\n([\s\S]*?)\n```\n/.exec(doc.slice(doc.indexOf("**Offer it in your own page.**"), doc.indexOf("\n## 9. ")))?.[1];
+if (!recipe || !recipe.includes('from "qed64/embed"')) fail('docs/EMBEDDING.md §8 "Offer it in your own page": no ```ts block importing qed64/embed');
+fs.writeFileSync(path.join(consumer, "recipe.ts"), recipe + "\n");
 sh(process.execPath, [path.join(root, "node_modules/typescript/bin/tsc"), "-p", path.join(consumer, "tsconfig.json")], { cwd: consumer });
-ok("tsc -p the fixture: main.ts, headless.ts and snippet.ts (qed64/embed, TypeScript source) and worker.ts (qed64/edge, edge-worker.d.ts) type-check");
+ok("tsc -p the fixture: main.ts, headless.ts, snippet.ts and recipe.ts (qed64/embed, TypeScript source) and worker.ts (qed64/edge, edge-worker.d.ts) type-check");
 sh(process.execPath, [path.join(root, "node_modules/vite/bin/vite.js"), "build", "--config", path.join(consumer, "vite.config.mjs")], { cwd: consumer });
 const dist = path.join(consumer, "dist");
 const built = fs.readdirSync(dist, { recursive: true }).map(String).sort();

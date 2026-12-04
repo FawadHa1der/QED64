@@ -49,8 +49,9 @@ working tree, so the output is a pure function of the commit: the same bytes on
 any machine, with no network access and no artifact downloads. A shallow CI
 checkout is enough. Every digest and size comes from the tracked manifests,
 which are the same digest roots the browser verifies against. The current
-HEAD's manifest is about 30 KB, or 41 KB with the shell section (59 files,
-18 MB). It describes 87 origin objects and 1.65 GB on the wire.
+HEAD's manifest is about 30 KB, or 41 KB with the shell section (62 files,
+18 MB). It describes 87 origin objects and 2.29 GB on the wire, 0.66 GB of it
+All of Mathlib.
 
 | Key | Content |
 |---|---|
@@ -333,7 +334,10 @@ field records `optIn`, and the index's own digest covers it.
 
 `upload-artifacts.sh` uses `rclone copy`, never `sync`, so R2 only grows. Every
 promote leaves the previous runtime's chunks behind, and a version import also
-leaves its packs, about 1.6 GB per artifact set against the 10 GB free tier.
+leaves its packs. An artifact set is about 2.3 GB (with All of Mathlib), and
+about 5.1 GB in R2 with the rest of its toolchain release (the packs the site
+does not serve, and the native compiler). The bucket held 37.5 GB on
+2026-12-04, past the 10 GB free tier (docs/DEPLOY.md, the table at the top).
 With release manifests the live set has a definition: the union of all paths in
 the manifests of the releases that are still deployable. Any object in the
 bucket outside that union is garbage. The policy itself still has to be

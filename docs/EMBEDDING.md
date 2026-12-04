@@ -604,7 +604,21 @@ Notes for consumers:
   `--manifests <a QED64 checkout's public/ at your pin> --out <your
   publicDir> --with-manifests` to get QED64's own served set, verified, for
   §6.1 step 4. Without `--manifests` it refuses (exit 2) before writing
-  anything (docs/CLI-CONTRACT.md "fetch-artifacts").
+  anything (docs/CLI-CONTRACT.md "fetch-artifacts"). A `qed64/embed` page
+  reads no library pack: with `--only runtime,snapshots` it fetches 1.13 GB
+  instead of 2.29 GB.
+- **That set includes `full`, All of Mathlib: 664 MB to fetch and to host.**
+  Your page loads Mathlib Essentials and never `full`, unless you pass a
+  `choice` (§8, "Offer it in your own page"). If you don't offer it, leave it
+  out: delete its entry from that checkout's `public/snapshots/index.json`
+  (the first command under "The kill switch" in docs/DEPLOY.md, run at the
+  checkout's root).
+  - Do it before the fetch. Of the snapshots, the fetch then takes `init` and
+    `mathlib` alone, and writes an index of those two: 0.46 GB with the
+    runtime. It removes nothing, so delete a `snapshots/full.*.snapz` that an
+    earlier fetch left in your public directory.
+  - If you serve QED64's own page (§6.1 (b)), do it before `npm run
+    build:site` too: the build copies that index into `dist/`.
 - The page-API setup (`globalThis.qed64.api`, the `qed64:*` events, `#code=`,
   the buffer) lives only in site modules that are not in the package.
 
@@ -795,7 +809,9 @@ document, or one step before the loop opens, passes `files` /
   the artifacts above, and frame `/?embed=1` (§3). Drive it through
   `globalThis.qed64.api` (§2): `setDocument`, `settled`, the `boot`,
   `diagnostics` and `death` events. Same origin only in v1 (§1.5). This is
-  the widgets showcase's shape.
+  the widgets showcase's shape. The frame always loads Mathlib Essentials.
+  The same page at your `/`, without `?embed=1`, also offers All of Mathlib
+  while the index it was built with lists it (§6 says how to leave it out).
 - **Your own page with lean4monaco** (library tier). Boot exactly as in (a),
   then hand `relay.clientPort` to the language client instead of posting
   on it yourself. With lean4monaco, the `WorkerDirect` connection the stock
@@ -1307,7 +1323,9 @@ function prefetchRaw(entry, opts?: { onProgress?; signal?; silenceMs?; workerUrl
   window's OPFS in memory and caps one file there at 2000 MiB: a write that
   crosses the cap stores the part below it and answers a bogus count
   (4294967288) instead of an error. Such a window cannot cache a larger
-  region, so the Lean worker streams it.
+  region, so the Lean worker streams it. An opt-in entry is never streamed:
+  its download ends there, and the stock page says that the window refused to
+  store it.
 - **Silence or abort.**
   1. The worker is terminated.
   2. `<key>.raw.partial` is removed (never `.raw`). The terminated worker
@@ -1968,11 +1986,11 @@ header also names, say, `Aesop` never widens to it (the umbrella claims
 header). An index without `roots` therefore decides exactly as the editor's
 policy does; the unit tests pin this parity on the stock index and drive the
 page's self-widen (`frontend/src/self-widen.ts`) over the real relay.
-QED64's own index declares the stock entry's roots, these ten, from its next
-adoption on (`pipeline/release/adopt-release.sh` passes `bake-snapshot
---roots`, read from `LEGACY_UMBRELLA_ROOTS`; review D10); until then that
-entry relies on the fallback above, with the same verdicts. The roots are
-claims, not membership: the kernel's header verdict stays authoritative.
+QED64's own index declares these ten roots on `mathlib` (since 2026-11-15)
+and on `full`: `pipeline/release/adopt-release.sh` and `adopt-full.sh` pass
+`bake-snapshot --roots`, read from `LEGACY_UMBRELLA_ROOTS` (review D10). The
+roots are claims, not membership: the kernel's header verdict stays
+authoritative.
 
 **Opt-in entries (since `1.6.0`, HARDENING #100).** `optIn: true`, written
 only by `bake-snapshot --opt-in` (which needs `--roots` and refuses
@@ -2023,6 +2041,62 @@ Mathlib Essentials (the index's `mathlib`).
 - **Readers before `1.6.0`** ignore the key, and an opt-in entry looks
   ordinary to them. QED64 serves one only in a deploy whose shell reads it
   (docs/DEPLOY.md, "Opt-in entries").
+
+**Offer it in your own page.** QED64's served index already holds `full`, so
+nothing needs a bake. Your page remembers the visitor's choice, and at each
+load passes it on only if the download is complete in this browser (`npm run
+test:consumer` type-checks this block as written):
+
+```ts
+import { isRawCached, libraryView, makeEditorPolicy, prefetchRaw, removeRawRegion, type Qed64Artifacts } from "qed64/embed";
+
+const KEY = "my-page.library"; // a key of your own: the stock page owns qed64.*
+
+/** At each load, after installArtifacts and before the first session: the policy to give every ResidentSession. */
+export async function libraryPolicy(artifacts: Qed64Artifacts) {
+  const all = libraryView(artifacts.snapshots).offers[0] ?? null; // `full`, or null: this index offers nothing
+  const choice = all && localStorage.getItem(KEY) === all.name && (await isRawCached(all)) ? all.name : null;
+  return { all, choice, policy: makeEditorPolicy(artifacts.snapshots, choice) }; // choice null: Mathlib Essentials
+}
+type Offered = NonNullable<Awaited<ReturnType<typeof libraryPolicy>>["all"]>;
+
+/** The click on a button that names the download: `all.transfer` bytes, about 664 MB. */
+export async function useAllOfMathlib(all: Offered, show: (share: number) => void): Promise<string> {
+  const r = await prefetchRaw(all, {
+    optIn: true, onBusy: "wait", busyWaitMs: 3_600_000,
+    onProgress: ({ loaded, total }) => show(loaded / total),
+  });
+  if (r.status !== "cached" && r.status !== "done") return r.error?.message ?? r.status; // say so; nothing has changed
+  localStorage.setItem(KEY, all.name);
+  location.reload(); // the choice is the policy's, so it takes a new page
+  return r.status;
+}
+
+/** Back to Mathlib Essentials. `forget` also frees the 2.2 GB this browser stores. */
+export async function useMathlibEssentials(all: Offered, forget: boolean): Promise<void> {
+  localStorage.removeItem(KEY);
+  if (forget) await removeRawRegion(all); // only while no other tab of yours runs it
+  location.reload();
+}
+```
+
+- **Keep the `isRawCached` test.** A session never downloads an opt-in entry.
+  Without its region (the browser evicted it, or a new release changed its
+  digest) every boot ends with `SNAPSHOT_NOT_CACHED`, and so does each
+  reboot, until the relay halts. With the test, such a load boots Mathlib
+  Essentials, and your page can offer the download again. If a death in a
+  running page has that `cause.code`, reload: the test decides again.
+- **Say what it costs before the click:** the download, the 2.2 GB of
+  storage, and several GB of memory per tab (README, "All of Mathlib"). Run
+  it in one tab at a time.
+- **Clean up at each load.** `removeRawPartial(all)` removes what a reload or
+  a closed tab left of an unfinished download (§7.4). `sweepStaleRegions(index,
+  { retired })` removes the regions of earlier releases. `retired` is the
+  names your page has stored: the sweep otherwise keeps the region of an
+  entry you stop serving in every browser that stored it (§7.4). Call it only
+  when the served index is the one paired with your runtime.
+- **An opt-in library of your own** works the same way, once you bake it with
+  `--opt-in --roots …`. Give sessions the served index, never a view of it.
 
 ---
 
@@ -2566,10 +2640,11 @@ reads them there, because `docs/history/` is not in the package's `files`.
   the prefetch with `error` and a `storage` cause; before, the region was
   committed torn and then discarded without a word at every boot (§7.4).
   - **Where it shows:** Chromium keeps a private window's OPFS in memory and
-    caps one file at 2000 MiB. A larger region (none is served today: the
-    largest, the showcase's, is 1.26 GB) cannot be cached there, so
-    `prefetchRaw` resolves
-    `error` and the Lean worker streams it.
+    caps one file at 2000 MiB. A larger region cannot be cached there, so
+    `prefetchRaw` resolves `error` and the Lean worker streams it. None was
+    served at this change (the largest, the showcase's, was 1.26 GB). All of
+    Mathlib, 2.16 GB, is the first, from 2026-12-04 on (the last row), and
+    nothing streams an opt-in entry.
   - **The Lean worker** logs `[boot] raw cache discarded: …` when it discards
     a `.raw` of the wrong size.
   - **Consumers** get both at their next pin, with nothing to change: a
@@ -2643,10 +2718,9 @@ reads them there, because `docs/history/` is not in the package's `files`.
     `maximumBytesFor: (_h, s) => maximumBytesForEntries(index, s)` to your
     policy. Your `maximumBytes` stays the floor, raised only for a session
     that loads an entry declaring more.
-  - **The stock page** serves no such entry yet, so every session's ceiling
-    is still 6 GiB. The whole-Mathlib entry ships later, baked from
-    lean-v4.36.0-8143729 with `--maximum-bytes 8589934592`, behind its opt-in
-    UI.
+  - **The stock page** served no such entry at this change, so every
+    session's ceiling stayed 6 GiB. All of Mathlib (`full`) is the first, from
+    2026-12-04 on (the last row).
   - `API_REVISION` and the worker `REVISION` are unchanged.
   - `EMBED_API_REVISION` → `1.5.0`.
 - **All of Mathlib: opt-in index entries
@@ -2687,22 +2761,13 @@ reads them there, because `docs/history/` is not in the package's `files`.
     copies `public/snapshots/index.json` and every `.snapz` it names, so its
     next pin takes it too: about 0.66 GB more per pairing in its uploads
     and in each bootstrap of such a pin, and the All of Mathlib chip on its
-    stock page. To offer an opt-in library of your own:
-    - bake it with `--opt-in --roots …`;
-    - build the policy with `makeEditorPolicy(index, choice)` (or pass
-      `choice` to `chooseSnapshots` and `widenTarget`);
-    - download it only on a click, with `prefetchRaw(entry, { optIn: true })`;
-    - call `removeRawPartial(entry)` at each load: a download that a reload
-      or a closed tab cut short leaves its partial (§7.4);
-    - record each opt-in name you store, and at each load whose index is
-      the served one paired with your runtime, pass those names to
-      `sweepStaleRegions(index, { retired })`: the sweep keeps a name the
-      index no longer lists, so an entry you stop serving would otherwise
-      keep its region in every browser that stored it (§7.4);
-    - for a Remove control, call `removeRawRegion(entry)` only while no
-      other tab of yours runs the entry: it takes no lock, and a running
-      session's worker closed its handle after the boot read;
-    - give sessions the served index.
+    stock page. To offer All of Mathlib, or an opt-in library of your own, in
+    your own page: §8, "Offer it in your own page".
+    - A policy of your own passes `choice` to `chooseSnapshots` and
+      `widenTarget`.
+    - A Remove control calls `removeRawRegion(entry)` only while no other tab
+      of yours runs the entry: it takes no lock, and a running session's
+      worker closed its handle after the boot read.
   - A direct `loadSnapshotByName` of an opt-in entry needs a worker whose
     `capabilities().cachedOnlyLoads` is true.
   - `API_REVISION`, the worker `REVISION`, `PROTOCOL` and `CONTRACT_VERSION`
@@ -2755,7 +2820,24 @@ reads them there, because `docs/history/` is not in the package's `files`.
   - **The download** is larger: QED64's two snapshots are 30.7 MB (init) and
     321.5 MB (Mathlib), from 27.9 and 316.3 MB.
   - **The whole of Mathlib** is in the release: a fourth pack, `mathlib-rest`,
-    completes lean-core, mathlib-essential and mathlib-game-extra. QED64 serves
-    nothing from it yet.
+    completes lean-core, mathlib-essential and mathlib-game-extra. QED64 bakes
+    `full` from the four (the next row). The site serves neither
+    `mathlib-game-extra` nor `mathlib-rest`.
+  - `API_REVISION`, `EMBED_API_REVISION` and the worker `REVISION` are
+    unchanged.
+- **QED64 serves All of Mathlib (2026-12-04; HARDENING #100):** the served
+  index's third entry, `full`, is its first opt-in entry and its first with a
+  `maximumBytes`. Only the index changed: no API, worker or policy change.
+  - **The entry:** imports `QED64.Essential` and `Mathlib`, 2.16 GB raw,
+    0.66 GB to download, 3.5 GiB initial under 8 GiB. It is paired with
+    `wasm64-72345f402955b510`, as the other two are.
+  - **The stock page** now shows the gear chip after Copy link. An embed
+    (`?embed=1`) still boots the default library and offers no choice (§3).
+  - **A consumer that copies QED64's served index** takes `full` at its next
+    pin. With an embed API from `1.6.0` on, nothing loads or downloads it
+    without a click. An older one ignores `optIn` and treats `full` as an
+    ordinary entry (§8): leave it out of the copy (§6 says how), or re-pin the
+    library with it. docs/REBUILD.md §3c ("First landing") has what it costs.
+  - **A consumer with its own index** changes nothing.
   - `API_REVISION`, `EMBED_API_REVISION` and the worker `REVISION` are
     unchanged.

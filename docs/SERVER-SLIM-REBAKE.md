@@ -209,3 +209,13 @@ Phase 0 (fc4f59e on e4ef493 with stage2 oleans, a measurement): 340
 importers beyond curated. Two fresh imports printed identical messages, and so
 did the region with its scope. Record each Mathlib pin's numbers below, as for
 curated.
+
+**fc4f59e on lean-v4.36.0-8143729 (2026-12-03): `full` ships.**
+- Four packs, 11,545 modules: lean-core 668, mathlib-essential 4,526,
+  mathlib-game-extra 746 and mathlib-rest 5,605. With the umbrella, the region
+  holds 11,546.
+- 340 `import all` edges, 46 outside Init/Std/Lean/Lake. 17 importers are beyond
+  curated, with 30 of the edges, none of them in core: all listed, 8 with a
+  case. Phase 0 counted the same.
+- The region (`--via-mem`) and a fresh import of the fat tree print identical
+  messages, 12 each, with an error on the two marked lines and on no other.

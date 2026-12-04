@@ -30,11 +30,12 @@ Live: **https://qed64.fawadworkaddress.workers.dev/**
 
 **To build or test it:**
 - macOS or Linux, **Node 24+** (Memory64 on by default) and npm.
-- Disk: `npm run fetch:artifacts` writes about 1.6 GB into `public/` (the
-  runtime, 110 MB; the two profile packs, 1.16 GB; the two snapshots,
-  352 MB). Adopting a release and rebaking needs 12 GB free under `work/`
-  (16 GB with `--fat-tree`), the floor `pipeline/release/adopt-release.sh`
-  checks.
+- Disk: `npm run fetch:artifacts` writes about 2.3 GB into `public/` (the
+  runtime, 110 MB; the two profile packs, 1.16 GB; the three snapshots,
+  1.02 GB, of which All of Mathlib is 664 MB). Adopting a release and
+  rebaking needs 12 GB free under `work/` (16 GB with `--fat-tree`), the floor
+  `pipeline/release/adopt-release.sh` checks, and 20 GB more to bake All of
+  Mathlib (`pipeline/release/adopt-full.sh`).
 
 ## Which Mathlib
 
@@ -53,10 +54,10 @@ a note on the import line. While such an error stands under
 `import Mathlib`, the page shows "not all of Mathlib is here" beside the
 status pill; its version tooltip names the Mathlib commit.
 
-**All of Mathlib (opt-in).** When this site offers it, a ⚙ button after
-"Copy link" lets this browser switch to All of Mathlib: every module of the
-same Mathlib. It is large and labelled experimental. The dialog names the
-download (several hundred MB, and again after each Lean or runtime update),
+**All of Mathlib (opt-in).** A ⚙ button after "Copy link" lets this browser
+switch to All of Mathlib: every module of the same Mathlib. It is large and
+labelled experimental. The dialog names the download (several hundred MB, and
+again after each Lean or runtime update),
 the storage (over 2 GB in the browser) and the memory (several GB per tab,
 up to 8 GB during heavy work; 16 GB of RAM recommended; use one QED64 tab at
 a time). With it, every import sees all of Mathlib, so your own names can
@@ -66,9 +67,10 @@ and "Switch now" reloads the page and keeps your text. The same button
 switches back, keeping the download for a fast return, or removes it from
 this device. Private and Incognito windows can't store it. The "not all of
 Mathlib is here" note opens the same dialog. Import completion still lists
-Mathlib Essentials' modules. An embedded frame never offers the choice; your
-own page can, with the library API ([docs/EMBEDDING.md](docs/EMBEDDING.md) §8,
-"Opt-in entries").
+Mathlib Essentials' modules. A `?embed=1` frame always loads Mathlib
+Essentials and never offers the choice. Your own page can offer it with the
+library API ([docs/EMBEDDING.md](docs/EMBEDDING.md) §8, "Offer it in your own
+page").
 
 ## The browser's stack
 
@@ -114,6 +116,9 @@ and `/snapshots/` beside it. Then frame `/?embed=1`:
   the curated-Mathlib note, the splitter) and leaves
   persistence to you: listen for the `document` event and call
   `setDocument`.
+- **Library.** The frame always loads Mathlib Essentials. The plain page at
+  your `/` also offers All of Mathlib, which you then host too (664 MB).
+  [docs/EMBEDDING.md](docs/EMBEDDING.md) §6 says how to leave it out.
 - **Look.** The plain page follows the OS light or dark scheme, also when
   it changes; a `?embed=1` frame stays light. In a window or frame 720 px
   wide or less, it puts the InfoView below the editor. On the plain page,
@@ -155,13 +160,16 @@ COOP/COEP on your page, and in Vite `optimizeDeps: { exclude: ["qed64"] }`
 and `build: { target: "es2022" }` (the code below uses top-level `await`,
 which Vite's default target refuses). Second, the six workers that
 `embedding/closure.json` lists, copied to their `serveAs` paths before every
-build. Third, the artifacts at `/runtime/`, `/profiles/` and `/snapshots/` on
-your origin: the package does not ship the tracked manifests, so fetch
-QED64's served set with them from a QED64 checkout at your pin,
+build. Third, the artifacts at `/runtime/` and `/snapshots/` on your origin:
+the package does not ship the tracked manifests, so fetch QED64's served
+files with them from a QED64 checkout at your pin,
 `node node_modules/qed64/pipeline/release/fetch-artifacts.mjs --manifests
-<QED64 checkout>/public --out public --with-manifests` (EMBEDDING §6, §6.1
-step 4; without `--manifests` it refuses). Fourth, the code below. The
-workers step is a short `prebuild` script:
+<QED64 checkout>/public --out public --with-manifests --only
+runtime,snapshots` (EMBEDDING §6, §6.1 step 4; without `--manifests` it
+refuses). Your page loads Mathlib Essentials. The 1.13 GB this fetches
+includes All of Mathlib (664 MB), which only a page that offers the choice
+uses; EMBEDDING §6 says how to leave it out. Fourth, the code below.
+The workers step is a short `prebuild` script:
 
 ```js
 // scripts/stage-qed64-workers.mjs: run before every dev start and build
@@ -259,7 +267,7 @@ ways it differs from a hand-written worker.
 git clone https://github.com/FawadHa1der/QED64 && cd QED64
 npm ci                     # the root: library, pipeline, tests (and the pinned lean4-wasm64 package)
 npm --prefix frontend ci   # the page: lean4monaco, Vite
-npm run fetch:artifacts    # public/: runtime chunks, profile packs, snapshots (~1.6 GB), each sha256-verified
+npm run fetch:artifacts    # public/: runtime chunks, profile packs, snapshots (~2.3 GB), each sha256-verified
 npm run build:site         # dist/: the page and the two indexes it deploys with (writes dist/qed64-build.json last)
 npm run preview:prod       # http://localhost:5185, served by the live Worker's own code (infra/worker.js)
 ```
@@ -280,17 +288,21 @@ library packs) belongs to the Lean fork
 `qed64-wasm64`, `wasm64-build/`. QED64 consumes its releases. The release it
 serves is pinned in `toolchain/lean4-wasm64-release.json` (schema
 `lean4-wasm64.release/v1`). The fork's `lean4-wasm64` package is a
-devDependency, pinned by that release's tgz URL. The base trees the snapshots
-were baked from are recorded in `embedding/base-tree.json`. To rebuild the
-runtime itself, follow [docs/REBUILD.md](docs/REBUILD.md) §1 in the fork.
+devDependency, pinned by that release's tgz URL. The base trees init and
+Mathlib Essentials were baked from are recorded in `embedding/base-tree.json`.
+To rebuild the runtime itself, follow [docs/REBUILD.md](docs/REBUILD.md) §1 in
+the fork.
 [docs/PROVENANCE.md](docs/PROVENANCE.md) is the digest chain and how to
 verify it.
 
 **Adopting a new release.** `pipeline/release/adopt-release.sh --id <id>
 --digest sha256:<hex> --from <release URL> --public <isolated tree> …` does
-the whole adoption: fetch and verify, base trees, both snapshot bakes, staging,
-an isolated promote, and `base-tree.json`. `--dry-run` prints the plan and
-writes nothing ([docs/REBUILD.md](docs/REBUILD.md) §3).
+the adoption: fetch and verify, base trees, the bakes of init and Mathlib
+Essentials, staging, an isolated promote, and `base-tree.json`. `--dry-run`
+prints the plan and writes nothing ([docs/REBUILD.md](docs/REBUILD.md) §3). It
+never bakes All of Mathlib. While the site serves that library, run
+`pipeline/release/adopt-full.sh` for the new release before you land it:
+landing without it takes All of Mathlib off the site (REBUILD §3c).
 
 **Baking your own snapshots.** A snapshot is binary-paired: bake it with the
 exact runtime you serve. The bake reads a runtime directory (`bin/lean.wasm`)
@@ -317,10 +329,10 @@ baking your own, and give the other entries names the served index does not
 use: a plain load removes other digests of a served name from the browser's
 cache (HARDENING #95), so the next overlay visit would download them again.
 To replace the served
-pair itself, use `adopt-release.sh` above: it stages the runtime and both
-snapshots together. `npm run promote:staging` takes only such a complete
-staging (`runtime/runtime-manifest.json` and `chunks/`, and every snapshot of
-the pairing) and replaces the served index wholesale.
+snapshots themselves, use `adopt-release.sh` and `adopt-full.sh` above: they
+stage the runtime and every snapshot together. `npm run promote:staging` takes
+only such a complete staging (`runtime/runtime-manifest.json` and `chunks/`,
+and every snapshot of the pairing) and replaces the served index wholesale.
 Every pipeline tool, with its flags, exit codes and stable output lines, is in
 [docs/CLI-CONTRACT.md](docs/CLI-CONTRACT.md). The snapshot index's writer
 rules are [docs/SNAPSHOT-INDEX.md](docs/SNAPSHOT-INDEX.md).

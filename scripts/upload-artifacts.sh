@@ -1,7 +1,8 @@
 #!/bin/bash
 # Upload QED64's OWN served artifacts into the R2 bucket via the S3-compatible
 # API (rclone: wrangler's `r2 object put` caps single objects at ~300 MiB, and
-# mathlib.snapz is ~845 MB, so rclone does multipart uploads instead).
+# the largest .snapz, All of Mathlib's, is ~664 MB, so rclone does multipart
+# uploads instead).
 #
 # Decision 3 (docs/DEPLOY.md, "The toolchain release prefix"): the Lean
 # runtime and the library packs are the lean4-wasm64 release's, uploaded once

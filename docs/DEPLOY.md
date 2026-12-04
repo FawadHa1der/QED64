@@ -3,7 +3,8 @@
 QED64 is fully static — no server ever sees a proof — but it needs two
 things most free hosts cannot give: **cross-origin isolation headers**
 (COOP/COEP, or SharedArrayBuffer/Memory64 refuse to exist) and **files up
-to 845 MB with free egress** (a Mathlib user downloads ~2.2 GB once).
+to 664 MB with free egress** (a first visit downloads about 460 MB, and
+choosing All of Mathlib 0.66 GB more).
 GitHub Pages (100 MB/file, no headers), Cloudflare Pages (25 MiB/file) and
 Netlify/Vercel free bandwidth caps all fail one of these.
 
@@ -23,7 +24,7 @@ at the origin root.
 
 | | Free tier | We use |
 |---|---|---|
-| R2 storage | 10 GB, **zero egress fees** | 2.1 GB |
+| R2 storage | 10 GB, then $0.015 per GB-month (2026-12); **zero egress fees** | About 38 GB in the whole bucket (37.5 GB on 2026-12-04, before All of Mathlib's 0.7; `rclone size qed64-r2:qed64-artifacts`). The live pairing is 5.1 GB of it: the toolchain release 4.1 (packs 3.1, the native compiler 0.8, the runtime 0.1) and the snapshots 1.0. The rest is earlier releases and snapshots, which nothing removes, and other sites' files |
 | R2 reads | 10 M/month | ~100–200/visitor |
 | Workers requests | 100 k/day | ~100/install, ~5/revisit |
 
@@ -38,7 +39,10 @@ at the origin root.
    `lean4-wasm64/<release id>/`, uploaded by its owner (see "The toolchain
    release prefix" below); then run `scripts/upload-artifacts.sh`, which
    uploads QED64's snapshots (multipart); re-run only when they change.
-   The two indexes ship with the deploy ("Atomic deploys" below).
+   The two indexes ship with the deploy ("Atomic deploys" below). A site of
+   your own offers All of Mathlib as this one does. To run one without it,
+   delete its entry first (the first command under "The kill switch" below):
+   the upload and the build read the index.
 4. `scripts/deploy-app.sh` — builds the shell and `wrangler deploy`s it
    (see "The deploy script" below; `--dry-run` first if you want to see the
    build pass without deploying). A first deploy to a new origin sets
@@ -50,18 +54,18 @@ at the origin root.
 
 ## Continuous integration & deployment
 
-- `.github/workflows/ci.yml` — every push/PR: typecheck, 95 unit tests,
-  worker syntax. No artifacts needed; runs in under a minute.
+- `.github/workflows/ci.yml` — every push/PR: typecheck, the unit suite,
+  worker syntax. No artifacts needed; about two minutes.
 - `.github/workflows/deploy.yml` — pushes to `main` install both roots
   (`npm ci`, `npm ci --prefix frontend`), run the root typecheck and the
   unit suite, then run `scripts/deploy-app.sh`, the same script an operator
   runs by hand (needs the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
-  repo secrets). Artifact
-  changes stay a manual `scripts/upload-artifacts.sh` — they change only
-  when the toolchain is rebuilt or snapshots re-baked, which requires the
-  14-core local pipeline anyway (GitHub's free runners have neither the
-  cores nor the ~15 GB wasm heap the umbrella bake needs). So the upload
-  comes first and the push second; the script's guard (its step 6, below) makes
+  repo secrets). The live site changes about three minutes after the push.
+  Artifact changes stay a manual `scripts/upload-artifacts.sh`: they change
+  only when the toolchain is rebuilt or snapshots re-baked, which runs on the
+  owner's machine anyway (baking All of Mathlib peaks at about 10 GiB of
+  memory, docs/REBUILD.md §3c). So the upload comes first and the push second;
+  the script's guard (its step 6, below) makes
   the deploy refuse when a push names snapshots the live origin does not
   serve yet, and nothing deploys. Upload them, then start the workflow again
   ('Run workflow' on `main`).
@@ -488,11 +492,10 @@ is step 5 alone.
   must-revalidate`, `application/json`, COOP/COEP/CORP.
 - `curl -sI …<url>` for each entry of `public/snapshots/index.json` (its
   `url` field): 200, immutable, `content-length` = its `transfer`. For
-  lean-v4.36.0-8143729: `/snapshots/init.3ec8fc04a049e9aa.snapz` 30684538 and
-  `/snapshots/mathlib.901269dca32aefde.snapz` 321500402.
-- With All of Mathlib served, the same for `full`'s url: 200, immutable,
-  `content-length` = its `transfer`; and the page requests no `full.*.snapz`
-  until a visitor's click.
+  lean-v4.36.0-8143729: `/snapshots/init.3ec8fc04a049e9aa.snapz` 30684538,
+  `/snapshots/mathlib.901269dca32aefde.snapz` 321500402, and All of Mathlib's
+  `/snapshots/full.744ccc4cbd4afee3.snapz` 663547735.
+- The page requests no `full.*.snapz` until a visitor's click.
 - `curl -sI …/snapshots/x.0123456789abcdef.snapz`: 404 `no-store`.
 - `curl -sI …/runtime/chunks/x.part-000`: 404 `no-store`.
 - `curl -s -o /dev/null -w '%{http_code}\n' -r 0-9 …<the init entry's url>`: 206.
@@ -569,10 +572,13 @@ HARDENING #100; docs/REBUILD.md §3c).
   node -e 'const fs = require("fs"), f = "public/snapshots/index.json", i = JSON.parse(fs.readFileSync(f, "utf8")); i.snapshots = i.snapshots.filter((e) => !Object.hasOwn(e, "optIn")); fs.writeFileSync(f, JSON.stringify(i, null, 2))'
   npx vitest run --no-cache --configLoader runner tests/unit/served-index.test.ts && node pipeline/release/release-manifest.mjs --worktree > /dev/null
   ```
-  Then commit and push; no upload is needed. What visitors see is under
-  "Opt-in entries" above: a visitor who chose All of Mathlib boots curated with
-  the page's note, and each visitor who stored the region frees it at their
-  next plain load (the page's record of the regions it stored).
+  Run both at the root of a checkout of the commit that is live, then commit
+  and push; no upload is needed. The README and the docs that describe All of
+  Mathlib as served (docs/REBUILD.md §3c, "First landing", lists them) can
+  follow in a later commit: no test ties them to the index. What visitors see
+  is under "Opt-in entries" above: a visitor who chose All of Mathlib boots
+  curated with the page's note, and each visitor who stored the region frees it
+  at their next plain load (the page's record of the regions it stored).
   - Switch it off only by such a forward deploy. Never use `wrangler rollback`
     or a revert to a shell from before the feature: that shell keeps the
     regions until a later forward deploy.
@@ -588,13 +594,12 @@ HARDENING #100; docs/REBUILD.md §3c).
     target);
   - each visitor who chose All of Mathlib downloads about 0.66 GB again after
     each runtime update, after a click that names the size;
-  - each isolated-tree fill downloads it too (`fetch:artifacts`);
-  - not counted in that acceptance: a site that mirrors this index stores
-    its own copy of each pairing's `full`. The widgets showcase, in the same
-    bucket, adds about 0.66 GB per pairing under `qed64-showcase/`,
-    copy-only and never removed by QED64's R2 clean-up, and its copies
-    count against the same 10 GB free tier as QED64's (the table at the
-    top).
+  - not counted in that acceptance: each isolated-tree fill downloads it too
+    (`fetch:artifacts`), and a site that mirrors this index stores its own
+    copy of each pairing's `full`. The widgets showcase, in the same bucket,
+    adds about 0.66 GB per pairing under `qed64-showcase/`, copy-only and
+    never removed by QED64's R2 clean-up, and its copies add to the same
+    bucket's total (the table at the top).
 
 ## The toolchain release prefix (decision 3)
 

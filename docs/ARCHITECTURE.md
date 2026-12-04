@@ -36,7 +36,8 @@ One persistent Worker owns one Lean process for the whole session:
    downward from the 6 GiB cap (6 → 4 → 3 GiB; under 8 GB a device adds 2, and
    under 4 GB it starts at 4) so constrained machines still boot. An index
    entry may raise the cap for the sessions that load it (`maximumBytes`,
-   HARDENING #99: an 8 GiB entry probes 8 → 6 → 4 → 3 GiB). The module
+   HARDENING #99: an 8 GiB entry probes 8 → 6 → 4 → 3 GiB), as `full` does:
+   3.5 GiB initial under 8 GiB. The module
    was linked with a 16 GiB declared maximum, so any smaller imported maximum
    is type-compatible.
 4. **Library mounts** — none since D1 (2026-11): every environment is a
@@ -100,14 +101,19 @@ wasm64-36d7f415 as of 2026-11-02, costs 1.04 GiB), not that plus a
 JavaScript-heap duplicate. The MEMFS path remains as the fallback when the
 raw size is unknown.
 
-Exactly two snapshots ship:
+Three snapshots ship. Every session loads the first, and a Mathlib document's
+the second too. The third is a library the visitor chooses; such a session
+loads it in the second's place:
 
 - imports `[]` → the **init** snapshot, loaded right after boot so the first
   Init-only check is instant;
 - `["QED64.Essential"]` → the **mathlib umbrella** snapshot. `QED64.Essential`
   is a pipeline-generated module that imports the entire mathlib-essential
   profile (4,526 modules at Lean 4.36; 5,195 with Init and the umbrella); its
-  environment serves *every* Mathlib import combination.
+  environment serves every import combination of those modules;
+- `["QED64.Essential", "Mathlib"]` → **`full`**, All of Mathlib: the umbrella
+  and `import Mathlib`, 11,546 modules. It is an opt-in entry (below), so
+  nothing loads or downloads it without a click.
 
 **Covering, in the kernel.** Every loaded snapshot registers its environment
 under its normalized import key in the fork's one environment registry
@@ -116,8 +122,9 @@ a registered source). A header the user types is resolved *once, inside the
 FileWorker* (`setupImports`, see "Transport" below): an exact key hit serves
 that environment; otherwise the smallest registered environment whose import
 closure covers every named module serves the header **covered** — so after
-one umbrella load, every Mathlib buffer, whatever its imports, is served from
-the resident environment and rechecks in milliseconds. This is what makes
+one umbrella load, every buffer that imports only modules of that profile, in
+any combination, is served from the resident environment and rechecks in
+milliseconds. This is what makes
 arbitrary-import Mathlib editing fast: per-import-set snapshots cannot be
 pre-baked for headers users haven't written yet. (Before 2026-09-04 the page
 did this itself by rewriting the header text to `import QED64.Essential` —
@@ -466,7 +473,8 @@ region and the worker's `cachedOnlyLoads` are checked first (HARDENING
 machines; the policy can lower both, and `maximumBytesFor` can raise the
 cap for the snapshots a session loads: an index entry's `maximumBytes`,
 through `makeEditorPolicy(index, choice?)`, whose `choice` is the visitor's
-opt-in library (HARDENING #100), HARDENING #99), then load
+opt-in library (HARDENING #100), HARDENING #99; a session that loads `full`
+commits 3.5 GiB under an 8 GiB cap), then load
 `opts.snapshots ?? ["init", "mathlib"]` in order, and write the host's
 session files. It deliberately does **not** arm: the relay arms after its
 replay.
@@ -571,7 +579,8 @@ policy with it).
 
 Numbers that are load-bearing: ring 64 MiB (frames > 32 MiB refused);
 heartbeat 2 s, loss 6 s + 2 s probe; breaker 3 deaths / 120 s; reboot
-settle 1.5 s; boot 2 GiB initial / 6 GiB cap; measured on the served 0032
+settle 1.5 s; boot 2 GiB initial / 6 GiB cap (3.5 GiB / 8 GiB for a session
+that loads `full`); measured on the served 0032
 pairing: covered header switch 322 ms edit → ready, boot 12.5 s warm, kill
 → ready with all edits present in ~15 s (docs/RESIDENT-WORKER-PLAN.md).
 
