@@ -16,13 +16,15 @@ on:
   workflow_dispatch:
     inputs:
       release_id:
-        description: "Published lean4-wasm64 release ID (e.g. lean-v4.37.0-4da0c71)"
+        description: "Published lean4-wasm64 release ID (e.g. lean-v4.37.0-4da0c71; optional when test_r2_only=true)"
         type: string
-        required: true
+        required: false
+        default: ""
       release_digest:
-        description: "Release digest from release.json (sha256:...)"
+        description: "Release digest from release.json (sha256:...; optional when test_r2_only=true)"
         type: string
-        required: true
+        required: false
+        default: ""
       include_full:
         description: "Also stage, audit, bake, and promote All of Mathlib (full.snap)"
         type: boolean
@@ -31,6 +33,10 @@ on:
         description: "Upload baked .snapz snapshots to Cloudflare R2 (requires r2-release approval)"
         type: boolean
         default: true
+      test_r2_only:
+        description: "Read-only check of r2-release environment secrets (skips adoption, baking, and writes)"
+        type: boolean
+        default: false
       allow_served:
         description: "Pass --allow-served to adopt-release.sh (true if re-adopting or adding full to the current pairing)"
         type: boolean
@@ -48,12 +54,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: qed64-adopt-${{ inputs.release_id }}
+  group: qed64-adopt-${{ inputs.test_r2_only && 'test-r2' || inputs.release_id }}
   cancel-in-progress: false
 
 jobs:
   adopt-and-bake:
     name: Adopt release, bake snapshots, verify G0, and update PR
+    if: ${{ !inputs.test_r2_only }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 180
     permissions:
@@ -118,6 +125,10 @@ jobs:
           RELEASE_DIGEST: ${{ inputs.release_digest }}
         run: |
           set -euo pipefail
+          if [ -z "$RELEASE_ID" ] || [ -z "$RELEASE_DIGEST" ]; then
+            echo "error: release_id and release_digest are required when test_r2_only=false" >&2
+            exit 2
+          fi
           RELEASE_URL="https://github.com/FawadHa1der/lean4/releases/download/${RELEASE_ID}"
           TOOLS_WORK="${RUNNER_TEMP}/release-tools"
           rm -rf "$TOOLS_WORK"
@@ -362,12 +373,15 @@ jobs:
           git push -u origin "$BRANCH"
           PR_URL="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json url --jq '.[0].url // empty')"
           if [ -z "$PR_URL" ]; then
-            PR_URL="$(gh pr create \
+            if ! PR_URL="$(gh pr create \
               --repo "$GITHUB_REPOSITORY" \
               --base main \
               --head "$BRANCH" \
               --title "feat: adopt ${RELEASE_ID} snapshots (full=${INCLUDE_FULL})" \
-              --body "Automated adoption of \`${RELEASE_ID}\` via \`.github/workflows/adopt-release.yml\` (curated + \`include_full=${INCLUDE_FULL}\`).")"
+              --body "Automated adoption of \`${RELEASE_ID}\` via \`.github/workflows/adopt-release.yml\` (curated + \`include_full=${INCLUDE_FULL}\`)." 2>&1)"; then
+              echo "note: automatic PR creation skipped (GitHub Actions PR creation is disabled); open manually:"
+              PR_URL="https://github.com/${GITHUB_REPOSITORY}/pull/new/${BRANCH}"
+            fi
           fi
           {
             echo "## Adopted \`${RELEASE_ID}\`"
@@ -382,7 +396,7 @@ jobs:
   upload-r2:
     name: Upload baked snapshots to Cloudflare R2
     needs: [adopt-and-bake]
-    if: ${{ inputs.upload_r2 }}
+    if: ${{ !cancelled() && (inputs.test_r2_only || (inputs.upload_r2 && needs.adopt-and-bake.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: r2-release
@@ -390,22 +404,26 @@ jobs:
       contents: read
     steps:
       - name: Checkout adopted commit
+        if: ${{ !inputs.test_r2_only }}
         uses: actions/checkout@v4
         with:
           ref: ${{ needs.adopt-and-bake.outputs.head_sha }}
 
       - name: Setup Node.js 24
+        if: ${{ !inputs.test_r2_only }}
         uses: actions/setup-node@v4
         with:
           node-version: "24"
 
       - name: Download baked .snapz artifacts
+        if: ${{ !inputs.test_r2_only }}
         uses: actions/download-artifact@v4
         with:
           name: qed64-snapz-${{ inputs.release_id }}
           path: public/snapshots
 
       - name: Verify downloaded .snapz checksums against index.json
+        if: ${{ !inputs.test_r2_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -443,7 +461,36 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq rclone
 
+      - name: Verify r2-release secrets (read-only)
+        if: ${{ inputs.test_r2_only }}
+        shell: bash
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "error: missing r2-release environment secrets (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, CLOUDFLARE_ACCOUNT_ID)" >&2
+            exit 2
+          fi
+          rclone config create qed64-r2 s3 \
+            provider=Cloudflare \
+            access_key_id="$R2_ACCESS_KEY_ID" \
+            secret_access_key="$R2_SECRET_ACCESS_KEY" \
+            endpoint="https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com" \
+            acl=private >/dev/null
+          TOP="$(rclone lsf qed64-r2:qed64-artifacts/ --max-depth 1)"
+          echo "R2 read-only connectivity OK. Top-level prefixes in qed64-artifacts:"
+          printf '%s\n' "$TOP"
+          {
+            echo "## R2 Credentials Check Passed (read-only)"
+            echo ""
+            echo "Authenticated to \`qed64-artifacts\` via \`r2-release\` environment secrets."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload snapshots additively via scripts/upload-artifacts.sh
+        if: ${{ !inputs.test_r2_only }}
         shell: bash
         env:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
