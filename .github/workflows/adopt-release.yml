@@ -1,0 +1,471 @@
+# Adopt a published lean4-wasm64 release in QED64 on GitHub Actions:
+#   1. Runs adopt-release.sh (curated init + mathlib snapshots, umbrella rebuild,
+#      R10 adoption gate, fat-tree slim differential).
+#   2. Optionally runs adopt-full.sh --stage + --promote (All of Mathlib full.snap,
+#      D1 fat-vs-region differential, resident-probe) on the 16 GiB RAM runner.
+#   3. Updates tracked manifests/pins, runs full G0 checks (tsc, vitest, build:site,
+#      release-manifest, deploy-app --dry-run), and pushes/opens a PR.
+#   4. In an isolated job gated by the protected `r2-release` GitHub Environment,
+#      uploads the baked .snapz files additively via scripts/upload-artifacts.sh.
+#
+# Merging the resulting PR triggers .github/workflows/deploy.yml to deploy the
+# Workers shell + indexes atomically after deploy-guard verifies R2.
+name: adopt lean4-wasm64 release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: "Published lean4-wasm64 release ID (e.g. lean-v4.37.0-4da0c71)"
+        type: string
+        required: true
+      release_digest:
+        description: "Release digest from release.json (sha256:...)"
+        type: string
+        required: true
+      include_full:
+        description: "Also stage, audit, bake, and promote All of Mathlib (full.snap)"
+        type: boolean
+        default: true
+      upload_r2:
+        description: "Upload baked .snapz snapshots to Cloudflare R2 (requires r2-release approval)"
+        type: boolean
+        default: true
+      allow_served:
+        description: "Pass --allow-served to adopt-release.sh (true if re-adopting or adding full to the current pairing)"
+        type: boolean
+        default: false
+      target_branch:
+        description: "Branch to commit/push onto (blank = adopt/<release_id>; set an existing PR branch to update it)"
+        type: string
+        default: ""
+      runner:
+        description: "GitHub Actions runner label (ubuntu-latest is 4 vCPU / 16 GiB RAM free on public repos)"
+        type: string
+        default: ubuntu-latest
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qed64-adopt-${{ inputs.release_id }}
+  cancel-in-progress: false
+
+jobs:
+  adopt-and-bake:
+    name: Adopt release, bake snapshots, verify G0, and update PR
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 180
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      branch: ${{ steps.branch.outputs.branch }}
+      head_sha: ${{ steps.commit.outputs.head_sha }}
+      release_id: ${{ inputs.release_id }}
+    steps:
+      - name: Reclaim runner disk space and add swap headroom
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /usr/share/swift /opt/hostedtoolcache/CodeQL
+          docker system prune -af || true
+          TOTAL_MB="$(free -m | awk '/^Mem:/ {m=$2} /^Swap:/ {s=$2} END {print m+s}')"
+          if [ "$TOTAL_MB" -lt 22000 ]; then
+            echo "Adding 8 GiB swapfile for full.snap compaction and fat D1 headroom..."
+            sudo fallocate -l 8G /swapfile-qed64
+            sudo chmod 600 /swapfile-qed64
+            sudo mkswap /swapfile-qed64
+            sudo swapon /swapfile-qed64
+          fi
+          df -h /
+          free -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare target branch
+        id: branch
+        shell: bash
+        env:
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+          RELEASE_ID: ${{ inputs.release_id }}
+        run: |
+          set -euo pipefail
+          BRANCH="${TARGET_BRANCH:-adopt/${RELEASE_ID}}"
+          if git ls-remote --heads origin "$BRANCH" | grep -q "refs/heads/${BRANCH}"; then
+            git fetch origin "$BRANCH"
+            git checkout -B "$BRANCH" "origin/${BRANCH}"
+          else
+            git checkout -B "$BRANCH"
+          fi
+          echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
+          echo "Working on branch: ${BRANCH} (from $(git rev-parse --short HEAD))"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Fetch release record and tools tarball, and update package pins
+        id: tools
+        shell: bash
+        env:
+          RELEASE_ID: ${{ inputs.release_id }}
+          RELEASE_DIGEST: ${{ inputs.release_digest }}
+        run: |
+          set -euo pipefail
+          RELEASE_URL="https://github.com/FawadHa1der/lean4/releases/download/${RELEASE_ID}"
+          TOOLS_WORK="${RUNNER_TEMP}/release-tools"
+          rm -rf "$TOOLS_WORK"
+          mkdir -p "$TOOLS_WORK"
+
+          curl -fsSL "${RELEASE_URL}/release.json" -o "${TOOLS_WORK}/release.json"
+          node --input-type=module - "${TOOLS_WORK}/release.json" "$RELEASE_ID" "$RELEASE_DIGEST" <<'NODE'
+          import crypto from "node:crypto";
+          import fs from "node:fs";
+          const [recPath, wantId, wantDigest] = process.argv.slice(2);
+          const rec = JSON.parse(fs.readFileSync(recPath, "utf8"));
+          if (rec.id !== wantId) throw new Error(`release.json id ${rec.id} !== ${wantId}`);
+          const copy = { ...rec };
+          delete copy.digest;
+          const got = `sha256:${crypto.createHash("sha256").update(JSON.stringify(copy, null, 2) + "\n").digest("hex")}`;
+          if (rec.digest !== wantDigest || got !== wantDigest) {
+            throw new Error(`release.json digest mismatch: record=${rec.digest} computed=${got} want=${wantDigest}`);
+          }
+          console.log(`Verified release.json (${rec.id}, ${rec.digest}, tools=${rec.tools.tgz})`);
+          NODE
+
+          TGZ_NAME="$(jq -r '.tools.tgz' "${TOOLS_WORK}/release.json")"
+          TGZ_SHA256="$(jq -r '.tools.sha256' "${TOOLS_WORK}/release.json")"
+          TGZ_VERSION="$(jq -r '.tools.version' "${TOOLS_WORK}/release.json")"
+          TGZ_URL="${RELEASE_URL}/${TGZ_NAME}"
+
+          curl -fsSL "$TGZ_URL" -o "${TOOLS_WORK}/${TGZ_NAME}"
+          GOT_SHA256="$(sha256sum "${TOOLS_WORK}/${TGZ_NAME}" | awk '{print $1}')"
+          if [ "$GOT_SHA256" != "$TGZ_SHA256" ]; then
+            echo "error: ${TGZ_NAME} sha256 mismatch: got ${GOT_SHA256}, expected ${TGZ_SHA256}" >&2
+            exit 1
+          fi
+          TGZ_INTEGRITY="sha512-$(openssl dgst -sha512 -binary "${TOOLS_WORK}/${TGZ_NAME}" | openssl base64 -A)"
+          tar -xzf "${TOOLS_WORK}/${TGZ_NAME}" -C "$TOOLS_WORK"
+
+          # Pin package.json and package-lock.json to the published release tarball before npm ci.
+          node --input-type=module - "$TGZ_URL" "$TGZ_VERSION" "$TGZ_INTEGRITY" <<'NODE'
+          import fs from "node:fs";
+          const [url, version, integrity] = process.argv.slice(2);
+          const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          if (pkg.devDependencies?.["lean4-wasm64"] !== undefined) pkg.devDependencies["lean4-wasm64"] = url;
+          else if (pkg.dependencies?.["lean4-wasm64"] !== undefined) pkg.dependencies["lean4-wasm64"] = url;
+          else throw new Error("lean4-wasm64 not found in package.json");
+          fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+
+          const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+          if (lock.packages?.[""]?.devDependencies?.["lean4-wasm64"] !== undefined) {
+            lock.packages[""].devDependencies["lean4-wasm64"] = url;
+          }
+          if (lock.packages?.[""]?.dependencies?.["lean4-wasm64"] !== undefined) {
+            lock.packages[""].dependencies["lean4-wasm64"] = url;
+          }
+          const entry = lock.packages?.["node_modules/lean4-wasm64"];
+          if (!entry) throw new Error("node_modules/lean4-wasm64 not found in package-lock.json");
+          entry.version = version;
+          entry.resolved = url;
+          entry.integrity = integrity;
+          fs.writeFileSync("package-lock.json", JSON.stringify(lock, null, 2) + "\n");
+          NODE
+
+          echo "tools_dir=${TOOLS_WORK}/package" >> "$GITHUB_OUTPUT"
+          echo "release_url=${RELEASE_URL}" >> "$GITHUB_OUTPUT"
+
+      - name: Install root and frontend dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm --prefix frontend ci
+
+      - name: Adopt curated release and run R10 gate
+        id: adopt
+        shell: bash
+        env:
+          RELEASE_ID: ${{ inputs.release_id }}
+          RELEASE_DIGEST: ${{ inputs.release_digest }}
+          RELEASE_URL: ${{ steps.tools.outputs.release_url }}
+          TOOLS_DIR: ${{ steps.tools.outputs.tools_dir }}
+          ALLOW_SERVED: ${{ inputs.allow_served }}
+        run: |
+          set -euo pipefail
+          ISOLATED_PUB="${RUNNER_TEMP}/qed64-served-${RELEASE_ID}"
+          rm -rf "$ISOLATED_PUB"
+          REC_FILE="${RUNNER_TEMP}/release-tools/release.json"
+          RECORD_LINE="$(node pipeline/release/adopt-helper.mjs record \
+            --release "$REC_FILE" \
+            --id "$RELEASE_ID" \
+            --digest "$RELEASE_DIGEST" \
+            --served public \
+            --init-lib lean-lib \
+            --allow-served)"
+          IFS=$'\t' read -r _ _ REC_BID _ _ _ ADOPT_MODE _ <<< "$RECORD_LINE"
+          SERVED_BID="$(jq -r '.buildId // empty' public/runtime/runtime-manifest.json)"
+          echo "Detected adopt mode: ${ADOPT_MODE} (release buildId=${REC_BID}, branch served buildId=${SERVED_BID})"
+
+          ARGS=(
+            --id "$RELEASE_ID"
+            --digest "$RELEASE_DIGEST"
+            --from "$RELEASE_URL"
+            --public "$ISOLATED_PUB"
+            --tools "$TOOLS_DIR"
+            --fat-tree
+            --gate
+          )
+          if [ "$ADOPT_MODE" != "runtime-only" ]; then
+            ARGS+=(--rebuild-umbrella)
+          fi
+          if [ "$ALLOW_SERVED" = "true" ] || [ "$REC_BID" = "$SERVED_BID" ]; then
+            ARGS+=(--allow-served)
+          fi
+          bash pipeline/release/adopt-release.sh "${ARGS[@]}"
+          echo "isolated_pub=${ISOLATED_PUB}" >> "$GITHUB_OUTPUT"
+
+      - name: Stage, audit, bake, and promote All of Mathlib (full)
+        if: ${{ inputs.include_full }}
+        shell: bash
+        env:
+          RELEASE_ID: ${{ inputs.release_id }}
+          RELEASE_DIGEST: ${{ inputs.release_digest }}
+          RELEASE_URL: ${{ steps.tools.outputs.release_url }}
+          TOOLS_DIR: ${{ steps.tools.outputs.tools_dir }}
+          ISOLATED_PUB: ${{ steps.adopt.outputs.isolated_pub }}
+        run: |
+          set -euo pipefail
+          bash pipeline/release/adopt-full.sh --stage \
+            --id "$RELEASE_ID" \
+            --digest "$RELEASE_DIGEST" \
+            --from "$RELEASE_URL" \
+            --public "$ISOLATED_PUB" \
+            --tools "$TOOLS_DIR"
+          bash pipeline/release/adopt-full.sh --promote \
+            --id "$RELEASE_ID" \
+            --digest "$RELEASE_DIGEST" \
+            --public "$ISOLATED_PUB" \
+            --tools "$TOOLS_DIR"
+
+      - name: Land tracked manifests, umbrella, and release record
+        shell: bash
+        env:
+          RELEASE_ID: ${{ inputs.release_id }}
+          ISOLATED_PUB: ${{ steps.adopt.outputs.isolated_pub }}
+        run: |
+          set -euo pipefail
+          W="work/adopt/${RELEASE_ID}"
+          cp -f "${W}/release/release.json" toolchain/lean4-wasm64-release.json
+          cp -f "${W}/base-tree.json" embedding/base-tree.json
+          if [ -f "${W}/umbrella/QED64/Essential.olean" ]; then
+            mkdir -p embedding/umbrella/QED64
+            cp -f "${W}/umbrella/QED64/Essential.olean" embedding/umbrella/QED64/Essential.olean
+          fi
+          cp -f "${ISOLATED_PUB}/runtime/runtime-manifest.json" public/runtime/runtime-manifest.json
+          cp -f "${ISOLATED_PUB}/profiles/index.json" public/profiles/index.json
+          cp -f "${ISOLATED_PUB}/profiles/lean-core.manifest.json" public/profiles/lean-core.manifest.json
+          cp -f "${ISOLATED_PUB}/profiles/mathlib-essential.manifest.json" public/profiles/mathlib-essential.manifest.json
+          cp -f "${ISOLATED_PUB}/snapshots/index.json" public/snapshots/index.json
+
+          # Verify served isolated tree integrity before committing.
+          node pipeline/release/verify-release.mjs --public "$ISOLATED_PUB"
+
+      - name: Stage .snapz files for R2 upload job
+        shell: bash
+        env:
+          ISOLATED_PUB: ${{ steps.adopt.outputs.isolated_pub }}
+        run: |
+          set -euo pipefail
+          OUT="${RUNNER_TEMP}/snapz-upload"
+          rm -rf "$OUT"
+          mkdir -p "$OUT"
+          SNAPS="$(jq -r '.snapshots[].url | sub("^/snapshots/"; "")' public/snapshots/index.json)"
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            cp -f "${ISOLATED_PUB}/snapshots/${f}" "${OUT}/${f}"
+          done <<< "$SNAPS"
+          (cd "$OUT" && sha256sum ./*.snapz > SHA256SUMS)
+          ls -lh "$OUT"
+
+      - name: Commit updated manifests locally (required before release-manifest HEAD check)
+        id: commit
+        shell: bash
+        env:
+          RELEASE_ID: ${{ inputs.release_id }}
+          INCLUDE_FULL: ${{ inputs.include_full }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add \
+            toolchain/lean4-wasm64-release.json \
+            embedding/base-tree.json \
+            embedding/umbrella/QED64/Essential.olean \
+            public/runtime/runtime-manifest.json \
+            public/profiles/index.json \
+            public/profiles/lean-core.manifest.json \
+            public/profiles/mathlib-essential.manifest.json \
+            public/snapshots/index.json \
+            package.json \
+            package-lock.json
+          if ! git diff --cached --quiet; then
+            if [ "$INCLUDE_FULL" = "true" ]; then
+              MSG="chore: adopt ${RELEASE_ID} snapshots (curated + full)"
+            else
+              MSG="chore: adopt ${RELEASE_ID} snapshots (curated)"
+            fi
+            git commit -m "$MSG"
+          else
+            echo "No tracked manifest changes to commit"
+          fi
+          echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Run full G0 verification suite on committed HEAD
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx tsc --noEmit
+          npm run typecheck:site
+          npx vitest run tests/unit
+          node --check public/workers/lean.worker.js
+          node --check infra/worker.js
+          node --check infra/edge-worker.js
+          npm run build:site
+          node pipeline/release/release-manifest.mjs --commit HEAD --dist dist >/dev/null
+          QED64_DEPLOY_ORIGIN=none bash scripts/deploy-app.sh --dry-run
+
+      - name: Upload baked .snapz artifacts for R2 job
+        if: ${{ inputs.upload_r2 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: qed64-snapz-${{ inputs.release_id }}
+          path: ${{ runner.temp }}/snapz-upload
+          retention-days: 3
+          compression-level: 0
+
+      - name: Push branch and open or update PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ steps.branch.outputs.branch }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          INCLUDE_FULL: ${{ inputs.include_full }}
+        run: |
+          set -euo pipefail
+          git push -u origin "$BRANCH"
+          PR_URL="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json url --jq '.[0].url // empty')"
+          if [ -z "$PR_URL" ]; then
+            PR_URL="$(gh pr create \
+              --repo "$GITHUB_REPOSITORY" \
+              --base main \
+              --head "$BRANCH" \
+              --title "feat: adopt ${RELEASE_ID} snapshots (full=${INCLUDE_FULL})" \
+              --body "Automated adoption of \`${RELEASE_ID}\` via \`.github/workflows/adopt-release.yml\` (curated + \`include_full=${INCLUDE_FULL}\`).")"
+          fi
+          {
+            echo "## Adopted \`${RELEASE_ID}\`"
+            echo ""
+            echo "- **Branch:** \`${BRANCH}\`"
+            echo "- **Commit:** \`$(git rev-parse --short HEAD)\`"
+            echo "- **PR:** ${PR_URL}"
+            echo "- **Snapshots:**"
+            jq -r '.snapshots[] | "  - `\(.name)`: `\(.url)` (\(.bytes) B raw / \(.transfer) B transfer)"' public/snapshots/index.json
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  upload-r2:
+    name: Upload baked snapshots to Cloudflare R2
+    needs: [adopt-and-bake]
+    if: ${{ inputs.upload_r2 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: r2-release
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout adopted commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.adopt-and-bake.outputs.head_sha }}
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Download baked .snapz artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: qed64-snapz-${{ inputs.release_id }}
+          path: public/snapshots
+
+      - name: Verify downloaded .snapz checksums against index.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd public/snapshots && sha256sum -c SHA256SUMS)
+          rm -f public/snapshots/SHA256SUMS
+          node --input-type=module <<'NODE'
+          import crypto from "node:crypto";
+          import fs from "node:fs";
+          import path from "node:path";
+          import zlib from "node:zlib";
+          const idx = JSON.parse(fs.readFileSync("public/snapshots/index.json", "utf8"));
+          for (const s of idx.snapshots) {
+            const file = path.join("public/snapshots", s.url.replace(/^\/snapshots\//, ""));
+            const st = fs.statSync(file);
+            if (st.size !== s.transfer) {
+              throw new Error(`${file}: transfer size ${st.size} !== index ${s.transfer}`);
+            }
+            const h = crypto.createHash("sha256");
+            await new Promise((res, rej) => {
+              fs.createReadStream(file).pipe(zlib.createGunzip())
+                .on("data", (c) => h.update(c))
+                .on("end", res)
+                .on("error", rej);
+            });
+            const got = `sha256:${h.digest("hex")}`;
+            if (got !== s.digest) throw new Error(`${file}: raw digest ${got} !== index ${s.digest}`);
+            console.log(`Verified ${s.name}: ${file} (${st.size} B transfer, ${got})`);
+          }
+          NODE
+
+      - name: Install rclone
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rclone
+
+      - name: Upload snapshots additively via scripts/upload-artifacts.sh
+        shell: bash
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "error: missing r2-release environment secrets (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, CLOUDFLARE_ACCOUNT_ID)" >&2
+            exit 2
+          fi
+          rclone config create qed64-r2 s3 \
+            provider=Cloudflare \
+            access_key_id="$R2_ACCESS_KEY_ID" \
+            secret_access_key="$R2_SECRET_ACCESS_KEY" \
+            endpoint="https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com" \
+            acl=private >/dev/null
+          DRY_RUN=1 bash scripts/upload-artifacts.sh
+          bash scripts/upload-artifacts.sh
+          {
+            echo "## Uploaded Snapshots to Cloudflare R2"
+            echo ""
+            echo "All snapshots in \`public/snapshots/index.json\` are live in \`qed64-artifacts/snapshots/\`."
+            echo "Merge the PR to \`main\` to trigger \`.github/workflows/deploy.yml\` and go live on Cloudflare Workers."
+          } >> "$GITHUB_STEP_SUMMARY"
