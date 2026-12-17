@@ -150,9 +150,14 @@ jobs:
           console.log(`Verified release.json (${rec.id}, ${rec.digest}, tools=${rec.tools.tgz})`);
           NODE
 
-          TGZ_NAME="$(jq -r '.tools.tgz' "${TOOLS_WORK}/release.json")"
-          TGZ_SHA256="$(jq -r '.tools.sha256' "${TOOLS_WORK}/release.json")"
+          TGZ_PATH="$(jq -r '.tools.tgz' "${TOOLS_WORK}/release.json")"
+          TGZ_NAME="$(basename "$TGZ_PATH")"
+          TGZ_SHA256="$(jq -r --arg p "$TGZ_PATH" '.files[] | select(.path == $p) | .sha256' "${TOOLS_WORK}/release.json")"
           TGZ_VERSION="$(jq -r '.tools.version' "${TOOLS_WORK}/release.json")"
+          if [ -z "$TGZ_NAME" ] || [ -z "$TGZ_SHA256" ] || [ "$TGZ_SHA256" = "null" ]; then
+            echo "error: could not locate ${TGZ_PATH} sha256 in release.json files[]" >&2
+            exit 1
+          fi
           TGZ_URL="${RELEASE_URL}/${TGZ_NAME}"
 
           curl -fsSL "$TGZ_URL" -o "${TOOLS_WORK}/${TGZ_NAME}"
