@@ -206,9 +206,9 @@ const CHECK_FALLBACK_MS = 30000;
 const checkFallback = createCheckFallback(() => bootFinish(), CHECK_FALLBACK_MS);
 
 function bootFinish() {
+  pageApi.bootFinished();
   if (bootDone) return;
   bootDone = true;
-  pageApi.bootFinished();
   checkFallback.cancel();
   checklist.finish();
   renderStages();

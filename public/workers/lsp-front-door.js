@@ -50,8 +50,12 @@
         tokenTypes: [
           "keyword", "variable", "property", "function", "namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter",
           "enumMember", "event", "method", "macro", "modifier", "comment", "string", "number", "regexp", "operator", "decorator", "leanSorryLike",
+          "markupText", "markupHeading", "markupQuote", "markupList", "markupInlineCode", "markupCodeBlock", "markupUrl", "markupCrossReference",
         ],
-        tokenModifiers: ["declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification", "documentation", "defaultLibrary"],
+        tokenModifiers: [
+          "declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification", "documentation", "defaultLibrary",
+          "markupBold", "markupItalic", "markupSyntax",
+        ],
       },
       full: true,
       range: true,

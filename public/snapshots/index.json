@@ -3,23 +3,23 @@
   "snapshots": [
     {
       "name": "init",
-      "url": "/snapshots/init.3ec8fc04a049e9aa.snapz",
-      "digest": "sha256:3ec8fc04a049e9aab2d73c3547df3bf75deadd49aace90ccd3924de675c4f32f",
-      "bytes": 111690533,
-      "transfer": 30684538,
+      "url": "/snapshots/init.318450eb8ad20f62.snapz",
+      "digest": "sha256:318450eb8ad20f6237675dcc6f1fca4486b15241a693ceff6d53c3e3a7524501",
+      "bytes": 116317333,
+      "transfer": 31411549,
       "imports": [],
-      "runtime": "wasm64-72345f402955b510"
+      "runtime": "wasm64-6f18dd381cee78a1"
     },
     {
       "name": "mathlib",
-      "url": "/snapshots/mathlib.901269dca32aefde.snapz",
-      "digest": "sha256:901269dca32aefde6cfe36e5df959bf15e77c089b93bb372659a99441c6a2d70",
-      "bytes": 1100082573,
-      "transfer": 321500402,
+      "url": "/snapshots/mathlib.f1f589b766edf206.snapz",
+      "digest": "sha256:f1f589b766edf2061d2e376abb0aea412c61966c2b8728a6a90e25a964feb310",
+      "bytes": 1187736317,
+      "transfer": 326169327,
       "imports": [
         "QED64.Essential"
       ],
-      "runtime": "wasm64-72345f402955b510",
+      "runtime": "wasm64-6f18dd381cee78a1",
       "roots": [
         "Mathlib",
         "Batteries",
@@ -32,34 +32,6 @@
         "Plausible",
         "LeanSearchClient"
       ]
-    },
-    {
-      "name": "full",
-      "url": "/snapshots/full.744ccc4cbd4afee3.snapz",
-      "digest": "sha256:744ccc4cbd4afee3d8923ee4d03117710ab6bf87a4b899e033c3f6eafb449a71",
-      "bytes": 2156246573,
-      "transfer": 663547735,
-      "imports": [
-        "QED64.Essential",
-        "Mathlib"
-      ],
-      "runtime": "wasm64-72345f402955b510",
-      "roots": [
-        "Mathlib",
-        "Batteries",
-        "MIL",
-        "QED64",
-        "Lean",
-        "Std",
-        "Aesop",
-        "Qq",
-        "Plausible",
-        "LeanSearchClient"
-      ],
-      "label": "All of Mathlib (experimental)",
-      "initialBytes": 3758096384,
-      "maximumBytes": 8589934592,
-      "optIn": true
     }
   ]
 }

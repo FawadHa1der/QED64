@@ -1,8 +1,8 @@
 {
   "schema": "org.lean-browser64.runtime/v1",
-  "buildId": "wasm64-72345f402955b510",
-  "leanVersion": "4.36.0",
-  "sourceRevision": "qed64-wasm64@8143729e52 (upstream v4.36.0)",
+  "buildId": "wasm64-6f18dd381cee78a1",
+  "leanVersion": "4.37.0",
+  "sourceRevision": "qed64-wasm64@4da0c71f68 (upstream v4.37.0)",
   "target": "wasm64-unknown-emscripten",
   "pointerBits": 64,
   "memory": {
@@ -12,54 +12,54 @@
   },
   "files": {
     "lean.js": {
-      "bytes": 117883,
-      "sha256": "19182aac615ace17592da3707a4bc6d8a7db44a0ead24baf76be28b6d3e9d454",
+      "bytes": 149323,
+      "sha256": "bb684c65caf36332141e9782c0a46a20e416c000d852c07693eeceacbc8dfe46",
       "chunks": [
         {
-          "url": "/runtime/chunks/lean.js.19182aac615ace17592d.part-000",
-          "bytes": 117883,
-          "sha256": "19182aac615ace17592da3707a4bc6d8a7db44a0ead24baf76be28b6d3e9d454"
+          "url": "/runtime/chunks/lean.js.bb684c65caf36332141e.part-000",
+          "bytes": 149323,
+          "sha256": "bb684c65caf36332141e9782c0a46a20e416c000d852c07693eeceacbc8dfe46"
         }
       ]
     },
     "lean.wasm": {
-      "bytes": 109425315,
-      "sha256": "72345f402955b510e5cfa8e1b0c070271b5844504abbd43376b24baddfa190d6",
+      "bytes": 115718898,
+      "sha256": "6f18dd381cee78a1ff48655f51e967663bed5b2da1eb7c29929c31f6fb2a400e",
       "chunks": [
         {
-          "url": "/runtime/chunks/lean.wasm.44936343669e2128e31e.part-000",
+          "url": "/runtime/chunks/lean.wasm.c72f06babc256e10c5f5.part-000",
           "bytes": 16777216,
-          "sha256": "44936343669e2128e31e375cf701c0e6cfc41f5af9e3dd7649ec99cf9f4b2aac"
+          "sha256": "c72f06babc256e10c5f58553860fd51c253f402bc6c083d20f1895d1b9b6b57e"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.a5a839e77a91026a9b4c.part-001",
+          "url": "/runtime/chunks/lean.wasm.e5b200f9915fcdd4ecd9.part-001",
           "bytes": 16777216,
-          "sha256": "a5a839e77a91026a9b4c57bd00556bbbf8afd4fed9ac525c4bad8fd2aae461b1"
+          "sha256": "e5b200f9915fcdd4ecd9ceba95f5a4e981452faa0632603acc10e1b8fff90034"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.4df1cd7d277575f75cd0.part-002",
+          "url": "/runtime/chunks/lean.wasm.688b1d601eeb5486c082.part-002",
           "bytes": 16777216,
-          "sha256": "4df1cd7d277575f75cd0ebf1de0b3a871425edb745dfee3a19636559ae425899"
+          "sha256": "688b1d601eeb5486c08298119e6cebd4302343bc48fa4953609d05a72f37b8a7"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.c0ad0a7b6ebbde125482.part-003",
+          "url": "/runtime/chunks/lean.wasm.bbae67873d71f49664fb.part-003",
           "bytes": 16777216,
-          "sha256": "c0ad0a7b6ebbde125482c12eb90d0e695796a0201006991dae2225cecd86b225"
+          "sha256": "bbae67873d71f49664fb653180f9546b6058235d5ee037f25b3dd268041ce9b9"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.042e7d24861c0e7155cd.part-004",
+          "url": "/runtime/chunks/lean.wasm.8ad1bed61d7c004cd502.part-004",
           "bytes": 16777216,
-          "sha256": "042e7d24861c0e7155cdf009445cb611fd4f62227c829821a52848c48c0b4fe9"
+          "sha256": "8ad1bed61d7c004cd502feca41b36ea77d86c10d34d577620ebe3f4e53a8b68f"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.8899159839e4d831f739.part-005",
+          "url": "/runtime/chunks/lean.wasm.1d0d9cb3fcfca7903980.part-005",
           "bytes": 16777216,
-          "sha256": "8899159839e4d831f739f923d5059c0b73a0e3b1ce18fb7a0eeed5d525e060b3"
+          "sha256": "1d0d9cb3fcfca7903980e1f082b56df23057db86dcf5975ce68130fbf9895bd2"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.02b7811b8d4dd9dbb391.part-006",
-          "bytes": 8762019,
-          "sha256": "02b7811b8d4dd9dbb391781331e5a6399e8960c36695570a72f7da3f748dbd29"
+          "url": "/runtime/chunks/lean.wasm.e68ee7f39509edefffaf.part-006",
+          "bytes": 15055602,
+          "sha256": "e68ee7f39509edefffafafc7f5c0980fb9e309553c00434c2ca006f3a00102fc"
         }
       ]
     }

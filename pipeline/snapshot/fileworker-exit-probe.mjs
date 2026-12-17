@@ -116,7 +116,7 @@ const NULL_WINDOW_MS = 120_000; // trigger to death: the #eval's elaboration and
 const IDLE_MS = Number(arg("idle-ms", "20000"));
 const EDIT_AFTER_IDLE = has("edit-after-idle");
 const POST_DEATH_MS = Number(arg("post-death-ms", "5000"));
-const MIN_FREE_GB = Number(arg("min-free-gb", "14"));
+const MIN_FREE_GB = Number(arg("min-free-gb", process.env.QED64_MIN_FREE_GB ?? "14"));
 const WAIT_SLOT_S = Number(arg("wait-slot-s", "1800"));
 const JSON_OUT = arg("json", "") && path.resolve(process.cwd(), arg("json", ""));
 const artifactDir = path.resolve(arg("artifact", path.join(repoRoot, "pipeline/toolchain/work/build/stage1")));
@@ -170,10 +170,22 @@ const W1 = SCENARIO === "null-thread" ? w1FixOf() : null;
 // One heavy wasm process at a time: wait while a browser, a node-runner, or
 // another `node --stack-size=8192` probe runs, or reclaimable memory is low.
 function freeInactiveGB() {
-  const t = execFileSync("/usr/bin/vm_stat").toString();
-  const page = Number(/page size of (\d+) bytes/.exec(t)[1]);
-  const get = (k) => Number(new RegExp(`${k}:\\s+(\\d+)`).exec(t)?.[1] ?? 0);
-  return ((get("Pages free") + get("Pages inactive")) * page) / 1e9;
+  if (fs.existsSync("/usr/bin/vm_stat")) {
+    const t = execFileSync("/usr/bin/vm_stat").toString();
+    const page = Number(/page size of (\d+) bytes/.exec(t)[1]);
+    const get = (k) => Number(new RegExp(`${k}:\\s+(\\d+)`).exec(t)?.[1] ?? 0);
+    return ((get("Pages free") + get("Pages inactive")) * page) / 1e9;
+  }
+  if (fs.existsSync("/proc/meminfo")) {
+    const t = fs.readFileSync("/proc/meminfo", "utf8");
+    const avail = Number(/^MemAvailable:\s+(\d+)/m.exec(t)?.[1] ?? 0);
+    if (avail > 0) return (avail * 1024) / 1e9;
+    const free = Number(/^MemFree:\s+(\d+)/m.exec(t)?.[1] ?? 0);
+    const buffers = Number(/^Buffers:\s+(\d+)/m.exec(t)?.[1] ?? 0);
+    const cached = Number(/^Cached:\s+(\d+)/m.exec(t)?.[1] ?? 0);
+    return ((free + buffers + cached) * 1024) / 1e9;
+  }
+  return Infinity;
 }
 // This process and its ancestors are not peers: the shell that launched the
 // probe carries the same `node --stack-size=8192` in its command line.

@@ -115,8 +115,9 @@ const STALE_MESSAGE = /\ba deploy mixed versions\b|\b(?:Failed to fetch|error lo
  * relay pauses checking at once instead of rebooting into the same death. Its
  * kind stays `other` (the checker's own failure). */
 export const ENGINE_STACK_OVERFLOW = "ENGINE_STACK_OVERFLOW";
-/** The engines' words for it: Chrome/Safari, Firefox (lean.worker.js's error listener quotes them). */
-const STACK_MESSAGE = /Maximum call stack size exceeded|too much recursion/;
+/** The engines' words for it: Chrome/Safari, Firefox (lean.worker.js's error listener quotes them),
+ * and uncaught WebAssembly.Exception from C++ stack_space_exception on Elastic-Stack runtimes. */
+const STACK_MESSAGE = /Maximum call stack size exceeded|too much recursion|WebAssembly\.Exception/;
 
 /** The HTTP status a worker or page message names ("HTTP 404"), if any. */
 export function httpStatusOf(message: string): number | undefined {

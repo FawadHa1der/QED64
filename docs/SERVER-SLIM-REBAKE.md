@@ -179,6 +179,22 @@ Differential half, on `tests/fixtures/slim-stress.lean`:
 
 This audit compares slim with fat on one core, so it cannot see a core that differs from stock Lean's. e4ef493's did: its slim snapshot and a fresh import of its fat tree leave the same `match` after `unfold Float.Model.UnpackedFloat.pack`, where stock reduces it, because an import at `.server` uses nothing from a module's `.olean.private`, in either tree (2026-12-03). The battery's two `core-exports` cases hold the served core to stock's own goal.
 
+## Audit at Mathlib `b19a33d` (v4.37.0), 2026-12-16 — slim ships
+
+Runtime `wasm64-6f18dd381cee78a1`: kernel patch 0051, `lean-emscripten 7.0.3` (Profile A), stage2 core, imports at `.server`, `.olean` format v4 (`OLEAN_VERSION = 4`). The essential pack has 4,604 modules; the umbrella's closure is 5,283 modules, still one legacy `.olean` (`QED64/Essential.olean`, 417,640 B).
+
+Static half:
+- 303 `import all` edges over 5,283 modules, 16 outside Init/Std/Lean/Lake — all library-internal:
+  - `Batteries.Control.{AlternativeMonad,Lemmas}`, `Batteries.Linter.Simp` (renamed from `Batteries.Tactic.Lint.Simp`);
+  - `ImportGraph.{Lean.Syntax, Shake.DeclNeeds, Shake.EnvExtension}`;
+  - `Mathlib.{Data.Nat.Digits.Defs, Tactic.Cases, Tactic.ClickSuggestions.Apply, Tactic.FieldSimp.Discharger, Tactic.ToDual, Tactic.WLOG}`.
+- Each opens an Init or Lean module. The slim bake imported every umbrella module with zero errors (`init` 116.3 MB raw / 31.4 MB transfer; `mathlib` 1,187.7 MB raw / 326.2 MB transfer).
+
+Differential half, on `tests/fixtures/slim-stress.lean`:
+- The slim snapshot (`--via-mem`, 1,246 ms) and a fresh import of the fat tree (51,579 ms) print byte-identical messages with `--dump-messages`, 5 each (`EXACT_STDOUT_MATCH=YES`), matching v4.36.0's 5 messages.
+
+Repeat this audit at every Mathlib pin.
+
 ## The whole-Mathlib entry (`full`, HARDENING #100)
 
 `full` is baked from slim trees too: lean-core, mathlib-essential,
@@ -219,3 +235,16 @@ curated.
   case. Phase 0 counted the same.
 - The region (`--via-mem`) and a fresh import of the fat tree print identical
   messages, 12 each, with an error on the two marked lines and on no other.
+
+**b19a33d on lean-v4.37.0-4da0c71 (2026-12-16): receipt/audit/coverage pass; `full.snap` bake deferred to >=16 GiB RAM host.**
+- Four packs, 11,704 modules: lean-core 678, mathlib-essential 4,604,
+  mathlib-game-extra 772 and mathlib-rest 5,650 (`closure(Mathlib)` with Init
+  11,307, `Mathlib.*` 8,786). With the umbrella, the region holds 11,705.
+- 333 `import all` edges, 46 outside Init/Std/Lean/Lake. 17 importers are beyond
+  curated, with 30 of the edges, none of them in core: `Batteries.Data.Array.QSort`
+  replaces removed `Batteries.Data.Float.Lemmas`. All 17 are listed in
+  `tests/fixtures/full-edges.lean`, 9 with a case.
+- The `full.snap` compaction step loaded all 11,705 modules on the 7.8 GiB RAM
+  devbox before hitting Linux kernel OOM at 11.56 GiB total (`AnonPages + Swap`);
+  run `pipeline/release/adopt-full.sh --stage` + `--promote` on a >=16 GiB RAM
+  host (docs/DEPLOY.md) to stage and promote `full`.

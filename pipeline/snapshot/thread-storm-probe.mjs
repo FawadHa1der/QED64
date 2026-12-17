@@ -83,10 +83,18 @@ const log = (s) => console.log(`[storm +${((Date.now() - t0) / 1000).toFixed(1)}
 
 // ---------- host rules (shared 36 GB host) ----------
 function freeInactiveGB() {
-  const t = execFileSync("/usr/bin/vm_stat").toString();
-  const page = Number(/page size of (\d+) bytes/.exec(t)[1]);
-  const get = (k) => Number(new RegExp(`${k}:\\s+(\\d+)`).exec(t)?.[1] ?? 0);
-  return ((get("Pages free") + get("Pages inactive")) * page) / 1e9;
+  if (fs.existsSync("/usr/bin/vm_stat")) {
+    const t = execFileSync("/usr/bin/vm_stat").toString();
+    const page = Number(/page size of (\d+) bytes/.exec(t)[1]);
+    const get = (k) => Number(new RegExp(`${k}:\\s+(\\d+)`).exec(t)?.[1] ?? 0);
+    return ((get("Pages free") + get("Pages inactive")) * page) / 1e9;
+  }
+  if (fs.existsSync("/proc/meminfo")) {
+    const t = fs.readFileSync("/proc/meminfo", "utf8");
+    const avail = Number(/^MemAvailable:\s+(\d+)/m.exec(t)?.[1] ?? 0);
+    if (avail > 0) return (avail * 1024) / 1e9;
+  }
+  return Infinity;
 }
 const free0 = freeInactiveGB();
 if (free0 < MIN_FREE_GB) { console.error(`refusing: free+inactive ${free0.toFixed(1)} GB < ${MIN_FREE_GB} GB`); process.exit(3); }
