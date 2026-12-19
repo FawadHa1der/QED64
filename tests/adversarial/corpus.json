@@ -2051,25 +2051,9 @@
       "rationale": "A header served covered by a larger preloaded environment can collide with a name it declares. The note names the names, why, and the way out (rename). Nothing is offered or rebooted: \"Load exact imports\" was retired with the browser's library packs (D1, 2026-11); actionOffered false pins that no #action button comes back."
     },
     {
-      "name": "msg-deriving-fintype-4.34-default",
+      "name": "msg-deriving-fintype-default",
       "category": "goldens/message-output",
       "source": "import Mathlib.Tactic\n\ninductive Foo | a | b\n  deriving Fintype, DecidableEq\n\nexample : Fintype.card Foo = 2 := rfl\n",
-      "expect": {
-        "panicFree": true,
-        "budgetMs": 30000,
-        "mustError": true,
-        "mustSucceed": false,
-        "containsMsgs": [
-          "Tactic `rewrite` failed",
-          "nodup := "
-        ]
-      },
-      "rationale": "Lean 4.34 turned backward.isDefEq.respectTransparency on by default and Mathlib v4.34.0's Fintype deriving handler was not adapted (Mathlib's own MathlibTest/DeriveFintype.lean wraps every enum derive in the option). Without the option the derive fails at the handler's `rw [Finset.mem_mk]` — reproduced on the served wasm64-36a96239e08fd2e0 pairing at 4:11 and natively by the kernel session. Pinned so the next library bump notices when upstream fixes the handler (this case will then FAIL and should be retired together with its twin). Still failing at Lean 4.36.0 / Mathlib fc4f59e (lean-v4.36.0-e4ef493, checked 2026-11-20): the handler fails at the same `rw [Finset.mem_mk]`, but 4.36 prints the Finset as a structure instance, `?m ∈ { val := ?m, nodup := ?m }`, so the second fragment is `nodup := ` instead of `Finset`. The fix has not landed, so the case stays."
-    },
-    {
-      "name": "msg-deriving-fintype-4.34-workaround",
-      "category": "goldens/message-output",
-      "source": "import Mathlib.Tactic\n\nset_option backward.isDefEq.respectTransparency false in\ninductive Foo | a | b\n  deriving Fintype, DecidableEq\n\nexample : Fintype.card Foo = 2 := rfl\n",
       "expect": {
         "panicFree": true,
         "budgetMs": 30000,
@@ -2077,7 +2061,7 @@
         "mustSucceed": true,
         "containsMsgs": []
       },
-      "rationale": "The documented workaround (docs/PROVENANCE.md, 'What Lean 4.34.0 changed for users'): the same derive under `set_option backward.isDefEq.respectTransparency false in` compiles clean and `Fintype.card Foo = 2 := rfl` closes — the environment carries the derive handler and the instances users rely on."
+      "rationale": "In Lean 4.34–4.36 Mathlib's Fintype deriving handler failed under default backward.isDefEq.respectTransparency and required `set_option backward.isDefEq.respectTransparency false in`. Mathlib v4.37.0 (b19a33d) fixed the handler, so the plain derive compiles cleanly with zero errors and `Fintype.card Foo = 2 := rfl` closes; the v4.34 workaround twin is retired."
     },
     {
       "name": "env-legacy-file-is-not-a-module",

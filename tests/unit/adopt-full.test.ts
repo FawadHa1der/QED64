@@ -497,15 +497,15 @@ describe("full-checks.mjs: the decisions", () => {
     expect(coverage({ edgesTsv: "", beyondCurated, fixtureText: "-- importer: Mathlib.R\n" })).toEqual({ edges: 0, edgesBeyond: 0, importers: [], core: [], withCase: 0, missing: [], stale: ["Mathlib.R"] });
   });
 
-  test("4b: the committed fixture lists 17 importers, 8 with a case: the other 9, marked (no case: …), are Phase 0's that no case reaches", () => {
+  test("4b: the committed fixture lists 17 importers, 9 with a case: the other 8, marked (no case: …), open Init/Std/Lean or BinaryHeap.Basic only", () => {
     const text = fs.readFileSync(path.join(root, "tests/fixtures/full-edges.lean"), "utf8");
     const listed = [...text.matchAll(/^-- importer: (\S+)/gm)].map((m) => m[1]!);
     const edgesTsv = listed.map((m) => `${m}\tInit.Prelude\n`).join("");
     expect(listed).toHaveLength(17);
-    expect(coverage({ edgesTsv, beyondCurated: listed, fixtureText: text })).toMatchObject({ edges: 17, missing: [], stale: [], core: [], withCase: 8 });
+    expect(coverage({ edgesTsv, beyondCurated: listed, fixtureText: text })).toMatchObject({ edges: 17, missing: [], stale: [], core: [], withCase: 9 });
     expect([...text.matchAll(/^-- importer: (\S+) \(no case: [^)]+\)$/gm)].map((m) => m[1])).toEqual([
       "Batteries.Control.LawfulMonadState", "Batteries.Control.OptionT", "Batteries.Data.BinaryHeap.WF", "Batteries.Data.ByteSlice",
-      "Batteries.Data.Float.Lemmas", "Batteries.Lean.EStateM", "Batteries.Lean.LawfulMonad", "Batteries.Lean.LawfulMonadLift", "Batteries.Lean.Meta.Simp",
+      "Batteries.Lean.EStateM", "Batteries.Lean.LawfulMonad", "Batteries.Lean.LawfulMonadLift", "Batteries.Lean.Meta.Simp",
     ]);
   });
 

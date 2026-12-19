@@ -64,6 +64,12 @@ describe("checkRegionFile: a whole v3 region", () => {
   it("empty data is still a region", () => {
     expect(checkRegionFile(file(region(Buffer.alloc(0))))).toMatchObject({ ok: true, dataSize: 0 });
   });
+
+  it("Lean v4.37.0 version 4 regions use the same layout and pass", () => {
+    const data = Buffer.from("compacted v4 objects, 8-aligned!");
+    const r = Buffer.concat([header(BigInt(data.length), { version: 4 }), data, trailer([8n], [{ base: 0x10000n, id: "lean.wasm" }])]);
+    expect(checkRegionFile(file(r))).toEqual({ ok: true, bytes: r.length, dataSize: data.length, closures: 1, libs: 1 });
+  });
 });
 
 describe("checkRegionFile: what a broken save leaves is refused, saying what failed", () => {
@@ -83,7 +89,8 @@ describe("checkRegionFile: what a broken save leaves is refused, saying what fai
   });
 
   it("another layout version (a v2 .olean, or a later format this check does not know)", () => {
-    expect(problem(Buffer.concat([header(4n, { version: 2 }), Buffer.alloc(4)]))).toBe("version 2, not the v3 layout a bake writes");
+    expect(problem(Buffer.concat([header(4n, { version: 2 }), Buffer.alloc(4)]))).toBe("version 2, not the v3/v4 layout a bake writes");
+    expect(problem(Buffer.concat([header(4n, { version: 5 }), Buffer.alloc(4)]))).toBe("version 5, not the v3/v4 layout a bake writes");
   });
 
   it("data_size larger than the file: a save cut short", () => {

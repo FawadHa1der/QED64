@@ -932,9 +932,12 @@ self.addEventListener("unhandledrejection", (e) => {
 // much recursion"), which Emscripten's per-pthread `worker.onerror` rethrows
 // here. Keep it from the page (an ordinary "crash" there) and die once, in words
 // lib/failure.ts classifies as ENGINE_STACK_OVERFLOW; any other error propagates.
-const STACK_OVERFLOW = /Maximum call stack size exceeded|too much recursion/;
+const STACK_OVERFLOW = /Maximum call stack size exceeded|too much recursion|WebAssembly\.Exception/;
 self.addEventListener("error", (e) => {
-  const text = [e.error && e.error.message, e.message].find((t) => typeof t === "string" && STACK_OVERFLOW.test(t));
+  let text = [e.error && e.error.message, e.message].find((t) => typeof t === "string" && STACK_OVERFLOW.test(t));
+  if (text === undefined && typeof WebAssembly === "object" && typeof WebAssembly.Exception === "function" && e.error instanceof WebAssembly.Exception) {
+    text = "WebAssembly.Exception";
+  }
   if (text === undefined) return;
   e.preventDefault();
   die(null, "crash", `a Lean thread ran out of the browser's stack (${text.replace(/^Uncaught /, "")})`);

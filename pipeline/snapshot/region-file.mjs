@@ -56,7 +56,7 @@ function checkOpenRegion(fd) {
   const head = read(0, REGION_V3_DATA_START);
   if (!head) return bad(`${bytes} bytes, shorter than the ${REGION_V3_DATA_START}-byte v3 header`);
   if (head.toString("latin1", 0, 5) !== "olean") return bad(`${bytes} bytes with no "olean" magic (it starts ${head.subarray(0, 8).toString("hex")})`);
-  if (head[5] !== 3) return bad(`version ${head[5]}, not the v3 layout a bake writes`);
+  if (head[5] !== 3 && head[5] !== 4) return bad(`version ${head[5]}, not the v3/v4 layout a bake writes`);
   const dataSize = head.readBigUInt64LE(88);
   if (dataSize > BigInt(bytes)) return bad(`data_size ${dataSize} is larger than the ${bytes}-byte file`);
   let at = REGION_V3_DATA_START + Number(dataSize);

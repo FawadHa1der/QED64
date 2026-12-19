@@ -48,10 +48,15 @@ const MAX_NAME_DEPTH = 64;
 function regionReader(input) {
   const bytes = Buffer.isBuffer(input) ? input : Buffer.from(input.buffer, input.byteOffset, input.byteLength);
   if (bytes.length < 96 || bytes.toString("latin1", 0, 5) !== "olean") return null;
+  const version = bytes.readUInt8(5);
+  // v2 (Lean <= 4.36) puts the root pointer at [88,96); v3/v4 (Lean >= 4.37 and closure-bearing
+  // regions) puts u64 data_size at [88,96) and the root pointer at [96,104).
+  const dataOff = version >= 3 ? 96 : 88;
+  if (bytes.length < dataOff + 8) return null;
   const base = bytes.readBigUInt64LE(80);
   const at = (pointer) => {
     const offset = pointer - base;
-    if (offset < 88n || offset + 8n > BigInt(bytes.length)) throw new RangeError("pointer outside the region");
+    if (offset < BigInt(dataOff) || offset + 8n > BigInt(bytes.length)) throw new RangeError("pointer outside the region");
     return Number(offset);
   };
   const isBoxed = (word) => (word & 1n) === 1n;
@@ -84,7 +89,7 @@ function regionReader(input) {
     return Array.from({ length: count }, (_, i) => bytes.readBigUInt64LE(offset + 24 + 8 * i));
   };
   const byteAt = (offset) => bytes.readUInt8(offset);
-  return { at, tagOf, objsOf, field, byteAt, nameOf, arrayItems, root: at(bytes.readBigUInt64LE(88)) };
+  return { at, tagOf, objsOf, field, byteAt, nameOf, arrayItems, root: at(bytes.readBigUInt64LE(dataOff)) };
 }
 
 export function oleanImportEntries(bytes) {

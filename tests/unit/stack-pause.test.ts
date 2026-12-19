@@ -55,6 +55,25 @@ describe("lean.worker.js: an engine-stack overflow is one classified death (HARD
     expect(w.died()).toEqual([expect.objectContaining({ reason: "crash", message: "a Lean thread ran out of the browser's stack (InternalError: too much recursion)" })]);
   });
 
+  it("uncaught WebAssembly.Exception (C++ stack_space_exception on Elastic-Stack builds) is classified too", () => {
+    const w = worker();
+    expect(w.fire({ message: "Uncaught [object ErrorEvent]", error: { message: "Uncaught [object WebAssembly.Exception]" } })).toHaveBeenCalledTimes(1);
+    const message = "a Lean thread ran out of the browser's stack ([object WebAssembly.Exception])";
+    expect(w.died()).toEqual([expect.objectContaining({ kind: "died", code: null, reason: "crash", message })]);
+    expect(deathCause("crash", message)).toMatchObject({ kind: "other", code: ENGINE_STACK_OVERFLOW });
+
+    const w2 = worker();
+    const wa = WebAssembly as unknown as {
+      Tag: new (descriptor: { parameters: string[] }) => unknown;
+      Exception: new (tag: unknown, payload: unknown[]) => unknown;
+    };
+    const tag = new wa.Tag({ parameters: ["i32"] });
+    const ex = new wa.Exception(tag, [0]);
+    expect(w2.fire({ message: "Uncaught", error: ex })).toHaveBeenCalledTimes(1);
+    expect(w2.died()).toEqual([expect.objectContaining({ reason: "crash", message: "a Lean thread ran out of the browser's stack (WebAssembly.Exception)" })]);
+    expect(deathCause("crash", w2.died()[0]!.message as string)).toMatchObject({ kind: "other", code: ENGINE_STACK_OVERFLOW });
+  });
+
   it("any other error event is left alone: not prevented, no death posted (it reaches the page as before)", () => {
     const w = worker();
     expect(w.fire({ message: "Uncaught [object ErrorEvent]", error: { message: "Uncaught RuntimeError: unreachable" } })).not.toHaveBeenCalled();

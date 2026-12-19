@@ -12,10 +12,10 @@
 -- `Nat.toDigits` case): that error is part of the expected output.
 -- importer: Batteries.Control.LawfulMonadState (no case: opens Init/Std/Lean only)
 -- importer: Batteries.Control.OptionT (no case: opens Init/Std/Lean only)
+-- importer: Batteries.Data.Array.QSort
 -- importer: Batteries.Data.BinaryHeap.Lemmas
 -- importer: Batteries.Data.BinaryHeap.WF (no case: opens BinaryHeap.Basic, as BinaryHeap.Lemmas does)
 -- importer: Batteries.Data.ByteSlice (no case: opens Init/Std/Lean only)
--- importer: Batteries.Data.Float.Lemmas (no case: opens Init/Std/Lean only)
 -- importer: Batteries.Data.OrderedAssocList
 -- importer: Batteries.Data.String.Lemmas
 -- importer: Batteries.Lean.EStateM (no case: opens Init/Std/Lean only)
@@ -40,7 +40,9 @@ example : compare "abc" "abd" = .lt := by decide
 -- Mathlib.NumberTheory.Height.MvPolynomial -> import all Mathlib.NumberTheory.Height.Basic (the first Mathlib -> Mathlib edge)
 #check @AbsoluteValue.iSup_abv_linearMap_apply_le
 -- Batteries: 24 edges in 12 files; Batteries -> Batteries: BinaryHeap.Lemmas -> BinaryHeap.{Basic,WF}, BinaryHeap.WF -> BinaryHeap.Basic,
--- OrderedAssocList -> AssocList, String.Lemmas -> String.Legacy; the rest open Init/Std/Lean modules
+-- OrderedAssocList -> AssocList, String.Lemmas -> String.Legacy; Array.QSort -> Init.Data.Array.QSort.Basic; the rest open Init/Std/Lean modules
+#check @Array.qsort_sorted
+#eval (#[3, 1, 2] : Array Nat).qsort (· < ·)
 #check @Batteries.BinaryHeap.size_singleton
 example : Batteries.AssocList.headKey? (.cons 1 2 .nil : Batteries.AssocList ℕ ℕ) = some 1 := rfl
 #check @String.lt_antisymm
