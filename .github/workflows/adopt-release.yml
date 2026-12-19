@@ -37,6 +37,10 @@ on:
         description: "Read-only check of r2-release environment secrets (skips adoption, baking, and writes)"
         type: boolean
         default: false
+      upload_from_run_id:
+        description: "Skip baking and upload .snapz artifacts already built by this workflow run ID (requires release_id + target_branch)"
+        type: string
+        default: ""
       allow_served:
         description: "Pass --allow-served to adopt-release.sh (true if re-adopting or adding full to the current pairing)"
         type: boolean
@@ -60,7 +64,7 @@ concurrency:
 jobs:
   adopt-and-bake:
     name: Adopt release, bake snapshots, verify G0, and update PR
-    if: ${{ !inputs.test_r2_only }}
+    if: ${{ !inputs.test_r2_only && inputs.upload_from_run_id == '' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 240
     permissions:
@@ -431,18 +435,19 @@ jobs:
   upload-r2:
     name: Upload baked snapshots to Cloudflare R2
     needs: [adopt-and-bake]
-    if: ${{ !cancelled() && (inputs.test_r2_only || (inputs.upload_r2 && needs.adopt-and-bake.result == 'success')) }}
+    if: ${{ !cancelled() && (inputs.test_r2_only || inputs.upload_from_run_id != '' || (inputs.upload_r2 && needs.adopt-and-bake.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: r2-release
     permissions:
       contents: read
+      actions: read
     steps:
       - name: Checkout adopted commit
         if: ${{ !inputs.test_r2_only }}
         uses: actions/checkout@v4
         with:
-          ref: ${{ needs.adopt-and-bake.outputs.head_sha }}
+          ref: ${{ inputs.upload_from_run_id != '' && inputs.target_branch || needs.adopt-and-bake.outputs.head_sha }}
 
       - name: Setup Node.js 24
         if: ${{ !inputs.test_r2_only }}
@@ -450,12 +455,22 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Download baked .snapz artifacts
-        if: ${{ !inputs.test_r2_only }}
+      - name: Download baked .snapz artifacts (same run)
+        if: ${{ !inputs.test_r2_only && inputs.upload_from_run_id == '' }}
         uses: actions/download-artifact@v4
         with:
           name: qed64-snapz-${{ inputs.release_id }}
           path: public/snapshots
+
+      - name: Download baked .snapz artifacts (from previous run)
+        if: ${{ !inputs.test_r2_only && inputs.upload_from_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: qed64-snapz-${{ inputs.release_id }}
+          path: public/snapshots
+          run-id: ${{ inputs.upload_from_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
 
       - name: Verify downloaded .snapz checksums against index.json
         if: ${{ !inputs.test_r2_only }}
@@ -477,15 +492,21 @@ jobs:
               throw new Error(`${file}: transfer size ${st.size} !== index ${s.transfer}`);
             }
             const h = crypto.createHash("sha256");
+            let rawBytes = 0;
+            const gunzip = zlib.createGunzip();
             await new Promise((res, rej) => {
-              fs.createReadStream(file).pipe(zlib.createGunzip())
-                .on("data", (c) => h.update(c))
+              const rs = fs.createReadStream(file);
+              rs.on("data", (c) => h.update(c));
+              rs.on("error", rej);
+              rs.pipe(gunzip)
+                .on("data", (c) => { rawBytes += c.length; })
                 .on("end", res)
                 .on("error", rej);
             });
             const got = `sha256:${h.digest("hex")}`;
-            if (got !== s.digest) throw new Error(`${file}: raw digest ${got} !== index ${s.digest}`);
-            console.log(`Verified ${s.name}: ${file} (${st.size} B transfer, ${got})`);
+            if (got !== s.digest) throw new Error(`${file}: wire digest ${got} !== index ${s.digest}`);
+            if (rawBytes !== s.bytes) throw new Error(`${file}: raw bytes ${rawBytes} !== index ${s.bytes}`);
+            console.log(`Verified ${s.name}: ${file} (${st.size} B transfer, ${rawBytes} B raw, ${got})`);
           }
           NODE
 
