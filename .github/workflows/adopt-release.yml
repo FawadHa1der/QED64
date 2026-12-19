@@ -62,7 +62,7 @@ jobs:
     name: Adopt release, bake snapshots, verify G0, and update PR
     if: ${{ !inputs.test_r2_only }}
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 180
+    timeout-minutes: 240
     permissions:
       contents: write
       pull-requests: write
@@ -78,9 +78,9 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /usr/share/swift /opt/hostedtoolcache/CodeQL
           docker system prune -af || true
           TOTAL_MB="$(free -m | awk '/^Mem:/ {m=$2} /^Swap:/ {s=$2} END {print m+s}')"
-          if [ "$TOTAL_MB" -lt 22000 ]; then
-            echo "Adding 8 GiB swapfile for full.snap compaction and fat D1 headroom..."
-            sudo fallocate -l 8G /swapfile-qed64
+          if [ "$TOTAL_MB" -lt 30000 ]; then
+            echo "Adding 16 GiB swapfile for full.snap compaction and 16 GiB fat D1 headroom..."
+            sudo fallocate -l 16G /swapfile-qed64
             sudo chmod 600 /swapfile-qed64
             sudo mkswap /swapfile-qed64
             sudo swapon /swapfile-qed64
@@ -102,6 +102,7 @@ jobs:
           RELEASE_ID: ${{ inputs.release_id }}
         run: |
           set -euo pipefail
+          git fetch origin main
           BRANCH="${TARGET_BRANCH:-adopt/${RELEASE_ID}}"
           if git ls-remote --heads origin "$BRANCH" | grep -q "refs/heads/${BRANCH}"; then
             git fetch origin "$BRANCH"
@@ -143,7 +144,7 @@ jobs:
           if (rec.id !== wantId) throw new Error(`release.json id ${rec.id} !== ${wantId}`);
           const copy = { ...rec };
           delete copy.digest;
-          const got = `sha256:${crypto.createHash("sha256").update(JSON.stringify(copy, null, 2) + "\n").digest("hex")}`;
+          const got = `sha256:${crypto.createHash("sha256").update(JSON.stringify(copy, null, 2)).digest("hex")}`;
           if (rec.digest !== wantDigest || got !== wantDigest) {
             throw new Error(`release.json digest mismatch: record=${rec.digest} computed=${got} want=${wantDigest}`);
           }
@@ -194,8 +195,10 @@ jobs:
           fs.writeFileSync("package-lock.json", JSON.stringify(lock, null, 2) + "\n");
           NODE
 
-          echo "tools_dir=${TOOLS_WORK}/package" >> "$GITHUB_OUTPUT"
-          echo "release_url=${RELEASE_URL}" >> "$GITHUB_OUTPUT"
+          {
+            echo "tools_dir=${TOOLS_WORK}/package"
+            echo "release_url=${RELEASE_URL}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Install root and frontend dependencies
         shell: bash
@@ -213,21 +216,35 @@ jobs:
           RELEASE_URL: ${{ steps.tools.outputs.release_url }}
           TOOLS_DIR: ${{ steps.tools.outputs.tools_dir }}
           ALLOW_SERVED: ${{ inputs.allow_served }}
+          INCLUDE_FULL: ${{ inputs.include_full }}
         run: |
           set -euo pipefail
+          # Materialize the currently deployed (origin/main) public/ manifests and fill an isolated
+          # served tree from the live origin so adopt-release.sh's verify-public-before check and
+          # additive promote run against the real currently served pairing.
+          SERVED_MAIN="${RUNNER_TEMP}/served-main-manifests"
           ISOLATED_PUB="${RUNNER_TEMP}/qed64-served-${RELEASE_ID}"
-          rm -rf "$ISOLATED_PUB"
+          rm -rf "$SERVED_MAIN" "$ISOLATED_PUB"
+          mkdir -p "$SERVED_MAIN" "$ISOLATED_PUB"
+          git archive origin/main public | tar -x -C "$SERVED_MAIN"
+          SERVED_DIR="${SERVED_MAIN}/public"
+
+          node pipeline/release/fetch-artifacts.mjs \
+            --manifests "$SERVED_DIR" \
+            --out "$ISOLATED_PUB" \
+            --with-manifests
+
           REC_FILE="${RUNNER_TEMP}/release-tools/release.json"
           RECORD_LINE="$(node pipeline/release/adopt-helper.mjs record \
             --release "$REC_FILE" \
             --id "$RELEASE_ID" \
             --digest "$RELEASE_DIGEST" \
-            --served public \
+            --served "$SERVED_DIR" \
             --init-lib lean-lib \
             --allow-served)"
           IFS=$'\t' read -r _ _ REC_BID _ _ _ ADOPT_MODE _ <<< "$RECORD_LINE"
-          SERVED_BID="$(jq -r '.buildId // empty' public/runtime/runtime-manifest.json)"
-          echo "Detected adopt mode: ${ADOPT_MODE} (release buildId=${REC_BID}, branch served buildId=${SERVED_BID})"
+          SERVED_BID="$(jq -r '.buildId // empty' "${SERVED_DIR}/runtime/runtime-manifest.json")"
+          echo "Detected adopt mode: ${ADOPT_MODE} (release buildId=${REC_BID}, live main buildId=${SERVED_BID})"
 
           ARGS=(
             --id "$RELEASE_ID"
@@ -244,8 +261,14 @@ jobs:
           if [ "$ALLOW_SERVED" = "true" ] || [ "$REC_BID" = "$SERVED_BID" ]; then
             ARGS+=(--allow-served)
           fi
-          bash pipeline/release/adopt-release.sh "${ARGS[@]}"
-          echo "isolated_pub=${ISOLATED_PUB}" >> "$GITHUB_OUTPUT"
+          if [ "$INCLUDE_FULL" = "true" ]; then
+            ARGS+=(--keep)
+          fi
+          QED64_PUBLIC_DIR="$SERVED_DIR" bash pipeline/release/adopt-release.sh "${ARGS[@]}"
+          {
+            echo "isolated_pub=${ISOLATED_PUB}"
+            echo "served_dir=${SERVED_DIR}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Stage, audit, bake, and promote All of Mathlib (full)
         if: ${{ inputs.include_full }}
@@ -256,8 +279,14 @@ jobs:
           RELEASE_URL: ${{ steps.tools.outputs.release_url }}
           TOOLS_DIR: ${{ steps.tools.outputs.tools_dir }}
           ISOLATED_PUB: ${{ steps.adopt.outputs.isolated_pub }}
+          SERVED_DIR: ${{ steps.adopt.outputs.served_dir }}
         run: |
           set -euo pipefail
+          # Dedicated ephemeral CI runner: no host browser lock needed, and allow physical RAM
+          # to spill smoothly into the 16 GiB swapfile during the 16 GiB D1 fat-tree differential.
+          export QED64_ADOPT_NO_LOCK=1
+          export QED64_ADOPT_WATCH_MIB=512
+          export QED64_PUBLIC_DIR="$SERVED_DIR"
           bash pipeline/release/adopt-full.sh --stage \
             --id "$RELEASE_ID" \
             --digest "$RELEASE_DIGEST" \
@@ -280,9 +309,10 @@ jobs:
           W="work/adopt/${RELEASE_ID}"
           cp -f "${W}/release/release.json" toolchain/lean4-wasm64-release.json
           cp -f "${W}/base-tree.json" embedding/base-tree.json
-          if [ -f "${W}/umbrella/QED64/Essential.olean" ]; then
+          if [ -f "${W}/umbrella/Essential.olean" ]; then
+            rm -f embedding/umbrella/QED64/Essential.olean*
             mkdir -p embedding/umbrella/QED64
-            cp -f "${W}/umbrella/QED64/Essential.olean" embedding/umbrella/QED64/Essential.olean
+            cp -f "${W}/umbrella/Essential.olean"* embedding/umbrella/QED64/
           fi
           cp -f "${ISOLATED_PUB}/runtime/runtime-manifest.json" public/runtime/runtime-manifest.json
           cp -f "${ISOLATED_PUB}/profiles/index.json" public/profiles/index.json
