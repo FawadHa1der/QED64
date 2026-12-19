@@ -1,9 +1,9 @@
 {
   "format": "browser64.artifact-manifest",
   "version": 1,
-  "digest": "sha256:550121c4d529e7a1cd95ec1c18f9c7d12d21774838cddba9d69a4a3e065b2332",
+  "digest": "sha256:915f3a5bfd644f74ba7eebafbabd559ffe95ba41465e55edbbe571af137dc5f8",
   "content": {
-    "release": "mathlib-essential-b19a33d-wasm64-6f18dd381cee78a1",
+    "release": "mathlib-essential-b19a33d-wasm64-4f79d5fbd110fd46",
     "lean": {
       "version": "4.37.0",
       "target": "wasm64-unknown-emscripten",
@@ -11,14 +11,14 @@
     },
     "pack": {
       "url": "/profiles/mathlib-essential.pack.gzip",
-      "digest": "sha256:091329a63c37efb74e706a5e727a8e95292d0ee492d79554a423ed34cf8a9ed0",
+      "digest": "sha256:f6e64d958dbbd2724d2b3eac7cd882a1b6964c2fb4e60506c90a05c7939b5508",
       "byteLength": 3947901912,
       "indexOffset": 3943523360,
       "indexLength": 4378552,
       "transport": {
         "encoding": "gzip",
-        "digest": "sha256:9e5e4e79438d9807eabc42b1c9fae44c84a84b22366c8502dd6e4db020b21cb9",
-        "byteLength": 1109393995,
+        "digest": "sha256:ba5f129cc4e0109798af167a2d6cbc6e2999132ac82487fb43f86a61398517bf",
+        "byteLength": 1109393891,
         "parts": [
           {
             "url": "/profiles/mathlib-essential.pack.gzip.0b9c4b93cc8ca2021bb1.part-000",
@@ -191,169 +191,169 @@
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.55a63c5d71ac9de27e5c.part-034",
-            "digest": "sha256:55a63c5d71ac9de27e5c2ce053287510e2fd9a0468d918f78b235ee23fa14495",
+            "url": "/profiles/mathlib-essential.pack.gzip.b237392ec5806acda85c.part-034",
+            "digest": "sha256:b237392ec5806acda85c833484543a373639a5c7bda0b218506e91136b944189",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.6ba7a68fef1824164359.part-035",
-            "digest": "sha256:6ba7a68fef1824164359e839cf264a4d08f91513ef26f4f5c04a7e59e9987def",
+            "url": "/profiles/mathlib-essential.pack.gzip.0149a21cb1d292fecd01.part-035",
+            "digest": "sha256:0149a21cb1d292fecd01fda33cfbfa722984d27ee959c4ce95e8a07b1b413e1d",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.044bcb35d0ff094d0960.part-036",
-            "digest": "sha256:044bcb35d0ff094d0960d1630092c2e7369854dc8f362b652743247c4f4b7206",
+            "url": "/profiles/mathlib-essential.pack.gzip.8cfc5f52806be33d3bf7.part-036",
+            "digest": "sha256:8cfc5f52806be33d3bf7381509c317af824e05923999de7611b9a008501d3c08",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.443fad34962338ce8a5e.part-037",
-            "digest": "sha256:443fad34962338ce8a5e05746d24a53245e6a818932dd61a4b427e05a80cb66b",
+            "url": "/profiles/mathlib-essential.pack.gzip.ab4e23d233ff6be45c2d.part-037",
+            "digest": "sha256:ab4e23d233ff6be45c2d2c4d6d0c1664fe1c61e101637eac1819b4ad9e6d4f2c",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.b56e46eb1ed50f515e7a.part-038",
-            "digest": "sha256:b56e46eb1ed50f515e7a72b4c05d84abf436c3c95c3b560bde55fcb3b879dabd",
+            "url": "/profiles/mathlib-essential.pack.gzip.7471e45d7b909284374b.part-038",
+            "digest": "sha256:7471e45d7b909284374be40f83dfa3ed87dce8055653fa99f561753e28894bf8",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.19d023a2c5eb97625180.part-039",
-            "digest": "sha256:19d023a2c5eb9762518012d5231b031c26af06e0a7dfcd20d9d788346752ed7f",
+            "url": "/profiles/mathlib-essential.pack.gzip.9b4e9f9c25303b4e30ba.part-039",
+            "digest": "sha256:9b4e9f9c25303b4e30ba880aa0d89770e75cc7ba8705b1708a08a61d8e891ff7",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.10b439dd67f5f33befd3.part-040",
-            "digest": "sha256:10b439dd67f5f33befd3eb8a086fc8e7cdc224b4f5b2ca344eea7933988925fc",
+            "url": "/profiles/mathlib-essential.pack.gzip.3844d90bb1c327260fc8.part-040",
+            "digest": "sha256:3844d90bb1c327260fc8fbb31d664ed98495d1db2c034eb654b52bd217c02b1c",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.b3687615451adc7e51e7.part-041",
-            "digest": "sha256:b3687615451adc7e51e78fded53c67c2c0830bab9005b717d7924427212e8130",
+            "url": "/profiles/mathlib-essential.pack.gzip.2a182e4006f4f4c2eb59.part-041",
+            "digest": "sha256:2a182e4006f4f4c2eb59068604c51802ea9b89dc5dbcee5a8eff5e3a28d000b4",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.cfb30b877d5e167d46c9.part-042",
-            "digest": "sha256:cfb30b877d5e167d46c913193fa68efcf7e5ec225ade291a224883a8c3f8fa13",
+            "url": "/profiles/mathlib-essential.pack.gzip.1f52180fb5b1d90eaaca.part-042",
+            "digest": "sha256:1f52180fb5b1d90eaaca86220aae4ba5cf2e5076365f1dba62d5ca85410227eb",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.79f21bba78ac2d31894e.part-043",
-            "digest": "sha256:79f21bba78ac2d31894eca1acc133d5c94adbd0ff144957f55f01d3cb593f1a8",
+            "url": "/profiles/mathlib-essential.pack.gzip.a1f066e9fcd3cf100be1.part-043",
+            "digest": "sha256:a1f066e9fcd3cf100be125c55596b50465c405f565bed395e99ae8a1c9a1a652",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.023055bd97d6833b55fc.part-044",
-            "digest": "sha256:023055bd97d6833b55fc65406fd0739b714c10a24f04df45e605df8aefebd32d",
+            "url": "/profiles/mathlib-essential.pack.gzip.17c7beb40fbe8c963292.part-044",
+            "digest": "sha256:17c7beb40fbe8c96329223b06487d6a7276a3b967c5c477ee070011c4658fba1",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.ea4d3cca60c2d244eb1c.part-045",
-            "digest": "sha256:ea4d3cca60c2d244eb1ce221ba67c7b31ceb85e0f2e3d9ebaf41025f1b2b7aa5",
+            "url": "/profiles/mathlib-essential.pack.gzip.a2d591a8fe98c025b16d.part-045",
+            "digest": "sha256:a2d591a8fe98c025b16d5920d6c9f5e2ed3ffe47696c8d1f5cb7c4e3d526ea79",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.6f46ef6655dbee28a40a.part-046",
-            "digest": "sha256:6f46ef6655dbee28a40a8e559540f3b0dee2a0d44a22e30b8161c44ba8a5a882",
+            "url": "/profiles/mathlib-essential.pack.gzip.d17270808d1b69f76fab.part-046",
+            "digest": "sha256:d17270808d1b69f76fabe9058e4a9b13d010d77bcd138f9eb6b3c5b4114bee9e",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.867a340e50b02b32b729.part-047",
-            "digest": "sha256:867a340e50b02b32b729d6973f54a17e0698dc66f2eed66e51293a695b600105",
+            "url": "/profiles/mathlib-essential.pack.gzip.edd83ecb5c4b21128481.part-047",
+            "digest": "sha256:edd83ecb5c4b21128481f655c34d03b891c48b2f6d1771146d3b590ec557023f",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.ef03f3da6460a648e3d3.part-048",
-            "digest": "sha256:ef03f3da6460a648e3d3b1dcf3c167abe01d46a752ca10328b72ad9cef0cd085",
+            "url": "/profiles/mathlib-essential.pack.gzip.70b2aace918b464c166b.part-048",
+            "digest": "sha256:70b2aace918b464c166bd263e4c2fab1d8cbc30027bff85e910732e3e1a252c6",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.8ca4252e18b7dc97fca3.part-049",
-            "digest": "sha256:8ca4252e18b7dc97fca33c2eae5052ec78243dde070ea4642ce832acc548abbe",
+            "url": "/profiles/mathlib-essential.pack.gzip.88941018d58723b48326.part-049",
+            "digest": "sha256:88941018d58723b483269dc003d0d20bc705bfe3e4a7e03bad57b9076ed2e5f8",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.889a8a7fd4f2049c7596.part-050",
-            "digest": "sha256:889a8a7fd4f2049c7596c9fa479bd02ea9b0b9ac25c9c0b161c833a647842894",
+            "url": "/profiles/mathlib-essential.pack.gzip.727ade1baa79ec839c38.part-050",
+            "digest": "sha256:727ade1baa79ec839c387903f0a4d88ed4840d617e13cfe97428d64b4282737a",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.3cbcf85b8f9bd450cb14.part-051",
-            "digest": "sha256:3cbcf85b8f9bd450cb1459db994a0ff9ebe9c8fbc4e0673d1a42904b9be9c3fb",
+            "url": "/profiles/mathlib-essential.pack.gzip.6aa95a265e029ce2e71c.part-051",
+            "digest": "sha256:6aa95a265e029ce2e71c6f54f6f0dc2a646fdefba151567e09b1538719cfb923",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.dea90aa1740a08c1aa45.part-052",
-            "digest": "sha256:dea90aa1740a08c1aa45f0b7fb1eec58a106ce34d34b50700eaa6288937a07f5",
+            "url": "/profiles/mathlib-essential.pack.gzip.279434110e4f3849a322.part-052",
+            "digest": "sha256:279434110e4f3849a3224bcf0a9718a02a62a350bd929623e7629d959746a7e0",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.34dca0be79b245df1af5.part-053",
-            "digest": "sha256:34dca0be79b245df1af547d68dd6b3cd61103ff75f535c8aec80c35c8dd28e56",
+            "url": "/profiles/mathlib-essential.pack.gzip.f75a08cad69ea3a14207.part-053",
+            "digest": "sha256:f75a08cad69ea3a14207a9522e6c0fe86c458a8205b41070ac52a480e38c715c",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.a4e547aba2b751487755.part-054",
-            "digest": "sha256:a4e547aba2b7514877550acf6c9a04f0a3b0e261ff657e0bde8293ebd2ac77d7",
+            "url": "/profiles/mathlib-essential.pack.gzip.20b50ce093dfb5168d7e.part-054",
+            "digest": "sha256:20b50ce093dfb5168d7e19fe653a212c8bcb225be17c014ddf133fc4bdbd20ea",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.cc80ed84cbc6361d1c4b.part-055",
-            "digest": "sha256:cc80ed84cbc6361d1c4b50cefec1f22962bcc5e945ea90ce40eeb78f461bdcf6",
+            "url": "/profiles/mathlib-essential.pack.gzip.fb6602b5acbeba7b2c87.part-055",
+            "digest": "sha256:fb6602b5acbeba7b2c875bbc71a9e90dd211d4f729ac75567dfbc98a08849389",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.6b8199b6765cca60197b.part-056",
-            "digest": "sha256:6b8199b6765cca60197b4864cc50520367667f2392cc3c119ec5752549e7b2b7",
+            "url": "/profiles/mathlib-essential.pack.gzip.dabf8727317e732bd65d.part-056",
+            "digest": "sha256:dabf8727317e732bd65d6023e918ddf6b1db3f6f9ca0f7cbe7739933bdd88775",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.0755964d562e858d5ffb.part-057",
-            "digest": "sha256:0755964d562e858d5ffb1fe47b71dc7f36391bbc86dfeec3b3f740056c7da2d4",
+            "url": "/profiles/mathlib-essential.pack.gzip.de295c62e535bb1a201d.part-057",
+            "digest": "sha256:de295c62e535bb1a201dbb8ae754b1137d6601dbb19c0a0e2137070034588af8",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.194e0e91d8c80440589a.part-058",
-            "digest": "sha256:194e0e91d8c80440589a3bd023d44e415172c7711d563feb17d1dac9061a7b73",
+            "url": "/profiles/mathlib-essential.pack.gzip.51ab8980b980ab7a3383.part-058",
+            "digest": "sha256:51ab8980b980ab7a3383935e5b1eafc1277542e36db7f76b41703472fa49ca9c",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.72057700c8713fa244ed.part-059",
-            "digest": "sha256:72057700c8713fa244ed983068867f68eccbe1f5677858b87f72b80100ff17d7",
+            "url": "/profiles/mathlib-essential.pack.gzip.15c8a104b193e6cbf860.part-059",
+            "digest": "sha256:15c8a104b193e6cbf8604a9b65b0b2e5aeb736a567fa30f7d9eb522ba890b2ef",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.33857e896b6de80db5f8.part-060",
-            "digest": "sha256:33857e896b6de80db5f834082a1ca0a4d9001c17ec90c543bd3e51bb573768a9",
+            "url": "/profiles/mathlib-essential.pack.gzip.820c1d3faece08b73943.part-060",
+            "digest": "sha256:820c1d3faece08b739431e4f3defe090c5eafc67236244b3e0a19dd1773ca520",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.e5c335348aaa02c185fc.part-061",
-            "digest": "sha256:e5c335348aaa02c185fcb779f1a849a3f11f323dcced3d7d6221fe298f70c6ff",
+            "url": "/profiles/mathlib-essential.pack.gzip.a669748f67ae6cfbeec0.part-061",
+            "digest": "sha256:a669748f67ae6cfbeec0638776b7bb096261ea458795944877b9cefa137477f3",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.9c2631cc6d4ed6a6ef12.part-062",
-            "digest": "sha256:9c2631cc6d4ed6a6ef12a8967ffb8f819d0f4131e0c4843bc8d773b99ddf5c6e",
+            "url": "/profiles/mathlib-essential.pack.gzip.62100836f7c2c190154f.part-062",
+            "digest": "sha256:62100836f7c2c190154f5ec5810e119de6b70459c33b83fbb83395535cb77e21",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.57900e2dbb487c716aa9.part-063",
-            "digest": "sha256:57900e2dbb487c716aa96099fd8ee007474be52d3dc778b11c56b4f9ce65a965",
+            "url": "/profiles/mathlib-essential.pack.gzip.dbe4d6c32522ca601f53.part-063",
+            "digest": "sha256:dbe4d6c32522ca601f53d95ac66f4732aee7166ee49ef1ebade4d05419316dc9",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.a051eef59d3d825e07c7.part-064",
-            "digest": "sha256:a051eef59d3d825e07c73a14b9d7a6682a430255be067c233154219faf3550a4",
+            "url": "/profiles/mathlib-essential.pack.gzip.64835390820a3d4c5e5e.part-064",
+            "digest": "sha256:64835390820a3d4c5e5eacc02f9d67eb538e7a2315e269fbf662a4c7ee824d68",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.ed167a0c25175f7bedc4.part-065",
-            "digest": "sha256:ed167a0c25175f7bedc49798f4170c0e6be5c1c5245645f94ed8f842f3020953",
+            "url": "/profiles/mathlib-essential.pack.gzip.ac6ae6b26e7a9c10e05f.part-065",
+            "digest": "sha256:ac6ae6b26e7a9c10e05f7d0185dc480091d6ebcb50be95a3dc8f4d528b6340f8",
             "byteLength": 16777216
           },
           {
-            "url": "/profiles/mathlib-essential.pack.gzip.72311678d676e04930c6.part-066",
-            "digest": "sha256:72311678d676e04930c674e4f62a8d94943f5c61800ad0a4d4cd278659654fbe",
-            "byteLength": 2097739
+            "url": "/profiles/mathlib-essential.pack.gzip.53442ab46936b6486f12.part-066",
+            "digest": "sha256:53442ab46936b6486f122ae19709d8bc5f81fc97589baed1431037b1999bbfff",
+            "byteLength": 2097635
           }
         ]
       }
@@ -91786,7 +91786,7 @@
             "filename": "Mathlib/Analysis/InnerProductSpace/PiL2.olean"
           },
           "olean.private": {
-            "digest": "sha256:737f4b22b764b464afc406f24063edb040ffee67af9b24c353f07834516b438f",
+            "digest": "sha256:2983fafbfe62559e9e7643def24cd80997c8be856f46bf830b3de97209b58aa4",
             "byteLength": 2607920,
             "encoding": "identity",
             "filename": "Mathlib/Analysis/InnerProductSpace/PiL2.olean.private"

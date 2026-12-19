@@ -1,6 +1,6 @@
 {
   "schema": "org.lean-browser64.runtime/v1",
-  "buildId": "wasm64-6f18dd381cee78a1",
+  "buildId": "wasm64-4f79d5fbd110fd46",
   "leanVersion": "4.37.0",
   "sourceRevision": "qed64-wasm64@4da0c71f68 (upstream v4.37.0)",
   "target": "wasm64-unknown-emscripten",
@@ -24,42 +24,42 @@
     },
     "lean.wasm": {
       "bytes": 115718898,
-      "sha256": "6f18dd381cee78a1ff48655f51e967663bed5b2da1eb7c29929c31f6fb2a400e",
+      "sha256": "4f79d5fbd110fd4637b6116d0e4ae16326e4d64e8ffd3e01014e1e36ef06bc75",
       "chunks": [
         {
-          "url": "/runtime/chunks/lean.wasm.c72f06babc256e10c5f5.part-000",
+          "url": "/runtime/chunks/lean.wasm.df8d04104de3674dde15.part-000",
           "bytes": 16777216,
-          "sha256": "c72f06babc256e10c5f58553860fd51c253f402bc6c083d20f1895d1b9b6b57e"
+          "sha256": "df8d04104de3674dde150bc09b6f17ec328d3d0a43e52b3b50d1d945a093f56f"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.e5b200f9915fcdd4ecd9.part-001",
+          "url": "/runtime/chunks/lean.wasm.9b3d0b954775267a7eaf.part-001",
           "bytes": 16777216,
-          "sha256": "e5b200f9915fcdd4ecd9ceba95f5a4e981452faa0632603acc10e1b8fff90034"
+          "sha256": "9b3d0b954775267a7eafd342c20085b0b33a46e8ffc1983442ffdebd197123a9"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.688b1d601eeb5486c082.part-002",
+          "url": "/runtime/chunks/lean.wasm.5b5f3eeb783c2dafd789.part-002",
           "bytes": 16777216,
-          "sha256": "688b1d601eeb5486c08298119e6cebd4302343bc48fa4953609d05a72f37b8a7"
+          "sha256": "5b5f3eeb783c2dafd78913cae8506737632bf6fd1cc076dd81c3e3362552fd37"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.bbae67873d71f49664fb.part-003",
+          "url": "/runtime/chunks/lean.wasm.f255c5da9ea31d089e72.part-003",
           "bytes": 16777216,
-          "sha256": "bbae67873d71f49664fb653180f9546b6058235d5ee037f25b3dd268041ce9b9"
+          "sha256": "f255c5da9ea31d089e72e419f8502a2ef45c92edfe0dce5cc7c88f8b59b96c8b"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.8ad1bed61d7c004cd502.part-004",
+          "url": "/runtime/chunks/lean.wasm.979350cbc92fd151a28a.part-004",
           "bytes": 16777216,
-          "sha256": "8ad1bed61d7c004cd502feca41b36ea77d86c10d34d577620ebe3f4e53a8b68f"
+          "sha256": "979350cbc92fd151a28ac66ddb9a14316514d6385df5039f2423b37dbe323860"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.1d0d9cb3fcfca7903980.part-005",
+          "url": "/runtime/chunks/lean.wasm.2f1e8e14b48d622fd855.part-005",
           "bytes": 16777216,
-          "sha256": "1d0d9cb3fcfca7903980e1f082b56df23057db86dcf5975ce68130fbf9895bd2"
+          "sha256": "2f1e8e14b48d622fd85559fe1a933917d5f16cfb5b2dcee4faeefd98aeb30c6a"
         },
         {
-          "url": "/runtime/chunks/lean.wasm.e68ee7f39509edefffaf.part-006",
+          "url": "/runtime/chunks/lean.wasm.228aed4504fd17664e19.part-006",
           "bytes": 15055602,
-          "sha256": "e68ee7f39509edefffafafc7f5c0980fb9e309553c00434c2ca006f3a00102fc"
+          "sha256": "228aed4504fd17664e1925c49ef4bf19fd73c98806f0d5deee1c95bc8f1686bc"
         }
       ]
     }

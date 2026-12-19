@@ -3,23 +3,23 @@
   "snapshots": [
     {
       "name": "init",
-      "url": "/snapshots/init.318450eb8ad20f62.snapz",
-      "digest": "sha256:318450eb8ad20f6237675dcc6f1fca4486b15241a693ceff6d53c3e3a7524501",
+      "url": "/snapshots/init.f371118c210d650e.snapz",
+      "digest": "sha256:f371118c210d650e2acb483a3221d48f8dfe4e9afc6d66e86d86a4aceddc6661",
       "bytes": 116317333,
-      "transfer": 31411549,
+      "transfer": 31394331,
       "imports": [],
-      "runtime": "wasm64-6f18dd381cee78a1"
+      "runtime": "wasm64-4f79d5fbd110fd46"
     },
     {
       "name": "mathlib",
-      "url": "/snapshots/mathlib.f1f589b766edf206.snapz",
-      "digest": "sha256:f1f589b766edf2061d2e376abb0aea412c61966c2b8728a6a90e25a964feb310",
+      "url": "/snapshots/mathlib.a06f72e1a2373cd0.snapz",
+      "digest": "sha256:a06f72e1a2373cd0c5dcf618e2d8efc4ed241a1cfc44f8c732ae45363162668f",
       "bytes": 1187736317,
-      "transfer": 326169327,
+      "transfer": 326169471,
       "imports": [
         "QED64.Essential"
       ],
-      "runtime": "wasm64-6f18dd381cee78a1",
+      "runtime": "wasm64-4f79d5fbd110fd46",
       "roots": [
         "Mathlib",
         "Batteries",
@@ -32,6 +32,34 @@
         "Plausible",
         "LeanSearchClient"
       ]
+    },
+    {
+      "name": "full",
+      "url": "/snapshots/full.0cdfd7a665fa92e7.snapz",
+      "digest": "sha256:0cdfd7a665fa92e74f9400f3174dd00dc18469ff7a7cd1bd2011830f2a9dd329",
+      "bytes": 2272037469,
+      "transfer": 658799228,
+      "imports": [
+        "QED64.Essential",
+        "Mathlib"
+      ],
+      "runtime": "wasm64-4f79d5fbd110fd46",
+      "roots": [
+        "Mathlib",
+        "Batteries",
+        "MIL",
+        "QED64",
+        "Lean",
+        "Std",
+        "Aesop",
+        "Qq",
+        "Plausible",
+        "LeanSearchClient"
+      ],
+      "label": "All of Mathlib (experimental)",
+      "initialBytes": 3758096384,
+      "maximumBytes": 8589934592,
+      "optIn": true
     }
   ]
 }

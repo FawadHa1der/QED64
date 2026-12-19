@@ -1,9 +1,9 @@
 {
   "format": "browser64.artifact-manifest",
   "version": 1,
-  "digest": "sha256:db630cf5b86a0d193eb4b3eef0d4808d58c96fbe84b2dac09cb2523b2042ae71",
+  "digest": "sha256:cd0fd21c2fea96bfe7990ea2ed72fcf041e849d5e8ccb03e06c12031d0e159fc",
   "content": {
-    "release": "lean-core-4.37.0-wasm64-6f18dd381cee78a1",
+    "release": "lean-core-4.37.0-wasm64-4f79d5fbd110fd46",
     "lean": {
       "version": "4.37.0",
       "target": "wasm64-unknown-emscripten",
