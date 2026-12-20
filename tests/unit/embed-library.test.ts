@@ -115,8 +115,10 @@ describe("failureKindOf: the worker's real messages", () => {
   it("deathCause: an engine-stack overflow, in either engine's words, is ENGINE_STACK_OVERFLOW, kind other (HARDENING #72)", () => {
     const chrome = "a Lean thread ran out of the browser's stack (RangeError: Maximum call stack size exceeded)";
     const firefox = "a Lean thread ran out of the browser's stack (InternalError: too much recursion)";
+    const wasmEx = "a Lean thread ran out of the browser's stack ([object WebAssembly.Exception])";
     expect(deathCause("crash", chrome)).toEqual({ kind: "other", code: ENGINE_STACK_OVERFLOW, message: chrome });
     expect(deathCause("crash", firefox, {}, { stage: "files" })).toEqual({ kind: "other", stage: "files", code: ENGINE_STACK_OVERFLOW, message: firefox });
+    expect(deathCause("crash", wasmEx)).toEqual({ kind: "other", code: ENGINE_STACK_OVERFLOW, message: wasmEx });
     expect(ENGINE_STACK_OVERFLOW).toBe("ENGINE_STACK_OVERFLOW");
     expect(embed.ENGINE_STACK_OVERFLOW).toBe(ENGINE_STACK_OVERFLOW);
     // A coded (boot) failure is classified by its code, whatever its words: not a pause.

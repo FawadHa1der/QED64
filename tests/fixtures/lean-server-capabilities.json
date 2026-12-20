@@ -1,6 +1,6 @@
 {
-  "tag": "v4.36.0",
-  "source": "leanprover/lean4 v4.36.0, transcribed by hand (no generator): src/Lean/Server/Watchdog.lean:1558-1610 mkLeanServerCapabilities, as Lean.Lsp.ServerCapabilities' derived ToJson writes it (options extending WorkDoneProgressOptions carry its workDoneProgress: false); the legend from src/Lean/Data/Lsp/LanguageFeatures.lean:460-464 (SemanticTokenType.names) and :493-495 (SemanticTokenModifier.names). Unchanged from v4.35.0: Watchdog.lean and src/Lean/Data/Lsp/ have no diff between the two tags. Checked against the output of `#eval IO.println (toJson Lean.Server.Watchdog.mkLeanServerCapabilities).pretty` (after `import Lean.Server.Watchdog`) on the v4.36.0 runtime itself (lean-v4.36.0-e4ef493 under pipeline/snapshot/node-runner.mjs), deep-equal; v4.35.0's was checked against the native toolchain the same way. On a Lean bump, re-transcribe from the new tag and re-decide each difference in tests/unit/server-capabilities.test.ts.",
+  "tag": "v4.37.0",
+  "source": "leanprover/lean4 v4.37.0: src/Lean/Server/Watchdog.lean:1560-1612 mkLeanServerCapabilities, as Lean.Lsp.ServerCapabilities' derived ToJson writes it (options extending WorkDoneProgressOptions carry its workDoneProgress: false); the legend from src/Lean/Data/Lsp/LanguageFeatures.lean:490-496 (SemanticTokenType.names, adding 8 Verso/Markdown markup token types after leanSorryLike) and :540-543 (SemanticTokenModifier.names, adding markupBold/markupItalic/markupSyntax). Checked against the output of `#eval IO.println (Lean.toJson Lean.Server.Watchdog.mkLeanServerCapabilities).pretty` (after `import Lean.Server.Watchdog`) on the v4.37.0 runtime itself (lean-v4.37.0-4da0c71 under node-runner.mjs), deep-equal. On a Lean bump, re-transcribe from the new tag and re-decide each difference in tests/unit/server-capabilities.test.ts.",
   "capabilities": {
     "textDocumentSync": { "openClose": true, "change": 2, "willSave": false, "willSaveWaitUntil": false, "save": { "includeText": true } },
     "completionProvider": { "triggerCharacters": ["."], "resolveProvider": true },
@@ -19,9 +19,13 @@
       "legend": {
         "tokenTypes": [
           "keyword", "variable", "property", "function", "namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter",
-          "enumMember", "event", "method", "macro", "modifier", "comment", "string", "number", "regexp", "operator", "decorator", "leanSorryLike"
+          "enumMember", "event", "method", "macro", "modifier", "comment", "string", "number", "regexp", "operator", "decorator", "leanSorryLike",
+          "markupText", "markupHeading", "markupQuote", "markupList", "markupInlineCode", "markupCodeBlock", "markupUrl", "markupCrossReference"
         ],
-        "tokenModifiers": ["declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification", "documentation", "defaultLibrary"]
+        "tokenModifiers": [
+          "declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification", "documentation", "defaultLibrary",
+          "markupBold", "markupItalic", "markupSyntax"
+        ]
       },
       "full": true,
       "range": true

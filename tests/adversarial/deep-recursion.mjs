@@ -60,14 +60,27 @@ const THEOREMS = HEADER + [
 const THEOREMS_LAST = THEOREMS.split("\n").length - 1; // 0-based line of the wrong theorem
 // HARDENING #72: interpreted recursion overruns the engine stack before the guard trips (kernels 0037, 0040 and 0041; the
 // 25-step `<;>` chain of `trivial` used until kernel 0040 no longer kills the FileWorker there).
+// From kernel 0051 (lean-emscripten 7.0.3 Profile A + IR catch + Parser guard) on, `eval-100000` and `paren-250`
+// settle with clean Lean error diagnostics and 0 worker deaths, while `kernel-fin600` and `eval-8000` prove cleanly.
 const PAUSE = "def deep : Nat → Nat\n  | 0 => 0\n  | n + 1 => deep n + 1\n\n#eval deep 100000\n";
+const KERNEL_FIN600 = "example : ∀ n : Fin 600, n + 0 = n := by decide +kernel\n";
+const EVAL_8000 = "def deep : Nat → Nat\n  | 0 => 0\n  | n + 1 => deep n + 1\n\n#eval deep 8000\n";
+const PAREN_250 = `def x := ${"(".repeat(250)}\n`;
+const SETTLE_SCENARIOS = new Set(["legal", "theorems", "kernel-fin600", "eval-8000", "eval-100000", "paren-250"]);
 if (SCENARIOS.includes("legal") && !LEGAL) { console.log("deep-recursion: usage: --scenarios legal needs --legal <lean source>"); process.exit(2); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 
 async function run(browser, sc) {
   const context = await browser.newContext();
-  const seed = sc === "seeded" ? HEADER + LINE + "\n" : sc === "legal" ? `${LEGAL}\n` : sc === "theorems" ? `${THEOREMS}\n` : sc === "pause" ? PAUSE : HEADER + "theorem warm : 1 + 1 = 2 := rfl\n";
+  const seed = sc === "seeded" ? HEADER + LINE + "\n"
+    : sc === "legal" ? `${LEGAL}\n`
+    : sc === "theorems" ? `${THEOREMS}\n`
+    : sc === "pause" || sc === "eval-100000" ? PAUSE
+    : sc === "kernel-fin600" ? KERNEL_FIN600
+    : sc === "eval-8000" ? EVAL_8000
+    : sc === "paren-250" ? PAREN_250
+    : HEADER + "theorem warm : 1 + 1 = 2 := rfl\n";
   await context.addInitScript((t) => { try { localStorage.setItem("qed64.buffer", t); } catch {} }, seed);
   // The checker's own diagnostics for the document (origin "lean"), and the page's own notes (origin "qed64"), newest last.
   await context.addInitScript(() => {
@@ -79,9 +92,9 @@ async function run(browser, sc) {
   const t0 = Date.now();
   const stackLines = [];
   page.on("crash", () => { crashedAt = Date.now() - t0; });
-  page.on("console", (m) => { const t = m.text(); if (/Maximum call stack|RangeError/.test(t)) stackLines.push(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${t.slice(0, 200)}`); });
-  page.on("pageerror", (e) => { const t = String(e); if (/Maximum call stack|RangeError/.test(t)) stackLines.push(`[${((Date.now() - t0) / 1000).toFixed(1)}s] pageerror ${t.slice(0, 200)}`); });
-  page.on("worker", (w) => w.on("console", (m) => { const t = m.text(); if (/Maximum call stack|RangeError/.test(t)) stackLines.push(`[${((Date.now() - t0) / 1000).toFixed(1)}s] worker ${t.slice(0, 200)}`); }));
+  page.on("console", (m) => { const t = m.text(); if (/Maximum call stack|RangeError|WebAssembly\.Exception/.test(t)) stackLines.push(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${t.slice(0, 200)}`); });
+  page.on("pageerror", (e) => { const t = String(e); if (/Maximum call stack|RangeError|WebAssembly\.Exception/.test(t)) stackLines.push(`[${((Date.now() - t0) / 1000).toFixed(1)}s] pageerror ${t.slice(0, 200)}`); });
+  page.on("worker", (w) => w.on("console", (m) => { const t = m.text(); if (/Maximum call stack|RangeError|WebAssembly\.Exception/.test(t)) stackLines.push(`[${((Date.now() - t0) / 1000).toFixed(1)}s] worker ${t.slice(0, 200)}`); }));
   await page.goto(url, { waitUntil: "domcontentloaded" });
   const sample = () => page.evaluate(() => { const r = globalThis.qed64?.test?.rawStatus?.(); const st = globalThis.qed64?.test?.stats?.(); return r ? { phase: r.phase, relay: r.relay, pool: r.pool, session: r.session, lastDeath: r.lastDeath ? { reason: r.lastDeath.reason, message: String(r.lastDeath.message).slice(0, 160), code: r.lastDeath.cause?.code ?? null } : null, deaths: st?.workerDeaths ?? null, reboots: st?.reboots ?? null, breakerTrips: st?.breakerTrips ?? st?.halts ?? null } : null; }).catch(() => null);
   const samples = [];
@@ -100,7 +113,7 @@ async function run(browser, sc) {
     const tEdit = Date.now();
     while (Date.now() - tEdit < WAIT && crashedAt === null) { const s = await record(); if (s?.phase === "ready" && s.relay === "serving") { resumed = s; break; } await sleep(500); }
     pause = { at, later, note: note ? { line: note.range?.start?.line ?? null, message: String(note.message).slice(0, 160) } : null, resumed };
-  } else if (sc === "legal" || sc === "theorems") {
+  } else if (SETTLE_SCENARIOS.has(sc)) {
     // Wait for the checker to settle on the seeded document, then read its last diagnostics.
     const settled = page.evaluate((ms) => globalThis.qed64.api.settled({ timeoutMs: ms }).then(() => true, (e) => String(e?.message ?? e)), WAIT).catch((e) => String(e));
     let result = null;
@@ -110,9 +123,12 @@ async function run(browser, sc) {
     }
     await sleep(2000); // stragglers: a late diagnostics frame
     const d = await page.evaluate(() => globalThis.__deepDiags ?? null).catch(() => null);
-    const errs = (d?.diagnostics ?? []).filter((x) => x.severity === 1);
+    const all = d?.diagnostics ?? [];
+    const errs = all.filter((x) => x.severity === 1);
+    const infos = all.filter((x) => x.severity === 3).map((x) => String(x.message).slice(0, 240));
     const errors = errs.map((x) => String(x.message).slice(0, 240));
-    legal = { settled: result, settledAt: samples.at(-1)?.t ?? null, version: d?.version ?? null, diagnostics: d?.diagnostics?.length ?? null, errors, errorLines: errs.map((x) => x.range?.start?.line ?? null) };
+    const errorCodes = errs.map((x) => x.code ?? null);
+    legal = { settled: result, settledAt: samples.at(-1)?.t ?? null, version: d?.version ?? null, diagnostics: d?.diagnostics?.length ?? null, errors, errorCodes, infos, errorLines: errs.map((x) => x.range?.start?.line ?? null) };
   } else if (sc === "typing") {
     for (;;) { const s = await sample(); if (s?.phase === "ready" || crashedAt !== null || Date.now() - t0 > 300000) break; await sleep(500); }
     await page.click(".monaco-editor .view-lines").catch(() => {});
@@ -140,6 +156,10 @@ try {
       ? row.crashedAt === null && p?.at?.deaths === 1 && p.at.lastDeath?.code === "ENGINE_STACK_OVERFLOW" && p.later?.deaths === 1 && p.later.relay === "halted" && p.note !== null && p.resumed?.deaths === 1
       : row.crashedAt === null && row.stackLineCount === 0 && !row.halted && (row.last?.deaths ?? 1) === 0
         && (sc !== "legal" || (row.legal?.settled === true && row.legal.diagnostics !== null && row.legal.errors.length === 0))
+        && (sc !== "kernel-fin600" || (row.legal?.settled === true && row.legal.diagnostics !== null && row.legal.errors.length === 0))
+        && (sc !== "eval-8000" || (row.legal?.settled === true && row.legal.errors.length === 0 && row.legal.infos.some((m) => m.includes("8000"))))
+        && (sc !== "eval-100000" || (row.legal?.settled === true && row.legal.errors.some((m) => /deep recursion|stack/i.test(m))))
+        && (sc !== "paren-250" || (row.legal?.settled === true && row.legal.errorCodes.includes("wasm.stackExhausted")))
         && (sc !== "theorems" || (row.legal?.settled === true && row.legal.errorLines.length === 1 && row.legal.errorLines[0] === THEOREMS_LAST));
     results.push(ok);
     console.log(`${ok ? "PASS" : "FAIL"} ${sc}: ${row.crashedAt !== null ? `renderer crashed at ${(row.crashedAt / 1000).toFixed(1)} s` : `${row.last?.deaths ?? "?"} death(s), ${row.halted ? "halted" : "not halted"}, ${row.stackLineCount} stack-overflow line(s)`}; pool peak ${row.peakPool}`);
